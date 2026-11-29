@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import React, { type ReactNode } from "react";
 import { Skeleton } from "components/Server/Skeleton";
 import {
   At,
@@ -11,6 +11,7 @@ import {
   ScreenHead,
 } from "components/skeleton/parts";
 import type { DemoStaticScreen } from "../DemoApp/demoRoutes";
+import type { AppScreen } from "./appScreenPaths";
 import { PAGE_MAX, SAFE_TOP } from "./demo1Layout";
 
 /**
@@ -505,7 +506,171 @@ export function BagSkeleton() {
   );
 }
 
+/**
+ * The orders list's head (XD `Home Page – 53`): the 50 px header with the
+ * back mark, the centred "Profile | Orders" and the three dots, then the five
+ * tab pills at y 112 (32 tall, round 12).
+ */
+function OrdersHead({ title }: { title: number }) {
+  return (
+    <div className="relative shrink-0" style={{ height: 50 }}>
+      <At x={24} y={15}>
+        <Skeleton width={12} height={21} borderRadius={4} />
+      </At>
+      <div className="absolute inset-0 flex items-center justify-center">
+        <Skeleton width={title} height={16} borderRadius={8} />
+      </div>
+      <div className="absolute" style={{ insetInlineEnd: 18, top: 15 }}>
+        <Skeleton width={6} height={20} borderRadius={3} />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The list's cards while a page loads (`Home Page – 53`): an in-progress card
+ * (140 tall) and delivered ones (98 tall), 8 apart, each with its strip on the
+ * screen's edge. The real list shows them under its tabs while it reads.
+ */
+export function OrderCardsSkeleton() {
+  return (
+    <>
+      {[140, 98, 98, 98].map((height, i) => (
+        <div key={i} className="relative shrink-0" style={{ height, marginTop: i === 0 ? 0 : 8 }}>
+          <div className="absolute" style={{ insetInlineStart: 0, top: 0 }}>
+            <Skeleton width={4} height={height - 4} borderRadius={0} />
+          </div>
+          <Panel mt={0} height={height}>
+            <At x={14} y={12}>
+              <Skeleton width={16} height={19} borderRadius={4} />
+            </At>
+            <div className="absolute" style={{ insetInlineEnd: 12, top: 12 }}>
+              <Skeleton width={62} height={30} borderRadius={2} />
+            </div>
+            <At x={12} y={50}>
+              <Skeleton width={110} height={13} borderRadius={7} />
+            </At>
+            <div className="absolute" style={{ insetInlineEnd: 12, top: 50 }}>
+              <Skeleton width={90} height={13} borderRadius={7} />
+            </div>
+            <At x={12} y={74}>
+              <Skeleton width={96} height={11} borderRadius={6} />
+            </At>
+            {height > 100 && (
+              <At x={12} y={102}>
+                <Skeleton width={382} height={30} borderRadius={10} />
+              </At>
+            )}
+          </Panel>
+        </div>
+      ))}
+    </>
+  );
+}
+
+/** The orders list: the head, the tab pills and the cards. */
+function OrdersList() {
+  return (
+    <Frame>
+      <OrdersHead title={110} />
+      <div className="flex shrink-0" style={{ margin: "12px 12px 0", gap: 4 }}>
+        {[47, 100, 81, 80, 83].map((width, i) => (
+          <Skeleton key={i} width={width} height={32} borderRadius={12} />
+        ))}
+      </div>
+      <div className="flex flex-col shrink-0" style={{ marginTop: 20 }}>
+        <OrderCardsSkeleton />
+      </div>
+    </Frame>
+  );
+}
+
+/**
+ * One order's details under the header (`Home Page – 60`): the three summary
+ * tiles (80 tall from y 112), "Order Details & Status" with two item rows
+ * (338 tall from y 204), the timeline card (98) and "Shipping & Delivery"
+ * (388). The details screen draws it under its real header while the order
+ * loads, so the header's words paint at once.
+ */
+export function OrderDetailBodySkeleton() {
+  return (
+    <div data-pw="app-order-detail-loading" aria-hidden className="flex flex-col shrink-0">
+      <div className="flex shrink-0" style={{ margin: "12px 12px 0", gap: 4 }}>
+        {[133, 132, 133].map((grow, i) => (
+          <div key={i} className="relative min-w-0" style={{ flex: `${grow} 1 0px` }}>
+            <Panel mt={0} inset={0} height={80}>
+              <At x={12} y={8}>
+                <Skeleton width={20} height={20} borderRadius={5} />
+              </At>
+              <At x={12} y={36}>
+                <Skeleton width={70} height={11} borderRadius={6} />
+              </At>
+              <At x={12} y={56}>
+                <Skeleton width={90} height={13} borderRadius={7} />
+              </At>
+            </Panel>
+          </div>
+        ))}
+      </div>
+      <Panel mt={12} height={338}>
+        <At x={12} y={10}>
+          <Skeleton width={130} height={11} borderRadius={6} />
+        </At>
+        <At x={12} y={28}>
+          <Skeleton width={120} height={18} borderRadius={6} />
+        </At>
+        {[66, 210].map((y) => (
+          <React.Fragment key={y}>
+            <At x={12} y={y}>
+              <Skeleton width={80} height={120} borderRadius={6} />
+            </At>
+            {[6, 24, 42, 60, 78, 102].map((dy, n) => (
+              <At key={dy} x={104} y={y + dy}>
+                <Skeleton width={[60, 150, 110, 110, 120, 270][n]} height={n === 0 ? 8 : 11} borderRadius={5} />
+              </At>
+            ))}
+          </React.Fragment>
+        ))}
+      </Panel>
+      <Panel mt={12} height={98}>
+        <At x={12} y={33}>
+          <Skeleton width={382} height={8} borderRadius={4} />
+        </At>
+        {[12, 162, 304].map((x) => (
+          <At key={x} x={x} y={56}>
+            <Skeleton width={90} height={18} borderRadius={6} />
+          </At>
+        ))}
+      </Panel>
+      <Panel mt={12} height={388}>
+        <At x={12} y={10}>
+          <Skeleton width={150} height={13} borderRadius={7} />
+        </At>
+        {[28, 64, 84, 110, 124, 160, 174, 230, 250, 270, 290, 310, 330].map((y, n) => (
+          <At key={y} x={12} y={y}>
+            <Skeleton width={[241, 160, 110, 170, 200, 130, 157, 130, 220, 70, 140, 100, 120][n]} height={n === 0 || n === 4 || n === 6 ? 18 : 11} borderRadius={6} />
+          </At>
+        ))}
+        <At x={12} y={350}>
+          <Skeleton width={382} height={30} borderRadius={12} />
+        </At>
+      </Panel>
+    </div>
+  );
+}
+
+/** One order's details while its code loads: the head, then the body above. */
+export function OrderDetailSkeleton() {
+  return (
+    <Frame>
+      <OrdersHead title={150} />
+      <OrderDetailBodySkeleton />
+    </Frame>
+  );
+}
+
 const SHAPES: Partial<Record<DemoStaticScreen, () => ReactNode>> = {
+  "settings/orders": () => <OrdersList />,
   cart: () => <BagSkeleton />,
   "cart/checkout": () => <BagSkeleton />,
   "cart/done": () => <Menu title={100} rows={[80, 80, 80]} />,
@@ -528,10 +693,14 @@ const SHAPES: Partial<Record<DemoStaticScreen, () => ReactNode>> = {
   "chat/call": () => <Call />,
 };
 
-export default function ScreenSkeleton({
-  screen,
-}: {
-  screen: DemoStaticScreen;
-}) {
-  return <>{SHAPES[screen]?.() ?? <Menu title={100} rows={[100, 100, 100]} />}</>;
+export default function ScreenSkeleton({ screen }: { screen: AppScreen }) {
+  // One order's details: an id row (appScreenPaths.ts), keyed by its path.
+  if (screen.startsWith("settings/orders/")) return <OrderDetailSkeleton />;
+  return (
+    <>
+      {SHAPES[screen as DemoStaticScreen]?.() ?? (
+        <Menu title={100} rows={[100, 100, 100]} />
+      )}
+    </>
+  );
 }

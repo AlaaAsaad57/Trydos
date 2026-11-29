@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import { motion } from "framer-motion";
 import XdIcon from "../../DemoApp/XdIcon";
 import type { DemoKey } from "../../DemoApp/demoKeys";
-import type { DemoOrder } from "../../DemoApp/demoOrders";
+import type { OrderPickupView } from "../orderTypes";
 import { XD_ICON_SIZE, type XdIconName } from "../../DemoApp/xdIcons";
 import {
   C,
@@ -40,7 +40,7 @@ export default function OrderPickupSheet({
 }: {
   open: boolean;
   onClose: () => void;
-  order: DemoOrder;
+  order: OrderPickupView;
   t: (key: DemoKey) => string;
 }) {
   const end = useCanvasEnd(open);

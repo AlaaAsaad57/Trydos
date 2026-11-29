@@ -411,7 +411,9 @@ class OrderService {
   async getOrderDetails(id, signal?: AbortSignal) {
     try {
       let response = await fetchData({
-        url: `/customer/order/getOrdersByOrderGroupID?order_group_id=${id}`,
+        // The id comes from the address bar, so it is encoded: `&`, `?` or `#`
+        // in it can never add a key to this request.
+        url: `/customer/order/getOrdersByOrderGroupID?order_group_id=${encodeURIComponent(id)}`,
         reqTitle: REQUESTS_DATA.GETORDERBYORDERGROUPID_REQUEST,
         method: "GET",
         server: "market",

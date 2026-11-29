@@ -7,7 +7,6 @@ import CompareSkeleton from "components/skeleton/loaders/CompareSkeleton";
 import FeaturedProductsSkeleton from "components/skeleton/loaders/FeaturedProductsSkeleton";
 import FilterLoader from "components/skeleton/loaders/FilterLoader";
 import FullHomeLoader from "components/skeleton/loaders/FullHomeLoader";
-import OrderDetailsSkeleton from "components/skeleton/loaders/OrderDetailsSkeleton";
 
 import { renderWithProviders } from "../../../render";
 
@@ -52,11 +51,6 @@ describe("the page loaders", () => {
   it("the compare loader draws", async () => {
     const { container } = await renderWithProviders(<CompareSkeleton />);
     expect(container.innerHTML, "the compare loader drew nothing").not.toBe("");
-  });
-
-  it("the order details loader draws", async () => {
-    const { container } = await renderWithProviders(<OrderDetailsSkeleton />);
-    expect(container.innerHTML, "the order details loader drew nothing").not.toBe("");
   });
 
   it("the change-order-item loader draws", async () => {

@@ -3,11 +3,7 @@
 import React from "react";
 import XdIcon from "../../DemoApp/XdIcon";
 import type { DemoKey } from "../../DemoApp/demoKeys";
-import {
-  ORDER_PHOTO_PAJAMA,
-  ORDER_PHOTO_SHIRT,
-  type OrderStage,
-} from "../../DemoApp/demoOrders";
+import type { OrderStage, OrderTimelineView, TimelineStage } from "../orderTypes";
 import { C, fill, lineBox, textTop } from "../demo1Layout";
 import { Box, Stroke, Txt } from "../ui";
 
@@ -59,31 +55,45 @@ function MiniThumb({
  * Displays the order's current status immediately with zero animation.
  * (The animated dual-product physics version is preserved in
  * `components/orderTimeline/animatedDemo` for reuse elsewhere.)
+ *
+ * It draws plain data (`view`): the two photos over the track, the counts in
+ * the pills, the three lines under them and the "Remaining" badge. `/demo`
+ * gives the design's values, the real details the order's own.
+ *
+ * `none` (no step reached: every item cancelled) has no board. It is drawn
+ * as the track before any step: the grey rail, grey dots, no icon, no badge
+ * and three grey pills.
  */
 export default function OrderTimelineWidget({
   stage,
+  view,
   mt,
   onSelectStage,
   t,
 }: {
-  stage: OrderStage;
+  stage: TimelineStage;
+  view: OrderTimelineView;
   mt: number;
+  /** `/demo` only: a pill tap steps through the stages. */
   onSelectStage?: (next: OrderStage) => void;
   t: (key: DemoKey) => string;
 }) {
   const isDelivered = stage === "delivered";
+  const isNone = stage === "none";
+  const [photoA, photoB] = view.photos;
 
-  const mainFillWidth =
-    stage === "preparing" || stage === "showcase"
+  const mainFillWidth = isNone
+    ? 0
+    : stage === "preparing" || stage === "showcase"
       ? 84
       : stage === "split"
         ? 224
         : 240;
 
-  const dot0Fill = isDelivered ? C.ink : C.purple;
+  const dot0Fill = isNone ? DOT_HINT : isDelivered ? C.ink : C.purple;
   const dot1Fill = isDelivered
     ? C.ink
-    : stage === "preparing" || stage === "showcase"
+    : stage === "preparing" || stage === "showcase" || isNone
       ? DOT_HINT
       : C.purple;
   const dot2Fill = isDelivered ? C.purple : C.line;
@@ -94,7 +104,7 @@ export default function OrderTimelineWidget({
   const pill1Outlined = stage === "shipped" || stage === "pickup";
   const pill1Text =
     stage === "preparing" || stage === "split" || stage === "showcase"
-      ? `1 ${t("Preparing")}`
+      ? `${view.preparingCount} ${t("Preparing")}`
       : t("Preparing");
 
   const pill2Active =
@@ -105,7 +115,7 @@ export default function OrderTimelineWidget({
   const pill2Stroke = stage === "split" ? "#513AAF" : undefined;
   const pill2Text =
     stage === "split" || stage === "showcase"
-      ? `1 ${t("Shipped")}`
+      ? `${view.shippedCount} ${t("Shipped")}`
       : t("Shipped");
 
   const pill3Active = isDelivered;
@@ -125,8 +135,8 @@ export default function OrderTimelineWidget({
       {/* Top row above the track: exact XD thumbnails + status badges */}
       {stage === "preparing" && (
         <>
-          <MiniThumb src={ORDER_PHOTO_SHIRT} left={59 - 12} />
-          <MiniThumb src={ORDER_PHOTO_PAJAMA} left={70 - 12} border />
+          <MiniThumb src={photoA} left={59 - 12} />
+          <MiniThumb src={photoB} left={70 - 12} border />
           <div
             className="absolute flex items-start pointer-events-none"
             style={{
@@ -140,7 +150,7 @@ export default function OrderTimelineWidget({
             }}
           >
             <Txt size={8} color={C.card} mt={textTop(572, 8) - 562}>
-              {t("Packing")}
+              {view.packing}
             </Txt>
           </div>
         </>
@@ -148,7 +158,7 @@ export default function OrderTimelineWidget({
 
       {stage === "split" && (
         <>
-          <MiniThumb src={ORDER_PHOTO_SHIRT} left={70 - 12} />
+          <MiniThumb src={photoA} left={70 - 12} />
           <div
             className="absolute flex items-start pointer-events-none"
             style={{
@@ -162,10 +172,10 @@ export default function OrderTimelineWidget({
             }}
           >
             <Txt size={8} color={C.card} mt={textTop(572, 8) - 562}>
-              {t("Packing")}
+              {view.packing}
             </Txt>
           </div>
-          <MiniThumb src={ORDER_PHOTO_PAJAMA} left={194 - 12} border />
+          <MiniThumb src={photoB} left={194 - 12} border />
           <div
             className="absolute flex items-start pointer-events-none"
             style={{
@@ -179,7 +189,7 @@ export default function OrderTimelineWidget({
             }}
           >
             <Txt size={8} color={C.card} mt={textTop(572, 8) - 562}>
-              {t("Shipping Operations")}
+              {view.shipping}
             </Txt>
           </div>
         </>
@@ -187,8 +197,8 @@ export default function OrderTimelineWidget({
 
       {stage === "shipped" && (
         <>
-          <MiniThumb src={ORDER_PHOTO_SHIRT} left={218 - 12} />
-          <MiniThumb src={ORDER_PHOTO_PAJAMA} left={229 - 12} border />
+          <MiniThumb src={photoA} left={218 - 12} />
+          <MiniThumb src={photoB} left={229 - 12} border />
           <div
             className="absolute flex items-start pointer-events-none"
             style={{
@@ -207,7 +217,7 @@ export default function OrderTimelineWidget({
               color={C.ink}
               mt={textTop(572, 8) - 562}
             >
-              {t("Remaining 1 Day")}
+              {view.remaining}
             </Txt>
           </div>
         </>
@@ -215,8 +225,8 @@ export default function OrderTimelineWidget({
 
       {stage === "pickup" && (
         <>
-          <MiniThumb src={ORDER_PHOTO_SHIRT} left={294 - 12} />
-          <MiniThumb src={ORDER_PHOTO_PAJAMA} left={305 - 12} border />
+          <MiniThumb src={photoA} left={294 - 12} />
+          <MiniThumb src={photoB} left={305 - 12} border />
           <div
             className="absolute flex items-start pointer-events-none"
             style={{
@@ -244,14 +254,14 @@ export default function OrderTimelineWidget({
 
       {stage === "delivered" && (
         <>
-          <MiniThumb src={ORDER_PHOTO_SHIRT} left={351 - 12} />
-          <MiniThumb src={ORDER_PHOTO_PAJAMA} left={362 - 12} border />
+          <MiniThumb src={photoA} left={351 - 12} />
+          <MiniThumb src={photoB} left={362 - 12} border />
         </>
       )}
 
       {stage === "showcase" && (
         <>
-          <MiniThumb src={ORDER_PHOTO_SHIRT} left={60 - 12} />
+          <MiniThumb src={photoA} left={60 - 12} />
           <div
             className="absolute flex items-start pointer-events-none"
             style={{
@@ -265,10 +275,10 @@ export default function OrderTimelineWidget({
             }}
           >
             <Txt size={8} color={C.card} mt={textTop(556, 8) - 546}>
-              {t("Packing")}
+              {view.packing}
             </Txt>
           </div>
-          <MiniThumb src={ORDER_PHOTO_PAJAMA} left={214 - 12} border />
+          <MiniThumb src={photoB} left={214 - 12} border />
         </>
       )}
 
@@ -289,15 +299,17 @@ export default function OrderTimelineWidget({
           fill={isDelivered ? C.ink : C.line}
         />
 
-        {/* Primary progress bar: x 12.., y 35, h 4, rx 2 */}
-        <rect
-          x="12"
-          y="35"
-          width={mainFillWidth}
-          height="4"
-          rx="2"
-          fill={isDelivered ? C.ink : C.purple}
-        />
+        {/* Primary progress bar: x 12.., y 35, h 4, rx 2 (none with no step) */}
+        {mainFillWidth > 0 && (
+          <rect
+            x="12"
+            y="35"
+            width={mainFillWidth}
+            height="4"
+            rx="2"
+            fill={isDelivered ? C.ink : C.purple}
+          />
+        )}
         {isDelivered && (
           <rect
             x="12.25"
@@ -418,8 +430,9 @@ export default function OrderTimelineWidget({
         outlined={pill1Outlined}
         label={pill1Text}
         nudge={pill1Active ? -0.25 : 0}
-        onClick={() =>
-          onSelectStage?.(stage === "preparing" ? "split" : "preparing")
+        onClick={
+          onSelectStage &&
+          (() => onSelectStage(stage === "preparing" ? "split" : "preparing"))
         }
         testId="demo-order-stage-preparing"
       />
@@ -429,7 +442,7 @@ export default function OrderTimelineWidget({
         stroke={pill2Stroke}
         label={pill2Text}
         nudge={
-          stage === "preparing"
+          stage === "preparing" || isNone
             ? 0.5
             : stage === "split" || stage === "showcase"
               ? 0.41
@@ -437,8 +450,9 @@ export default function OrderTimelineWidget({
                 ? -0.5
                 : -0.19
         }
-        onClick={() =>
-          onSelectStage?.(stage === "shipped" ? "pickup" : "shipped")
+        onClick={
+          onSelectStage &&
+          (() => onSelectStage(stage === "shipped" ? "pickup" : "shipped"))
         }
         testId="demo-order-stage-shipped"
       />
@@ -447,7 +461,7 @@ export default function OrderTimelineWidget({
         active={pill3Active}
         label={t("Delivered")}
         nudge={pill3Active ? 0.41 : 0}
-        onClick={() => onSelectStage?.("delivered")}
+        onClick={onSelectStage && (() => onSelectStage("delivered"))}
         testId="demo-order-stage-delivered"
       />
 
@@ -462,16 +476,7 @@ export default function OrderTimelineWidget({
         }}
       >
         <Txt size={8} color={C.ink}>
-          {stage === "preparing" ? (
-            <>
-              {"14:58 | "}
-              <span className="font-medium" style={{ color: C.blue }}>
-                10:12
-              </span>
-            </>
-          ) : (
-            "14:58 | 16:20"
-          )}
+          {view.subs[0]}
         </Txt>
       </div>
 
@@ -490,11 +495,7 @@ export default function OrderTimelineWidget({
         }}
       >
         <Txt size={8} color={C.ink}>
-          {stage === "preparing"
-            ? t("EST Today In 6 Hours")
-            : stage === "pickup" || stage === "delivered"
-              ? "17:10 | 19:00"
-              : `17:10 | ${t("On Way")}`}
+          {view.subs[1]}
         </Txt>
       </div>
 
@@ -508,9 +509,7 @@ export default function OrderTimelineWidget({
         }}
       >
         <Txt size={8} color={C.ink}>
-          {stage === "delivered"
-            ? `${t("Picked")} 19:21`
-            : t("EST Tomorrow 14:00")}
+          {view.subs[2]}
         </Txt>
       </div>
     </Box>
@@ -533,7 +532,8 @@ function StagePill({
   stroke?: string;
   label: string;
   nudge?: number;
-  onClick: () => void;
+  /** None: the pill only shows the step (the real details). */
+  onClick?: () => void;
   testId: string;
 }) {
   const bg = active ? C.purple : PILL_INACTIVE_BG;

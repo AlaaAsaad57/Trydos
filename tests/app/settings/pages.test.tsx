@@ -44,8 +44,6 @@ const stubbed = [
   "components/setting/checklist/ChecklistView",
   "components/settings/PersonalInfoCountries",
   "components/settings/LanguageSetting",
-  "components/setting/orders/OrdersView",
-  "components/setting/orders/OrderDetailsWrapper",
   "components/global/Setting",
   "components/global/InitialNavigation",
 ];
@@ -176,33 +174,52 @@ describe("the other settings pages", () => {
     expect(spies.props[component]?.isRtl, `${path} is not right-to-left in Arabic`).toBe(true);
   });
 
-  it("the orders page loads the order statuses for the locale", async () => {
-    spies.lang.current = "iq-ku";
+  // Stage 7e part 3: the orders screens are in the screen mount; the pages
+  // only send a guest to the login (FR-2, AC-2).
+  it("the orders page hands its path to the signed-in screen page", async () => {
+    spies.lang.current = "iq-ar";
+    spies.profile.current = { name: "guest", phone: "0" };
     const { default: Orders } = await load("orders/page");
 
-    render(await Orders());
+    await expect(Orders(), "the orders page let a guest through").rejects.toThrow();
+    expect(
+      navigationSpies.redirect,
+      "the orders page did not send the guest to the login with the list as the way back",
+    ).toHaveBeenCalledWith(`/iq-ar/login?next=${encodeURIComponent("/iq-ar/settings/orders")}`);
 
-    expect(spies.getOrderStatues, "the order statuses were not asked for the locale").toHaveBeenCalledWith({
-      language: "ku",
-      country: "iq",
-    });
-    expect(spies.props["components/setting/orders/OrdersView"], "the orders view did not get the statuses").toMatchObject({
-      isRtl: true,
-      order_group_statuses: [{ id: 1 }],
-    });
+    vi.clearAllMocks();
+    spies.profile.current = { name: "Sara", phone: "963900000000" };
+    expect(await Orders(), "the orders page rendered content of its own for a signed-in shopper").toBeNull();
+    expect(navigationSpies.redirect, "the orders page redirected a signed-in shopper").not.toHaveBeenCalled();
   });
 
-  it("the order details page hands the order, pack and chat ids on", async () => {
+  it("the order page sends a guest to the login with the id, order_id and chat_id as the way back", async () => {
+    spies.lang.current = "iq-ar";
+    spies.profile.current = null;
+    const { default: Page } = await load("orders/[id]/page");
+    const args = {
+      params: Promise.resolve({ id: "g 1" }),
+      searchParams: Promise.resolve({ order_id: "p1", chat_id: "c1" }),
+    };
+
+    await expect(Page(args), "the order page let a guest through").rejects.toThrow();
+    expect(
+      navigationSpies.redirect,
+      "the order page did not keep the order, its start pack and its chat in the way back",
+    ).toHaveBeenCalledWith(
+      `/iq-ar/login?next=${encodeURIComponent("/iq-ar/settings/orders/g%201?order_id=p1&chat_id=c1")}`,
+    );
+  });
+
+  it("the order page renders nothing for a signed-in shopper, so the mount draws the order", async () => {
+    spies.profile.current = { name: "Sara", phone: "963900000000" };
     const { default: Page } = await load("orders/[id]/page");
 
-    render(await Page({ params: Promise.resolve({ id: "g1" }), searchParams: Promise.resolve({ order_id: "p1", chat_id: "c1" }) }));
-
-    expect(spies.props["components/setting/orders/OrderDetailsWrapper"], "the order ids were not passed on").toMatchObject({
-      order_group_id: "g1",
-      order_id: "p1",
-      order_chat_id: "c1",
-      local: "sy-en",
-    });
+    expect(
+      await Page({ params: Promise.resolve({ id: "g1" }), searchParams: Promise.resolve({}) }),
+      "the order page rendered content of its own",
+    ).toBeNull();
+    expect(navigationSpies.redirect, "the order page redirected a signed-in shopper").not.toHaveBeenCalled();
   });
 
   it("the languages page loads the language codes from the core backend", async () => {

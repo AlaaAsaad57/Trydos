@@ -369,8 +369,8 @@ export default function ProfileScreen() {
                 profile.ordersCount === null
                   ? ""
                   : `${profile.ordersCount} ${t("action")}`,
-              // The orders keep the old page (D-17).
-              open: () => openPage("settings/orders"),
+              // The new orders list, inside the screen mount (Stage 7e part 3).
+              open: () => navigate("settings/orders"),
             },
             {
               icon: "wallet",

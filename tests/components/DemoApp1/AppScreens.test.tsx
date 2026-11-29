@@ -1,5 +1,5 @@
 import React from "react";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppScreenRow } from "components/DemoApp1/appScreenPaths";
 import type { DemoDictionary } from "components/DemoApp/demoKeys";
@@ -33,6 +33,7 @@ vi.mock("components/DemoApp1/AppScreenView", async () => {
             to personal info
           </button>
           <button onClick={() => navigate("settings/wallet")}>to wallet</button>
+          <button onClick={() => navigate("settings/orders/7")}>to order 7</button>
           <button onClick={back}>back</button>
         </div>
       );
@@ -61,10 +62,10 @@ const words = { Profile: "الملف الشخصي" } as unknown as DemoDictionar
 
 const page = <p data-testid="old-page">the old page</p>;
 
-const mount = (pathname: string) => {
+const mount = (pathname: string, rows: AppScreenRow[] = ROWS) => {
   url.pathname = pathname;
   return render(
-    <AppScreens dictionary={words} rows={ROWS}>
+    <AppScreens dictionary={words} rows={rows}>
       {page}
     </AppScreens>,
   );
@@ -178,6 +179,37 @@ describe("the screen mount", () => {
     expect(
       screen.queryByTestId("screen-settings/profile"),
       "the profile menu should show at once",
+    ).not.toBeNull();
+  });
+
+  // Stage 7e part 3 (FR-3, AC-3): the list and one order are screens of the mount.
+  it("list → order → back slides inside the mount with no page load", () => {
+    const historyBack = vi.spyOn(window.history, "back").mockImplementation(() => {});
+    mount("/sy-en/settings/orders", [...ROWS, { path: "settings/orders", screen: "settings/orders" }]);
+    expect(
+      screen.queryByTestId("screen-settings/orders"),
+      "the orders list should be drawn by the mount",
+    ).not.toBeNull();
+
+    fireEvent.click(screen.getByText("to order 7"));
+    expect(
+      screen.queryByTestId("screen-settings/orders/7"),
+      "the order should show on the tap, inside the mount",
+    ).not.toBeNull();
+    expect(
+      router.push,
+      "the URL should follow to the order's path the mount's way (no page load, no router scroll)",
+    ).toHaveBeenCalledWith("/sy-en/settings/orders/7", { scroll: false });
+
+    fireEvent.click(within(screen.getByTestId("screen-settings/orders/7")).getByText("back"));
+    expect(
+      screen.queryByTestId("screen-settings/orders"),
+      "back from the order should show the list again at once",
+    ).not.toBeNull();
+    expect(historyBack, "back should go through the browser's history, as on every new screen").toHaveBeenCalled();
+    expect(
+      screen.queryByTestId("old-page")?.closest("[hidden]"),
+      "the old page should stay hidden: no page was loaded",
     ).not.toBeNull();
   });
 

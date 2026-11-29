@@ -247,7 +247,8 @@ and `components/Cart/RdbPaymentLockedSheet.tsx`, and from the cart-lock check in
 ## 3. Order-management events (PostHog-only) — `ORDER_MGMT_EVENTS`
 
 Everything that happens to an order **after `order_completed`** — the order history +
-order-management UI under `components/setting/orders/**` and `components/Orders/**`, backed by
+order-management UI of the new orders screens (`components/DemoApp1/`: `useOrdersList.ts`,
+`useOrderDetails.ts`, `orderActions.ts`, `screens/AppOrders.tsx`; Stage 7e part 3), backed by
 `services/order.ts` / `services/orders.ts`. All are now wired.
 
 Emitted by **`trackOrderMgmt()`** (`utils/orderFunnel.ts`), names from `ORDER_MGMT_EVENTS`.
@@ -258,35 +259,35 @@ cart-free base set: **`screen`, `currency`, `user_id`** (explicit props override
 ### Browse past orders
 | Event | Fires when | Props | File |
 |---|---|---|---|
-| `order_history_viewed` | Orders list first page loads (per applied filter, not per scroll page) | `status_filter`, `order_count`, `page` | `OrdersListWrapper.tsx` |
-| `order_history_filtered` | Status tab changed (skipped if unchanged) | `from_status`, `to_status` | `OrdersListWrapper.tsx` |
-| `order_details_viewed` | Order detail screen's first load (ref-gated; refreshes don't re-fire) | `order_id`, `order_group_id`, `order_status`, `item_count` | `OrderDetailsWrapper.tsx` |
+| `order_history_viewed` | Orders list first page loads (per applied filter, not per scroll page) | `status_filter`, `order_count`, `page` | `DemoApp1/useOrdersList.ts` |
+| `order_history_filtered` | Status tab changed (skipped if unchanged) | `from_status`, `to_status` | `DemoApp1/screens/AppOrders.tsx` |
+| `order_details_viewed` | Order detail screen's first load (ref-gated; refreshes don't re-fire) | `order_id`, `order_group_id`, `order_status`, `item_count` | `DemoApp1/useOrderDetails.ts` |
 
 ### Modify / cancel / return / rate a placed order
 | Event | Fires when | Props | File |
 |---|---|---|---|
-| `order_item_change_requested` | "Change Product Request" confirmed → `changeOrderItemVariant()` | `change_type` (`Color`/`Size`), `order_detail_id`, `product_id`, `from_variant`, `to_variant` | `confirmations/ChangeOrderItemConfirmWindow.tsx` |
-| `order_address_changed` | "Change Delivery Address & Note" confirmed → `changeOrderAddress()` | `order_id`, `from_address_id`, `to_address_id`, `note_added` | `Orders/ChangeAddressWidget.tsx` |
-| `order_cancelled` | "Cancel This Pack" confirmed → `CancelOrder()` | `order_id`, `order_value`, `order_status`, `payment_type`, `cancel_reason` (selected reasons, threaded from `CancelOrderWrapper`) | `confirmations/OrderCancelConfirmationWindow.tsx` |
-| `order_item_cancelled` | "Cancel This Product" (3-hr window) confirmed → `CancelOrderItem()` | `order_id`, `item_id`, `qty` | `confirmations/CancelOrderItemConfirmationWindow.tsx` |
-| `order_return_requested` | "Return This Product" (24-hr, delivered) confirmed → `ReturnProduct()` / `UpdateReturnedProduct()` | `order_id`, `item_id`, `product_id`, `return_reason`, `is_update`, `qty`, `image_count` | `confirmations/OrderItemReturnConfirmationWindow.tsx` |
-| `order_item_rated` | Star rating + comment submitted → `RateOrderWithhComment()` | `product_id`, `order_detail_id`, `star_rating`, `has_comment`, `image_count`, `is_edit` | `Orders/RatingOrderItem.tsx` |
-| `order_item_reported` | "Report This Product" (delivery time/man/car) tapped | `order_id`, `item_id`, `product_id` | `OrderItemOptions.tsx` |
+| `order_item_change_requested` | "Change Product Request" confirmed → `changeOrderItemVariant()` | `change_type` (`Color`/`Size`), `order_detail_id`, `product_id`, `from_variant`, `to_variant` | `DemoApp1/orderActions.ts` (`changeVariant`) |
+| `order_address_changed` | "Change Delivery Address & Note" confirmed → `changeOrderAddress()` | `order_id`, `from_address_id`, `to_address_id`, `note_added` | `DemoApp1/orderActions.ts` (`changeAddress`) |
+| `order_cancelled` | "Cancel This Pack" confirmed → `CancelOrder()` | `order_id`, `order_value`, `order_status`, `payment_type`, `cancel_reason` (selected reasons, from the cancel reasons sheet) | `DemoApp1/orderActions.ts` (`cancelPack`) |
+| `order_item_cancelled` | "Cancel This Product" (3-hr window) confirmed → `CancelOrderItem()` | `order_id`, `item_id`, `qty` | `DemoApp1/orderActions.ts` (`cancelLine`) |
+| `order_return_requested` | "Return This Product" (24-hr, delivered) confirmed → `ReturnProduct()` / `UpdateReturnedProduct()` | `order_id`, `item_id`, `product_id`, `return_reason`, `is_update`, `qty`, `image_count` | `DemoApp1/orderActions.ts` (`submitReturn`) |
+| `order_item_rated` | Star rating + comment submitted → `RateOrderWithhComment()` | `product_id`, `order_detail_id`, `star_rating`, `has_comment`, `image_count`, `is_edit` | `DemoApp1/orderActions.ts` (`rateLine`: a star tap or the comment sheet) |
+| `order_item_reported` | "Report This Product" (delivery time/man/car) tapped | `order_id`, `item_id`, `product_id` | `DemoApp1/orderActions.ts` (`trackLineReport`) |
 
 ### Option-sheet entry points + list hygiene (denominators / lower-value)
 | Event | Fires when | Props | File |
 |---|---|---|---|
-| `order_options_opened` | Order-level options bottom-sheet mounts | `order_id`, `order_group_id`, `order_status` | `OrderOptionsMenu.tsx` |
-| `order_item_options_opened` | Item-level options bottom-sheet mounts | `order_id`, `item_id`, `product_id`, `order_status` | `OrderItemOptions.tsx` |
-| `order_pack_hidden` | "Hide This Pack" tapped | `order_id`, `order_group_id` | `OrderOptionsMenu.tsx` |
-| `order_item_hidden` | "Hide This Product" tapped | `order_id`, `item_id`, `product_id` | `OrderItemOptions.tsx` |
+| `order_options_opened` | Order-level options bottom-sheet mounts | `order_id`, `order_group_id`, `order_status` | `DemoApp1/orderActions.ts` (`trackPackOptions`) |
+| `order_item_options_opened` | Item-level options bottom-sheet mounts | `order_id`, `item_id`, `product_id`, `order_status` | `DemoApp1/orderActions.ts` (`trackLineOptions`) |
+| `order_pack_hidden` | "Hide This Pack" tapped | `order_id`, `order_group_id` | `DemoApp1/orderActions.ts` (`trackPackHide`) |
+| `order_item_hidden` | "Hide This Product" tapped | `order_id`, `item_id`, `product_id` | `DemoApp1/orderActions.ts` (`trackLineHide`) |
 
 ### Restore hidden orders/products (CO-29 — the un-hide counterpart)
 | Event | Fires when | Props | File |
 |---|---|---|---|
-| `hidden_orders_opened` | Hidden-Orders view mounts (opened from the list's ⋮ sheet) | — (base props only) | `HiddenOrdersWidget.tsx` |
-| `order_restored` | A hidden pack is restored (eye → confirm) | `order_group_id`, `pack_count` | `HiddenOrderItem.tsx` |
-| `order_item_restored` | A hidden product is restored (eye → confirm) | `order_group_id`, `detail_id` | `HiddenOrderItem.tsx` |
+| `hidden_orders_opened` | Hidden-Orders view mounts (opened from the list's ⋮ sheet) | — (base props only) | `DemoApp1/orderActions.ts` (`trackHiddenOpened`) |
+| `order_restored` | A hidden pack is restored (eye → confirm) | `order_group_id`, `pack_count` | `DemoApp1/orderActions.ts` (`restoreOrder`) |
+| `order_item_restored` | A hidden product is restored (eye → confirm) | `order_group_id`, `detail_id` | `DemoApp1/orderActions.ts` (`restoreLine`) |
 
 > `order_options_opened` / `order_item_options_opened` are the denominators for "opened menu →
 > took an action" — pair them with the modify/cancel/return events above to measure intent-to-action.
@@ -359,6 +360,6 @@ Notes:
 
 Post-purchase flows that exist in `services/order.ts` but aren't instrumented yet, if deeper
 coverage is wanted later: **return cancellation** (`CancelReturn()` / `CancelReturnRequest()`,
-`OrderDetailsWrapper.tsx`), **return confirmation** (`ConfirmReturnRequest()`), and
-**order/delivery chat opened** (`getChatWithShipping`, `OrderDetailsWrapper.tsx`). Add to
+`DemoApp1/orderActions.ts`), **return confirmation** (`ConfirmReturnRequest()`), and
+**order/delivery chat opened** (`getChatWithShipping`, `DemoApp1/useOrderDetails.ts`). Add to
 `ORDER_MGMT_EVENTS` + `trackOrderMgmt()` and document in §3 when wired.

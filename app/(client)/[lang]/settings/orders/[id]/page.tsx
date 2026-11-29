@@ -1,31 +1,32 @@
-import { lang as langParam } from "next/root-params";
-import OrderDetailsWrapper from "components/setting/orders/OrderDetailsWrapper";
+import { signedInScreenPage } from "serverRequests/settings/screenPage";
 
-// TODO: Cache Components adoption. Refactor this route so this opt-out can be removed.
+// The screen mount (components/DemoApp1/AppScreens) draws one order's details
+// on this path: an id row of appScreenPaths.ts (Stage 7e part 3 of
+// UI-MIGRATION-PLAN.md). The page renders nothing; it only sends a guest to
+// the login first (S4-4), with the order, its start pack (`order_id`) and its
+// chat (`chat_id`) as the way back (A-20). A push, a toast and the bell open
+// this address with those two keys.
+
+// TODO: Cache Components adoption. The page reads the profile cookie.
 // See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
 export const instant = false;
 
-async function OrderDetailsPage({ params, searchParams }) {
-  let [Params, query] = await Promise.all([params, searchParams]);
-  const lang = await langParam();
-  let [country, language] = lang?.split("-");
-  const isRtl = language === "ar" || language === "ku";
-  const local = lang;
-  const order_group_id = Params.id;
-  const pack_id = query.order_id;
-  const chat_order_id = query.chat_id;
-
-  return (
-    <div className="flex-col w-full pt-[20px] px-[12px] flex setting-screen max-h-full">
-      <OrderDetailsWrapper
-        order_id={pack_id}
-        isRtl={isRtl}
-        local={local}
-        order_chat_id={chat_order_id}
-        order_group_id={order_group_id}
-      />
-    </div>
+export default async function Page({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ order_id?: string | string[]; chat_id?: string | string[] }>;
+}) {
+  const [{ id }, query] = await Promise.all([params, searchParams]);
+  const keep = new URLSearchParams();
+  for (const key of ["order_id", "chat_id"] as const) {
+    const value = query[key];
+    const one = Array.isArray(value) ? value[0] : value;
+    if (one) keep.set(key, one);
+  }
+  const back = keep.toString();
+  return signedInScreenPage(
+    `settings/orders/${encodeURIComponent(id)}${back ? `?${back}` : ""}`,
   );
 }
-
-export default OrderDetailsPage;

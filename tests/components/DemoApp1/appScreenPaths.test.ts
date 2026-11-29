@@ -69,6 +69,46 @@ describe("the path table of the screen mount", () => {
     ).toEqual([]);
   });
 
+  // Stage 7e part 3 (OQ-1, F-1): one order's details is an id row.
+  it("an order's details path shows the order screen with its id", () => {
+    expect(
+      appScreenFromPath("/sy-en/settings/orders"),
+      "the orders list should be a screen of the mount",
+    ).toBe("settings/orders");
+    expect(
+      appScreenFromPath("/sy-en/settings/orders/SA8881I5RWWFWDBB"),
+      "an order's path should draw the order screen, keyed by its path",
+    ).toBe("settings/orders/SA8881I5RWWFWDBB");
+    expect(
+      isAppScreenOn("settings/orders/SA8881I5RWWFWDBB"),
+      "an order's details should count as a screen that is on",
+    ).toBe(true);
+    expect(
+      appHrefFor("sy-ar", "settings/orders/SA8881I5RWWFWDBB"),
+      "an order's details should open on its own path",
+    ).toBe("/sy-ar/settings/orders/SA8881I5RWWFWDBB");
+  });
+
+  it("an order id with any characters but `/` shows the order screen", () => {
+    for (const id of ["123", "grp-1", "a%20b", "x&y=1", "%E0%A4%A"]) {
+      expect(
+        appScreenFromPath(`/sy-en/settings/orders/${id}`),
+        `the order id "${id}" should still reach the order screen (never a blank page)`,
+      ).toBe(`settings/orders/${id}`);
+    }
+  });
+
+  it("a deeper path under orders shows no screen", () => {
+    expect(
+      appScreenFromPath("/sy-en/settings/orders/1/x"),
+      "a path one level under an order is not the order screen",
+    ).toBeNull();
+    expect(
+      appScreenFromPath("/sy-en/settings/orders/1", ROWS),
+      "a table without the orders list has no order details either",
+    ).toBeNull();
+  });
+
   it("has each path and each screen in one row only", () => {
     const twice = (values: string[]) =>
       values.filter((value, i) => values.indexOf(value) !== i);

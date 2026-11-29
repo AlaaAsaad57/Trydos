@@ -3,6 +3,7 @@
 import React from "react";
 import dynamic from "next/dynamic";
 import type { DemoStaticScreen } from "../DemoApp/demoRoutes";
+import { isIdScreen, type AppScreen } from "./appScreenPaths";
 import ScreenSkeleton from "./ScreenSkeleton";
 
 /*
@@ -81,9 +82,22 @@ export const APP_SCREEN_VIEWS: Partial<
   "chat/call": dynamic(() => import("./screens/LiveCallScreen"), {
     loading: () => <ScreenSkeleton screen="chat/call" />,
   }),
+  // The orders list (Stage 7e part 3).
+  "settings/orders": dynamic(() => import("./screens/AppOrders"), {
+    loading: () => <ScreenSkeleton screen="settings/orders" />,
+  }),
 };
 
-export default function AppScreenView({ screen }: { screen: DemoStaticScreen }) {
-  const View = APP_SCREEN_VIEWS[screen];
+/**
+ * One order's details: the id row's screen (appScreenPaths.ts). It reads its
+ * id from the screen on show (useDemoNav).
+ */
+const AppOrderDetailView = dynamic(() => import("./screens/AppOrderDetail"), {
+  loading: () => <ScreenSkeleton screen="settings/orders/0" />,
+});
+
+export default function AppScreenView({ screen }: { screen: AppScreen }) {
+  if (isIdScreen(screen)) return <AppOrderDetailView />;
+  const View = APP_SCREEN_VIEWS[screen as DemoStaticScreen];
   return View ? <View /> : null;
 }
