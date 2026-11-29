@@ -46,6 +46,7 @@ export const BACKEND_ADDRESS_KEYS = [
   // checked" while the one address that took the suite down was never looked at.
   "ELASTICSEARCH_NODE",
   "NEXT_PUBLIC_CHAT_BACKEND_URL",
+  "CHAT_BACKEND_URL", // chat, server-only internal address (optional)
   "COMMENT_BACKEND_URL",
   "FLEET_BASE_URL", // a separate product, phase 19
   "ADMIN_DASHBOARD_BASE_URL", // a separate product, phase 19

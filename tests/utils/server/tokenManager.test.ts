@@ -360,6 +360,8 @@ describe("which backend each service talks to", () => {
     vi.stubEnv("COMMENT_BACKEND_URL", COMMENTS);
     vi.stubEnv("WALLET_BACKEND_URL", WALLET);
     vi.stubEnv("NEXT_PUBLIC_CHAT_BACKEND_URL", CHAT);
+    // No internal chat address here, so "chat" below proves the public fallback.
+    vi.stubEnv("CHAT_BACKEND_URL", "");
     vi.stubEnv("STORIES_BACKEND_URL", STORIES);
   });
 
@@ -699,5 +701,72 @@ describe("a request log with no cookies to read", () => {
       status: 502,
       tokenPresent: false,
     });
+  });
+});
+
+describe("the chat backend's internal address (server-only CHAT_BACKEND_URL)", () => {
+  // Chat has a public address the browser calls, and an optional internal one
+  // for the server. The internal one is plain http on the same machine, and the
+  // chat service redirects plain http to https unless it is told the original
+  // request was https. Each check below names the step that breaks.
+  const PUBLIC_CHAT = "https://chat.invalid";
+  const INTERNAL_CHAT = "http://10.0.0.1:3005";
+
+  beforeEach(() => {
+    vi.stubEnv("NEXT_PUBLIC_CHAT_BACKEND_URL", PUBLIC_CHAT);
+    vi.stubEnv("STORIES_BACKEND_URL", "http://10.0.0.1:4000");
+  });
+
+  it("sends the chat proxy to the internal address when the server has one", async () => {
+    vi.stubEnv("CHAT_BACKEND_URL", INTERNAL_CHAT);
+    const { getServerBaseUrl } = await import("utils/server/tokenManager");
+
+    expect(
+      await getServerBaseUrl("chat" as any, "/api/v1/messages/reminders"),
+      "the proxy did not use the internal chat address (CHAT_BACKEND_URL)",
+    ).toBe(INTERNAL_CHAT);
+  });
+
+  it("keeps the chat proxy on the public address when no internal one is set", async () => {
+    vi.stubEnv("CHAT_BACKEND_URL", "");
+    const { getServerBaseUrl } = await import("utils/server/tokenManager");
+
+    expect(
+      await getServerBaseUrl("chat" as any, "/api/v1/messages/reminders"),
+      "without CHAT_BACKEND_URL the proxy must fall back to the public chat address",
+    ).toBe(PUBLIC_CHAT);
+  });
+
+  it("tells chat the request was https when the server calls it on internal http", async () => {
+    vi.stubEnv("CHAT_BACKEND_URL", INTERNAL_CHAT);
+    headers.__reset();
+    const { buildProxyHeaders } = await import("utils/server/tokenManager");
+
+    expect(
+      (await buildProxyHeaders("chat" as any, "sy", "en"))["X-Forwarded-Proto"],
+      "chat on an internal http address needs X-Forwarded-Proto: https, or it answers 301",
+    ).toBe("https");
+  });
+
+  it("adds no forwarded-proto header for chat on the public https address", async () => {
+    vi.stubEnv("CHAT_BACKEND_URL", "");
+    headers.__reset();
+    const { buildProxyHeaders } = await import("utils/server/tokenManager");
+
+    expect(
+      (await buildProxyHeaders("chat" as any, "sy", "en"))["X-Forwarded-Proto"],
+      "the public chat address must get the same headers as before",
+    ).toBeUndefined();
+  });
+
+  it("never adds the chat forwarded-proto header to another backend", async () => {
+    vi.stubEnv("CHAT_BACKEND_URL", INTERNAL_CHAT);
+    headers.__reset();
+    const { buildProxyHeaders } = await import("utils/server/tokenManager");
+
+    expect(
+      (await buildProxyHeaders("stories" as any, "sy", "en"))["X-Forwarded-Proto"],
+      "the stories proxy headers picked up the chat-only X-Forwarded-Proto header",
+    ).toBeUndefined();
   });
 });

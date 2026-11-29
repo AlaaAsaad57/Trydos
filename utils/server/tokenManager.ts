@@ -1,4 +1,5 @@
 import { cookies } from "next/headers";
+import { getChatServerBaseUrl, getChatServerHeaders } from "utils/server/chatBackend";
 import {
   COOKIE_NAMES,
   HTTPONLY_COOKIE_NAMES,
@@ -197,7 +198,7 @@ async function getServerBaseUrl(
     case "elastic":
       return process.env.ELASTIC_BACKEND_URL || "";
     case "chat":
-      return process.env.NEXT_PUBLIC_CHAT_BACKEND_URL || "";
+      return getChatServerBaseUrl();
     case "stories":
       return process.env.STORIES_BACKEND_URL || "";
     case "comments":
@@ -360,6 +361,10 @@ async function buildProxyHeaders(
 
   if (sellerId) {
     headers["X-Seller-ID"] = sellerId;
+  }
+
+  if (server === "chat") {
+    Object.assign(headers, getChatServerHeaders());
   }
 
   return headers;
