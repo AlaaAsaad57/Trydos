@@ -11,7 +11,7 @@ import ActiveColorDetailsSlider from "components/products/ActiveColorDetailsSlid
 import ExtendedAreaInfo from "components/products/ExtendedAreaInfo";
 import ShareButton from "components/products/ShareButton";
 import { useIsModalRoute } from "components/ModalRoute/ModalRouteContext";
-import { slidePage } from "components/ModalRoute/pageSlide";
+import { openPage, slidePage } from "components/ModalRoute/pageSlide";
 import { useCommentLike } from "components/Server/product/useCommentLike";
 import { fetchBuyersComments } from "components/Server/product/ProductBuyersComment/ProductBuyersCommentList";
 import { fetchFaqComments } from "components/Server/product/ProductFAQSection/FaqQuestionsList";
@@ -39,6 +39,9 @@ import { sentenceStyle, titleStyle } from "../demoCase";
 import { toQuestionCard, toReviewCard, type CardWords } from "../productCards";
 import type { ProductView, QuestionCardData } from "../productData";
 import { usePageDir } from "../rtl";
+import { NavCtx, type DemoNav } from "../screenNav";
+import { appHrefFor } from "../appScreenPaths";
+import { appBarShrink } from "../appBarShrink";
 import { useCardPages } from "../useCardPages";
 import { LikesView, ProductPage, Rich, type CardLikesProps } from "./ProductPage";
 import AppProductBuy from "./AppProductBuy";
@@ -282,6 +285,20 @@ export default function AppProduct({
     });
   };
 
+  // The product page is not a screen of the mount, so the buy bar gets its
+  // nav here. Its bag tap opens the bag page, with the page slide.
+  const buyNav: DemoNav = {
+    shown: null,
+    navigate: (to) => {
+      const href = appHrefFor(lang, to);
+      openPage(href, () => router.push(href));
+    },
+    back: onBack,
+    locale: lang,
+    t: (key: DemoKey) => dictionary[key] ?? key,
+    barShrink: appBarShrink,
+  };
+
   const [burst, setBurst] = useState(0);
   const like = useProductLike({
     total_likes: social.likes,
@@ -454,6 +471,7 @@ export default function AppProduct({
         />
         <Toast text={toast} bottom={110} fixed />
       </div>
+      <NavCtx.Provider value={buyNav}>
       <AppProductBuy
         lang={lang}
         slug={String(light.slug ?? "")}
@@ -473,6 +491,7 @@ export default function AppProduct({
         onSoon={() => showToast(t("Soon available"))}
         t={t}
       />
+      </NavCtx.Provider>
       {/* The zoom overlay. After the page: it finds the gallery's photos when it mounts. */}
       <ActiveColorDetailsSlider
         serverColor={serverColor}

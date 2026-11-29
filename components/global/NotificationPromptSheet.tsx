@@ -1,96 +1,152 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import Image from "next/image";
 import { motion } from "framer-motion";
 import Illustration from "public/images/notifications.png";
 import { useAppStore } from "store";
-import { C, CTA, UNDER_BAR, fill, lineBox } from "components/DemoApp1/demo1Layout";
-import { Sheet, Txt, useCanvasEnd } from "components/DemoApp1/ui";
-
-/** The highest a prompt starts (design y). A taller prompt scrolls from here. */
-const TOP_LIMIT = 90;
+import {
+  C,
+  SHEET,
+  fill,
+  gapTo,
+  isFloatingBarSafari,
+  textBottom,
+} from "components/DemoApp1/demo1Layout";
+import { Sheet, Stroke, Txt } from "components/DemoApp1/ui";
 
 /**
- * The bottom sheet of the notification prompt, in the new design. The XD file
- * has no board for it, so it uses the rules of the file's other sheets: the
- * dimmed page, a white sheet with 30 px top corners, and 60 px buttons 20 px
- * from both edges.
+ * The bottom sheet of the notification prompts, in the look of the sign-in
+ * request (XD `Sign In request`, SignInRequestSheet.tsx; the owner,
+ * 2026-11-29). The XD file has no board for these prompts, so they take that
+ * sheet's parts:
+ *  - the dimmed page, a white sheet with radius 50 on its top corners and a
+ *    shadow of 0 -3 10 `#000` at 10%, the handle;
+ *  - the picture where that sheet has its logo: 150 x 150, 30 px under the
+ *    handle;
+ *  - 14 px centred words in `#1D1D1D`, the title in Medium;
+ *  - a white card with a 0.5 px `#4A31E7` line and radius 20 for a list;
+ *  - the main action as "Get Started": 60 px, radius 20, `#FAFAFA` with a
+ *    0.5 px `#5D5C5D` dashed line, the words 16 Regular `#3C3C3C`;
+ *  - the other action as "Later": 14 Regular `#4D84FF` words, and the white
+ *    under them (none in iPhone Safari 26).
  *
- * `height` is how much of the screen the sheet takes (in px). A longer text, or
- * a short screen, scrolls inside the sheet. So the buttons can always be reached.
+ * The sheet takes its content's height. On a short window the words and the
+ * list scroll, so the buttons can always be reached.
  */
+
+/** The sign-in request's top, handle end and shadow (SignInRequestSheet.tsx). */
+const TOP = 285;
+const HANDLE_END = TOP + SHEET.handle.top + SHEET.handle.height / 2;
+const SHADOW = "0 -3px 10px rgba(0, 0, 0, 0.1)";
+
+/** The white under the last line: the sign-in request's END_GAP. */
+const END_GAP = 932 - textBottom(893, 14);
+const BOTTOM_MIN = 16;
+
+/** The words' line: 14 px on 20 px, as the sign-in request's paragraph. */
+const LINE_HEIGHT = 20;
+
 export function NotificationPromptSheet({
   label,
   title,
-  height,
   onClose,
   className = "",
   testId,
   children,
+  actions,
 }: {
   label: string;
   title: string;
-  height: number;
   onClose: () => void;
   className?: string;
   testId?: string;
+  /** The words and the list: they scroll on a short window. */
   children: React.ReactNode;
+  /** The buttons, under the words. */
+  actions: React.ReactNode;
 }) {
   const language = useAppStore((s) => s.language);
-  const end = useCanvasEnd(true);
+  // Read once, in the browser: the sheet opens only on the client.
+  const [gap] = useState(() =>
+    typeof navigator !== "undefined" && isFloatingBarSafari(navigator.userAgent)
+      ? 0
+      : END_GAP,
+  );
 
   return (
-    <Sheet open fit onClose={onClose} y={Math.max(TOP_LIMIT, end - height)}>
+    <Sheet
+      open
+      onClose={onClose}
+      y={TOP}
+      keepHeight
+      radius={SHEET.radiusWallet}
+      shadow={SHADOW}
+    >
+      {/* Arabic and Kurdish read right to left. The sheet can open on any
+          page, so it says its direction itself. */}
       <div
         role="dialog"
         aria-label={label}
         aria-live="polite"
         tabIndex={0}
+        dir={language === "ar" || language === "ku" ? "rtl" : "ltr"}
+        data-pw={testId}
         onKeyDown={(e) => {
           if (e.key === "Escape") onClose();
         }}
-        className="outline-none shrink-0"
+        className={`flex flex-col outline-none min-h-0 ${className}`}
+        style={{ flex: "0 1 auto" }}
       >
-        {/* Arabic and Kurdish read right to left. The sheet can open on any
-            page, so the card says its direction itself. */}
-        <div
-          dir={language === "ar" || language === "ku" ? "rtl" : "ltr"}
-          data-pw={testId}
-          className={`flex flex-col ${className}`}
-          // The sheet runs on under Safari's bar, so its end needs this room
-          // to scroll up into view.
-          style={{ paddingBottom: 36 + UNDER_BAR }}
-        >
-          <Image
-            src={Illustration.src}
-            width={180}
-            height={180}
-            alt=""
-            className="shrink-0 self-center"
-            style={{ marginTop: 8 }}
-          />
-          <Txt center as="h2" size={16} weight="medium" mt={8}>
+        <Image
+          src={Illustration.src}
+          width={150}
+          height={150}
+          alt=""
+          className="shrink-0 self-center"
+          style={{ marginTop: 327 - HANDLE_END }}
+        />
+        <div className="min-h-0 overflow-y-auto" style={{ flex: "0 1 auto" }}>
+          <h2
+            className="text-center font-medium"
+            style={{
+              marginTop: 20,
+              marginInline: 20,
+              fontSize: 14,
+              lineHeight: `${LINE_HEIGHT}px`,
+              color: C.ink,
+            }}
+          >
             {title}
-          </Txt>
+          </h2>
           {children}
         </div>
+        {actions}
+        <div
+          aria-hidden="true"
+          style={{
+            flexGrow: 0,
+            flexShrink: 0,
+            flexBasis: gap,
+            minHeight: gap > 0 ? BOTTOM_MIN : 0,
+          }}
+        />
       </div>
     </Sheet>
   );
 }
 
-/** A centred 14 px paragraph under the title. It wraps, which `Txt` does not. */
+/** A centred 14 px paragraph, as the sign-in request's words. */
 export function PromptText({ children }: { children: React.ReactNode }) {
   return (
     <p
-      className="regular shrink-0 text-center"
+      className="regular text-center"
       style={{
-        marginTop: 6,
-        marginInline: CTA.x,
+        marginTop: 4,
+        marginInline: 20,
         fontSize: 14,
-        lineHeight: `${lineBox(14)}px`,
-        color: C.label,
+        lineHeight: `${LINE_HEIGHT}px`,
+        color: C.ink,
       }}
     >
       {children}
@@ -98,39 +154,77 @@ export function PromptText({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** The sheet's button: purple for the main action, the card grey for the other. */
+/** The sign-in request's card: white, a 0.5 px purple line, radius 20. */
+export function PromptCard({ children }: { children: React.ReactNode }) {
+  return (
+    <div
+      style={{
+        marginTop: 20,
+        marginInline: 20,
+        borderRadius: 20,
+        border: `0.5px solid ${C.purple}`,
+        background: C.white,
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
+/**
+ * The sheet's buttons. The main action is the sign-in request's "Get
+ * Started" button; the other is its "Later" line.
+ */
 export function PromptButton({
   label,
   ariaLabel,
   onClick,
   primary = false,
-  mt,
+  testId,
 }: {
   label: string;
   ariaLabel: string;
   onClick: () => void;
   primary?: boolean;
-  mt: number;
+  testId?: string;
 }) {
+  if (!primary) {
+    return (
+      <button
+        type="button"
+        aria-label={ariaLabel}
+        data-pw={testId}
+        onClick={onClick}
+        className="self-center shrink-0 cursor-pointer"
+        style={{ marginTop: gapTo(789 + 60, 893, 14) }}
+      >
+        <Txt size={14} color="#4D84FF">
+          {label}
+        </Txt>
+      </button>
+    );
+  }
   return (
     <motion.button
       type="button"
       aria-label={ariaLabel}
-      onClick={onClick}
+      data-pw={testId}
       whileTap={{ scale: 0.98 }}
-      className="shrink-0 cursor-pointer"
+      onClick={onClick}
+      className="relative flex items-center justify-center shrink-0 cursor-pointer"
       style={{
-        marginTop: mt,
-        marginInlineStart: CTA.x,
-        width: fill(CTA.x),
-        height: CTA.height,
-        borderRadius: CTA.radius,
-        background: primary ? C.purple : C.card,
+        marginTop: 20,
+        marginInlineStart: 20,
+        width: fill(20),
+        height: 60,
+        borderRadius: 20,
+        background: "#FAFAFA",
       }}
     >
-      <Txt center size={16} weight="medium" color={primary ? C.white : C.ink}>
+      <Txt size={16} color="#3C3C3C">
         {label}
       </Txt>
+      <Stroke color={C.lineDark} radius={20} dash="3 3" />
     </motion.button>
   );
 }

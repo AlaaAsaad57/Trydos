@@ -9,6 +9,7 @@ import { NavCtx, type DemoNav } from "./screenNav";
 import StartCover from "./StartCover";
 import SheetSkeleton from "components/skeleton/SheetSkeleton";
 import Toast, { useToast } from "./chat/Toast";
+import { restorePage } from "./restorePage";
 
 /**
  * The sign-in request's sheet and its login layer (Stage 7e part 2). This
@@ -37,23 +38,6 @@ const NewLoginWidget = dynamic(loadLogin, {
   loading: () => <StartCover />,
 });
 
-/**
- * The page as it was before the login layer: the login's page scaler
- * (scaling/AppScaler.tsx) leaves `--xd-unit` on <html> and clears <body>'s
- * colour when it closes. A layer does not remount the page, so it is put back
- * here, as Demo1Shell does after its own login layer.
- *
- * It must run AFTER the scaler's own clean-up, which runs when the widget
- * unmounts, so it is called from an effect once the layer is gone, never from
- * the close handler (a close-handler restore was undone at once, seen on a
- * production build: <body> lost the page's colour after a sign-in).
- */
-function restorePage() {
-  const root = document.documentElement;
-  root.style.removeProperty("--xd-unit");
-  const color = root.style.getPropertyValue("background-color");
-  if (color) document.body.style.setProperty("background-color", color, "important");
-}
 
 export default function SignInAskLayer({
   words,

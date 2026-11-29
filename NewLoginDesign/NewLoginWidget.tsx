@@ -164,6 +164,10 @@ interface NewLoginWidgetProps {
      * flow then goes on to the Quick Preview. The demo at /demo sets it.
      */
     countryPicker?: (onPicked: () => void) => React.ReactNode;
+    /** The splash's column waits at the bottom edge while true (QuickPreviewScreen `riseHeld`). */
+    splashHeld?: boolean;
+    /** The splash's eight seconds are over (QuickPreviewScreen `onWaitDone`). */
+    onSplashDone?: () => void;
 }
 
 export default function NewLoginWidget({
@@ -171,6 +175,8 @@ export default function NewLoginWidget({
     onFinish,
     exitTo,
     countryPicker,
+    splashHeld,
+    onSplashDone,
 }: NewLoginWidgetProps) {
     const { lang } = useParams();
     const router = useRouter();
@@ -657,6 +663,8 @@ export default function NewLoginWidget({
                                     belowButtonMin={0}
                                     abovePill={0}
                                     safariBandPx={safariWaitingActive ? DEFAULT_BAND_PX : 0}
+                                    riseHeld={splashHeld}
+                                    onWaitDone={onSplashDone}
                                     picker={
                                         step === 'country-picker' && countryPicker
                                             ? countryPicker(() => goTo('quick-preview', 1))

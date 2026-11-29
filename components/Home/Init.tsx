@@ -1,5 +1,5 @@
 "use client";
-import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
 import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 import HomeService from "services/home";
@@ -14,11 +14,11 @@ import { GetCountries } from "serverRequests/product";
 import auth from "services/auth";
 import SheetSkeleton from "components/skeleton/SheetSkeleton";
 import StartCover from "components/DemoApp1/StartCover";
-import AppSignInAsk from "components/DemoApp1/AppSignInAsk";
+import AppSignInAsk, { isNoStartPath } from "components/DemoApp1/AppSignInAsk";
 import type { DemoDictionary } from "components/DemoApp/demoKeys";
 
-// Lazy: only a new visitor and a shopper asked about notifications see these.
-// The start flow (Stage 7e part 2) replaces the old country popup. Its loader
+// Lazy: the start flow (the splash on every full load, Stage 7e part 2) and
+// the notification sheet are not part of the page's first code. Its loader
 // renders on the server too, so it must read no browser value: StartCover,
 // never SheetSkeleton, whose CoverBox once hung the page there.
 const AppStartFlow = dynamic(() => import("components/DemoApp1/AppStartFlow"), {
@@ -47,6 +47,12 @@ function Init({
   // @ts-ignore
   const [country, language] = lang?.split("-");
   const searchParams = useSearchParams();
+  // The start flow (the splash, then the picker, the Quick Preview and the
+  // login as the shopper needs) shows on every full load, read once: a move
+  // inside the site never shows it again. Not on the login page, /loginDemo
+  // and /demo, which have their own.
+  const pathname = usePathname() ?? "";
+  const [startOnLoad] = useState(() => !isNoStartPath(pathname));
   const [dataCountries, setCountriesData] = useState([]);
   // A2-21: true when the country list could not be read. The start flow's
   // picker then shows a retry instead of rows that never come.
@@ -216,13 +222,17 @@ function Init({
   const onDismiss = () => {
     setNotificationModal(false);
   };
+  const needsCountry = shouldShowBluredInfo();
   return (
     <>
-      {shouldShowBluredInfo() && (
+      {(startOnLoad || needsCountry) && (
         <AppStartFlow
+          // A country asked for later, inside the site, starts a new flow.
+          key={needsCountry ? "country" : "load"}
           words={words}
           countries={dataCountries}
           changed={searchParams.get("changed-country")}
+          needsCountry={needsCountry}
           loadFailed={countriesFailed}
           onRetry={getCountries}
         />

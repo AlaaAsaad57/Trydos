@@ -31,9 +31,16 @@ export default function NotSupportedNotificationsWidget(
     <NotificationPromptSheet
       label="Notifications not supported prompt"
       title={translateFunction("Notifications Not Supported", language)}
-      height={460}
       onClose={handleClose}
       className={className}
+      actions={
+        <PromptButton
+          primary
+          label={translateFunction("Got it", language)}
+          ariaLabel="Close"
+          onClick={handleClose}
+        />
+      }
     >
       <PromptText>
         {translateFunction(
@@ -41,13 +48,6 @@ export default function NotSupportedNotificationsWidget(
           language,
         )}
       </PromptText>
-      <PromptButton
-        primary
-        mt={20}
-        label={translateFunction("Got it", language)}
-        ariaLabel="Close"
-        onClick={handleClose}
-      />
     </NotificationPromptSheet>
   );
 }

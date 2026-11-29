@@ -25,8 +25,9 @@ import { anyLayerOpen } from "./layerLocks";
  *  - SIGN_IN_ASK_MS after the page shows, once per page load (a move inside
  *    the site keeps the module's `asked`). While another layer is open, or the
  *    shopper types, it waits and looks again every SIGN_IN_RETRY_MS, as /demo.
- *    A start flow that ends without a sign-in reloads the page, so the 5 s
- *    start again from there; while it is open `loginLayerOpen` holds the ask.
+ *    The start flow shows on every full load for a guest and already offers
+ *    the sign-in, so after it the request does not come on that load
+ *    (`skipSignInAsk`, the owner's rule of 2026-11-29).
  *  - A crawler never gets it.
  */
 
@@ -46,6 +47,17 @@ let asked = false;
 export const resetSignInAsk = () => {
   asked = false;
 };
+
+/**
+ * The start flow showed on this load: it already offered the sign-in, so the
+ * request does not come on the same load (the owner, 2026-11-29).
+ */
+export const skipSignInAsk = () => {
+  asked = true;
+};
+
+/** The first path parts (after the locale) where the start flow never shows: the same as the request's. */
+export const isNoStartPath = (pathname: string) => NO_ASK.has(pathname.split("/")[2] ?? "");
 
 const SignInAskLayer = dynamic(() => import("./SignInAskLayer"), { ssr: false });
 
@@ -85,6 +97,8 @@ export default function AppSignInAsk({ words }: { words: DemoDictionary }) {
     if (off || asked) return;
     if (isCrawlerAgent(navigator.userAgent)) return;
     const check = () => {
+      // The start flow came up while this waited.
+      if (asked) return;
       const profile = useAppStore.getState().userProfile as any;
       // A signed-in shopper is never asked.
       if (profile && isValidPhone(profile.phone)) return;

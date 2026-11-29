@@ -55,6 +55,14 @@ interface QuickPreviewScreenProps {
      * stopping at `window.innerHeight`. 0 everywhere else.
      */
     safariBandPx?: number;
+    /**
+     * The column keeps waiting at the bottom edge while this is true, also
+     * after the eight seconds. The real app's start flow sets it while it
+     * does not yet know where the splash goes next. Unset on /demo.
+     */
+    riseHeld?: boolean;
+    /** Fired once when the splash's eight seconds are over, before any rise. */
+    onWaitDone?: () => void;
 }
 
 /**
@@ -349,6 +357,8 @@ export default function QuickPreviewScreen({
     abovePill = GAP.abovePill,
     picker,
     safariBandPx = 0,
+    riseHeld = false,
+    onWaitDone,
 }: QuickPreviewScreenProps) {
     const translate = (key: string) => translateFunction(key, lang);
     const showPicker = picker != null;
@@ -484,8 +494,22 @@ export default function QuickPreviewScreen({
     // effects run only in the browser, after hydration. (A separate "is
     // hydrated" state was set here before. On /demo, in the dev build, that
     // update was lost once and the column never rose.)
+    // The latest hold and callback, for the timer below. Refs, so a new
+    // closure from the host never restarts the eight seconds.
+    const riseHeldRef = useRef(riseHeld);
+    riseHeldRef.current = riseHeld;
+    const onWaitDoneRef = useRef(onWaitDone);
+    onWaitDoneRef.current = onWaitDone;
+    const [waitDone, setWaitDone] = useState(false);
+
     useEffect(() => {
         const timer = setTimeout(() => {
+            onWaitDoneRef.current?.();
+            // A held column rises later, in the effect below.
+            if (riseHeldRef.current) {
+                setWaitDone(true);
+                return;
+            }
             setIsExpanded(true);
             onExpand?.();
         }, autoExpandDelayMs);
@@ -494,6 +518,13 @@ export default function QuickPreviewScreen({
         // every render of the widget, so watching it would restart the eight
         // seconds on any unrelated state change.
     }, [autoExpandDelayMs]);
+
+    // The hold ended after the eight seconds: the column rises now.
+    useEffect(() => {
+        if (!waitDone || riseHeld || isExpanded) return;
+        setIsExpanded(true);
+        onExpand?.();
+    }, [waitDone, riseHeld]);
 
     const handleNext = () => {
         if (slideIndex < PREVIEW_SLIDES.length - 1) {

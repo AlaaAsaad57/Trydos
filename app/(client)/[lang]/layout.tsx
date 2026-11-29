@@ -280,10 +280,10 @@ export default async function RootLayout({ children, modal }) {
           }}
         />
         <SpeedInsights />
-        {/* The start flow's white, in the first piece of the HTML, on the
-            global gb address where the flow always shows (Stage 7e part 2).
-            Init's own cover is in a Suspense and arrives later. */}
-        {country === "gb" && <ShellStartCover />}
+        {/* The start flow's white, in the first piece of the HTML: the
+            splash shows on every full load (Stage 7e part 2; the owner,
+            2026-11-29). Init's own cover is in a Suspense and arrives later. */}
+        <ShellStartCover />
         <div className="site-container items-center">
           <OverlayVisibilityProvider>
             <NavigationLoaderGate>

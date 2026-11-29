@@ -4,10 +4,11 @@ import { useCallback, useEffect, useState } from "react";
 import { LogError, translateFunction } from "utils/functions";
 import { useAppStore } from "store";
 import { showErrorNotification } from "store/notifications/reducer";
-import { C, CTA, ROW, lineBox } from "components/DemoApp1/demo1Layout";
+import { C, lineBox } from "components/DemoApp1/demo1Layout";
 import {
   NotificationPromptSheet,
   PromptButton,
+  PromptCard,
   PromptText,
 } from "./NotificationPromptSheet";
 import NotSupportedNotificationsWidget from "./NotSupportedNotificationsWidget";
@@ -177,10 +178,24 @@ export default function NotificationWidget(props: NotificationWidgetProps) {
     <NotificationPromptSheet
       label="Notification permission prompt"
       title={translateFunction("Stay in the loop", language)}
-      height={580}
       onClose={handleDismissClick}
       className={className}
       testId="notification-permission-widget"
+      actions={
+        <>
+          <PromptButton
+            primary
+            label={translateFunction("Allow", language)}
+            ariaLabel="Allow notifications"
+            onClick={handleAllowClick}
+          />
+          <PromptButton
+            label={translateFunction("Not now", language)}
+            ariaLabel="Not now"
+            onClick={handleDismissClick}
+          />
+        </>
+      }
     >
       <PromptText>
         {translateFunction(
@@ -188,40 +203,25 @@ export default function NotificationWidget(props: NotificationWidgetProps) {
           language,
         )}
       </PromptText>
-      <ul
-        className="regular shrink-0 list-disc"
-        style={{
-          marginTop: 14,
-          marginInline: CTA.x,
-          paddingBlock: 12,
-          paddingInline: "30px 12px",
-          borderRadius: ROW.radius,
-          background: C.card,
-          fontSize: 14,
-          lineHeight: `${lineBox(14)}px`,
-          color: C.ink,
-        }}
-      >
-        <li>{translateFunction("Chat messages", language)}</li>
-        <li>{translateFunction("Order updates", language)}</li>
-        <li>{translateFunction("New boutiques & categories", language)}</li>
-        <li>
-          {translateFunction("Back-in-stock and quantity alerts", language)}
-        </li>
-      </ul>
-      <PromptButton
-        primary
-        mt={20}
-        label={translateFunction("Allow", language)}
-        ariaLabel="Allow notifications"
-        onClick={handleAllowClick}
-      />
-      <PromptButton
-        mt={8}
-        label={translateFunction("Not now", language)}
-        ariaLabel="Not now"
-        onClick={handleDismissClick}
-      />
+      <PromptCard>
+        <ul
+          className="regular list-disc"
+          style={{
+            paddingBlock: 12,
+            paddingInline: "30px 12px",
+            fontSize: 14,
+            lineHeight: `${lineBox(14)}px`,
+            color: C.ink,
+          }}
+        >
+          <li>{translateFunction("Chat messages", language)}</li>
+          <li>{translateFunction("Order updates", language)}</li>
+          <li>{translateFunction("New boutiques & categories", language)}</li>
+          <li>
+            {translateFunction("Back-in-stock and quantity alerts", language)}
+          </li>
+        </ul>
+      </PromptCard>
     </NotificationPromptSheet>
   );
 }
