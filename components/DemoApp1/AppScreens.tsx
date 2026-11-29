@@ -5,17 +5,13 @@ import dynamic from "next/dynamic";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import { MotionConfig } from "framer-motion";
 import type { DemoDictionary, DemoKey } from "../DemoApp/demoKeys";
-import {
-  direction,
-  parentOf,
-  type DemoScreen,
-  type DemoStaticScreen,
-} from "../DemoApp/demoRoutes";
+import { direction, parentOf, type DemoScreen } from "../DemoApp/demoRoutes";
 import {
   APP_SCREENS,
   appHrefFor,
   appScreenFromPath,
   isAppScreenOn,
+  type AppScreen,
   type AppScreenRow,
 } from "./appScreenPaths";
 import { usePageDir } from "./rtl";
@@ -98,12 +94,12 @@ function AppScreensInner({
   const t = (key: DemoKey) => dictionary[key] ?? key;
 
   const urlScreen = appScreenFromPath(pathname, rows);
-  const [shown, setShown] = useState<DemoStaticScreen | null>(urlScreen);
+  const [shown, setShown] = useState<AppScreen | null>(urlScreen);
   const [leave, setLeave] = useState<Leave>({ dir: 1, scrollY: 0 });
   /** The screen a navigation we started is still on its way to. */
-  const pending = useRef<DemoStaticScreen | null>(null);
+  const pending = useRef<AppScreen | null>(null);
   /** What we walked through (null = an old page), so the browser's back slides the right way. */
-  const trail = useRef<(DemoStaticScreen | null)[]>([urlScreen]);
+  const trail = useRef<(AppScreen | null)[]>([urlScreen]);
   /** The scroll each new screen had when it was left. */
   const scrolls = useRef(new Map<string, number>());
 
@@ -151,7 +147,7 @@ function AppScreensInner({
   }, [shown]);
 
   /** Starts a change of screen, and remembers where the screen on show was left. */
-  const leaveTo = (to: DemoStaticScreen | null, dir: 1 | -1) => {
+  const leaveTo = (to: AppScreen | null, dir: 1 | -1) => {
     const y = window.scrollY;
     if (shown) scrolls.current.set(shown, y);
     setLeave({ dir, scrollY: y });
@@ -180,7 +176,7 @@ function AppScreensInner({
   }, [urlScreen]);
 
   /** Goes to a screen that has a row: draw it now, the URL follows. */
-  const go = (to: DemoStaticScreen, dir: 1 | -1, how: "push" | "replace") => {
+  const go = (to: AppScreen, dir: 1 | -1, how: "push" | "replace") => {
     leaveTo(to, dir);
     pending.current = to;
     const href = appHrefFor(locale, to, rows);

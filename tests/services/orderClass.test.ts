@@ -627,6 +627,19 @@ describe("OrderService (services/order.ts)", () => {
       expect(details).toEqual({ id: "grp-1", items: [] });
     });
 
+    it("getOrderDetails encodes the order group id", async () => {
+      vi.mocked(fetchData).mockResolvedValueOnce({ success: true, data: [] });
+
+      await orderService.getOrderDetails("a b&order_status=x#y");
+
+      expect(
+        vi.mocked(fetchData).mock.calls[0][0].url,
+        "the id from the address should be encoded, so `&` or `#` cannot add a key to the market request",
+      ).toBe(
+        "/customer/order/getOrdersByOrderGroupID?order_group_id=a%20b%26order_status%3Dx%23y",
+      );
+    });
+
     it("getOrderDetails returns null and logs error on failure", async () => {
       vi.mocked(fetchData).mockResolvedValueOnce({
         success: false,

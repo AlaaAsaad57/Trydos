@@ -253,6 +253,8 @@ const translations = {
   "Back To Your Wallet": "دەگەڕێتەوە بۆ جزدانەکەت",
   "Product Has Been Resolved Successfully":
     "کێشەی بەرهەمەکە بە سەرکەوتوویی چارەسەر کرا",
+  "Return Request Canceled": "داواکاری گەڕاندنەوە هەڵوەشێنرایەوە",
+  "Return Request Rejected": "داواکاری گەڕاندنەوە ڕەتکرایەوە",
   "Cancel Return Request & Get": "داوای گەڕاندنەوە هەڵبوەشێنەوە و وەرگرە",
   "Sorry, we couldn't load this product. It might have been removed or is temporarily unavailable.":
     "ببوورە، نەتوانی ئەم بەرهەمە بار بکەین. لەوانەیە لابراوە یان بە کاتیەوە بەردەست نەبێت.",
@@ -3429,6 +3431,7 @@ const translations = {
   "Packing": "پاکەتکردن",
   "Shipping Operations": "کاروباری ناردن",
   "Remaining 1 Day": "١ ڕۆژ ماوە",
+  "Remaining {n} Days": "{n} ڕۆژ ماوە",
   "Waiting Pickup 30": "چاوەڕێی وەرگرتن ٣٠",
   "EST Today In 6 Hours": "ئەمڕۆ لە ماوەی ٦ کاتژمێردا",
   "EST Tomorrow 14:00": "سبەی کاتژمێر ١٤:٠٠",

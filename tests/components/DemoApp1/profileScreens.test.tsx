@@ -159,10 +159,11 @@ describe("the profile tab on real data", () => {
     ).toContain("1000 USD");
   });
 
-  it("the Orders card opens the old orders page (D-17)", () => {
+  it("the Orders row opens the new orders screen", () => {
     draw(<ProfileScreen />);
     fireEvent.click(document.querySelector('[data-pw="demo-profile-orders"]')!);
-    expect(router.push, "the Orders card should open the old orders page until Stage 7e part 3").toHaveBeenCalledWith("/sy-en/settings/orders");
+    expect(nav.navigate, "the Orders card should open the orders list inside the screen mount (Stage 7e part 3)").toHaveBeenCalledWith("settings/orders");
+    expect(router.push, "the Orders card should no longer load the old orders page").not.toHaveBeenCalledWith("/sy-en/settings/orders");
   });
 
   it("shows no orders count before the count is known, not a false 0", () => {

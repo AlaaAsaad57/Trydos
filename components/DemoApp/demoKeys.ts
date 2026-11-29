@@ -75,6 +75,8 @@ const ORDER_KEYS = [
   "Packing",
   "Shipping Operations",
   "Remaining 1 Day",
+  // The real details' badge for 2 days or more (Stage 7e part 3).
+  "Remaining {n} Days",
   "Waiting Pickup 30",
   "EST Today In 6 Hours",
   "EST Tomorrow 14:00",
@@ -799,9 +801,33 @@ export const INTRO_DICTIONARY_KEYS: readonly DemoKey[] = [
 ];
 
 /**
- * Words the screen mount does not need: the orders screens, which only `/demo`
- * shows until part 3 of Stage 7e, and the start flow with the sign-in request.
- * The real start flow and sign-in request (part 2) get their words from
+ * The orders words only `/demo` shows: the demo order's own words (its
+ * product's colour and pieces, its fixed times) and the pickup parts the real
+ * details have no data for (the pickup stage, the Pickup Order QR sheet).
+ * The real orders screens (Stage 7e part 3) use every other ORDER_KEYS word.
+ */
+const ORDER_PREVIEW_KEYS: ReadonlySet<string> = new Set([
+  "Denim Blue",
+  "1 Piece",
+  "1 item",
+  "Preparing…",
+  "Waiting Pickup 30",
+  "EST Today In 6 Hours",
+  "EST Tomorrow 14:00",
+  "Picked",
+  "Picked By",
+  "You Can Pickup Now",
+  "Pickup Now",
+  "Recipient Package Phone Number",
+  "Recipient Package Full Name ( Exact ID )",
+  "Package Pickup Address",
+  "Copy",
+]);
+
+/**
+ * Words the screen mount does not need: the orders words only `/demo` shows
+ * (ORDER_PREVIEW_KEYS), and the start flow with the sign-in request. The
+ * real start flow and sign-in request (part 2) get their words from
  * INTRO_DICTIONARY_KEYS, through Init, not from the screen mount. The real
  * `[lang]` layout sends every other `DEMO_KEYS` word to every page, so these
  * stay out of it; `/demo` keeps all.
@@ -809,11 +835,13 @@ export const INTRO_DICTIONARY_KEYS: readonly DemoKey[] = [
  * A word a real new-design screen already uses is not in this set (checked
  * on 2026-11-28, review follow-up P-2): "All" (chat reactions),
  * "Recipient" and "+ Add" (wallet cash out), "Medium 38" (bag), "usd"
- * (profile). Parts 2 and 3 take their words out as their screens go real.
+ * (profile).
  */
 const REAL_SCREEN_WORDS: ReadonlySet<string> = new Set(["All", "Recipient", "+ Add", "Medium 38", "usd"]);
 export const PREVIEW_ONLY_KEYS: ReadonlySet<DemoKey> = new Set<DemoKey>(
-  [...ORDER_KEYS, ...INTRO_KEYS].filter((key) => !REAL_SCREEN_WORDS.has(key)),
+  [...ORDER_KEYS.filter((key) => ORDER_PREVIEW_KEYS.has(key)), ...INTRO_KEYS].filter(
+    (key) => !REAL_SCREEN_WORDS.has(key),
+  ),
 );
 
 /**

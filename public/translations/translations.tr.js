@@ -256,6 +256,8 @@ const translations = {
   "Product Has Been Returned Successfully": "Ürün başarıyla iade edildi",
   "Back To Your Wallet": "Cüzdanınıza geri dönecek",
   "Product Has Been Resolved Successfully": "Ürün sorunu başarıyla çözüldü",
+  "Return Request Canceled": "İade Talebi İptal Edildi",
+  "Return Request Rejected": "İade Talebi Reddedildi",
   "Cancel Return Request & Get": "İade talebini iptal et ve al",
   "Sorry, we couldn't load this product. It might have been removed or is temporarily unavailable.":
     "Üzgünüz, bu ürünü yükleyemedik. Kaldırılmış olabilir veya geçici olarak mevcut değil.",
@@ -3413,6 +3415,7 @@ const translations = {
   "Packing": "Paketleniyor",
   "Shipping Operations": "Kargo İşlemleri",
   "Remaining 1 Day": "1 Gün Kaldı",
+  "Remaining {n} Days": "{n} Gün Kaldı",
   "Waiting Pickup 30": "Teslim Bekliyor 30",
   "EST Today In 6 Hours": "Tahmini Bugün 6 Saat İçinde",
   "EST Tomorrow 14:00": "Tahmini Yarın 14:00",

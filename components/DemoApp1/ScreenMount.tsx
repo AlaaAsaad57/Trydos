@@ -2,7 +2,8 @@
 
 import { AnimatePresence } from "framer-motion";
 import type { DemoKey } from "../DemoApp/demoKeys";
-import type { DemoScreen, DemoStaticScreen } from "../DemoApp/demoRoutes";
+import type { DemoScreen } from "../DemoApp/demoRoutes";
+import type { AppScreen } from "./appScreenPaths";
 import AppScreenView from "./AppScreenView";
 import { ChatDataProvider } from "./chat/ChatDataProvider";
 import { PAGE_MAX } from "./demo1Layout";
@@ -25,7 +26,7 @@ export default function ScreenMount({
   locale,
   t,
 }: {
-  shown: DemoStaticScreen;
+  shown: AppScreen;
   move: Slide;
   dir: "ltr" | "rtl";
   navigate: (to: DemoScreen, dir?: 1 | -1) => void;

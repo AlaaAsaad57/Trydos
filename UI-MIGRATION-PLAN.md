@@ -1854,6 +1854,82 @@ replaces `PopupCountry` (deleted), and `AppSignInAsk` + `SignInAskLayer` bring t
   `personal-info-countries-*` (`tests/e2e/locale.live.spec.ts`, `selectors.ts`, `actions/nav.ts`),
   and three docs mention `PopupCountry`.
 
+### Where Stage 7e part 3 stopped (2026-11-29) — ticket `ui-migrations-7e-orders`, not committed yet
+
+Work item: `_specs/ui-migrations-7e-orders/` (implement done; verify next). Branch
+`ticket/ui-migrations-7e-orders` from `8d6c6bd47`. Step 6 is real: the orders list and one order's
+details are screens of the mount (`settings/orders` and the id row `settings/orders/<id>`), on the
+real orders, with the old actions redrawn in the new style. The old orders pages and 38 old files
+are deleted (D-6).
+
+- **Speed (S7e-9, NFR-1), production build, a signed-in staging shopper, Chromium 430 x 932, 4x CPU,
+  median of 5** (`xd-parity/perf/s7e3-speed.cjs`; one browser context, because the refresh token is
+  single-use; JS = scripts finished by the load event):
+
+  | Page | JS before | JS after | First paint before | First paint after | Largest paint before | Largest paint after |
+  |---|---|---|---|---|---|---|
+  | `/sy-en/settings/orders` | 364,808 B | 394,965 B (+30,157) | 1,432 ms | 1,296 ms | 4,312 ms | 1,296 ms |
+  | `/sy-en/settings/orders/<id>` | 459,884 B | 394,965 B (−64,919) | 444 ms | 1,304 ms | 3,788 ms | 1,304 ms |
+  | `/sy-en` (home) | 378,165 B | 378,958 B (+793) | 608 ms | 576 ms | 2,968 ms | 3,208 ms |
+
+  - `/sy-en` grows by 793 B: **inside the 1,024 B budget of NFR-1.** The order words now travel in
+    the layout's `screenWords`, and the mount knows the id rows and the two new skeleton shapes.
+  - The details' first paint is later than the old page's (444 → 1,304 ms) on a cold load of the
+    address: the old page was drawn on the server; a new screen draws after the mount's and the
+    screen's code arrive, as every new screen does. The largest paint is much sooner (3,788 →
+    1,304 ms), and a tap from the list needs no page load. A first run had the details' first paint
+    at 4,336 ms: the skeleton has no words, so nothing "contentful" painted until staging answered.
+    Fixed: the details draw their real header over the skeleton while the order loads.
+  - The timeline motion and the forms are not in the list or in `/sy-en`. The forms and the address
+    sheet are not in the details' first load either: they load on the first tap and are fetched in
+    idle time after the details paint (F-2).
+- **The `/demo` split changed no pixel** (`s7e3-demoshots.cjs`, 440 x 802, Chromium): the list and
+  the details on every board (preparing, split, shipped, pickup, delivered, showcase) and the
+  pickup sheet, on a base build and on the branch build: 0 changed pixels on all 8.
+- **Browser checks on a production build with a signed-in staging shopper** (`s7e3-real.cjs`): all
+  11 pass — a guest on an order goes to the login with the order, `order_id` and `chat_id` as the
+  way back; the five tabs with no number; each tab reads only its statuses (In Progress: three
+  reads, `pending`, `preparing`, `shipped`; Returned: `partial_return`; Cancelled: `canceled`); a
+  card opens its order in the same document; the real number, date and total in the paid currency;
+  the item's own status; "Soon available" on Show In Map and "+ Add Authorized Recipient"; the
+  three dots with no stage menu; the item's sheet; back to the list with no page load; "Order Not
+  Found" for an unknown id; the Arabic details right to left; Profile → Orders inside the mount.
+- **Compared with `/demo`** (`s7e3-compare.cjs`, 440 x 802, 402 x 712, 375 x 635, `en` and `ar`):
+  Chromium: the list and the details of a real order beside the same `/demo` screens
+  (`xd-parity/perf/s7e3-cmp-*.png`): the same boxes in the same places at all three sizes, and `ar`
+  mirrors as `/demo` does. The header and the tab row differ by 0.14 to 0.16 % in `en` (the
+  missing counts only) and 1.8 to 2.0 % in `ar` (the counts also move the pill words). The cards and
+  the details differ by their data (below). WebKit: not run on the real screens (see "Not checked
+  yet").
+- **Differences left on purpose (each with its reason):**
+  - The tabs show no count (FR-5, the owner: "Map, no counts"); `/demo` draws "All 1" and
+    "In Progress 1".
+  - Cancelled and Returned cards have no board: the Delivered card's shape with a red (`C.red`) or
+    orange (`C.orange`) strip, and the backend's status word in that colour (OQ-16).
+  - The timeline's "no step reached" look (every item cancelled) has no board: the grey rail, grey
+    dots, no icon, no badge and three grey pills (review follow-up S-4).
+  - The action sheets, the confirmations, the forms, "Hidden Orders", the return part and "Order
+    Not Found" have no board, so the compare cannot check their look (review follow-up S-3). They
+    are built from the design's own parts, as `AskSheet` is: the wallet sheet's corners, the sheet
+    title in ink and grey, the profile's 60 px grey rows, the reason chips, the sheets' dark button,
+    the bag's empty screen.
+  - Real words replace the demo's: the product's name instead of "Women . Pajama . Pantaloon", no
+    store logo (the order has no brand mark), "-" for a missing colour or size, the real times under
+    the timeline's pills, the expected date with its week day.
+  - "Pickup Now" never shows on the real screen: it belongs to the pickup board, which real data
+    never reaches (no live pickup). The QR mark shows for shipped and delivered orders beside the
+    waiting pill, and says "Soon available".
+- **Fixed on the way (inside the planned views):** the item lines used a physical `marginLeft`, so
+  in `ar` they ran under the photo (`/demo` too) — now `marginInlineStart`; nothing moved in `en`.
+- **Not checked yet:** the signed-in screens in WebKit. Locally WebKit drops the `Secure` cookies on
+  `http://localhost`, so the shopper is a guest there (as in part 2). Check them on the PR preview
+  (https), and on a real iPhone.
+- **Old reds, not from this ticket:** the 9 `Demo1Shell` reds, the `tinyUtils` page-lock reds and
+  part 2's F-A (the full suite runs in CI after the push).
+- **Left for later:** `components/settings/OrderSkeletons.tsx` and
+  `components/skeleton/loaders/ChangeOrderItemSkeleton.tsx` have no app user left (only their own
+  tests); the e2e selectors of the old orders pages (Stage 8).
+
 ## Stage 8 — regression, sign-off, merge
 
 1. Run every suite: `pnpm lint`, `pnpm lint:i18n-parity`, typecheck, `pnpm test:run`, `pnpm e2e:health`, then

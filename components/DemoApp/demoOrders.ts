@@ -11,22 +11,11 @@
 export const ORDER_PHOTO_PAJAMA = "/assets/demo/listing/product-pajama.webp";
 export const ORDER_PHOTO_SHIRT = "/assets/demo/listing/product-shirt-pink.webp";
 
-/**
- * Every order detail stage drawn across the XD artboards:
- *  - `preparing`: `Home Page – 60` (2 items preparing, Packing)
- *  - `split`:     `Home Page – 62` (1 preparing + 1 shipped, Packing & Shipping Operations)
- *  - `shipped`:   `Home Page – 61` (both shipped, Remaining 1 Day, truck + QR code)
- *  - `pickup`:    `Home Page – 64` (ready for pickup, Waiting Pickup 30 m + Pickup Now CTA)
- *  - `delivered`: `Home Page – 66` (delivered, Rate & Get Money + item star ratings)
- *  - `showcase`:  `Home Page – 63` (all 6 timeline icons displayed on the track)
- */
-export type OrderStage =
-  | "preparing"
-  | "split"
-  | "shipped"
-  | "pickup"
-  | "delivered"
-  | "showcase";
+// The stage and tab types live with the design views (orderTypes.ts), which
+// the real app uses too; they are re-exported here for the demo's own files.
+import type { OrderFilter, OrderStage } from "../DemoApp1/orderTypes";
+
+export type { OrderFilter, OrderStage };
 
 export const ORDER_STAGES: readonly OrderStage[] = [
   "preparing",
@@ -49,8 +38,6 @@ export function parseOrderStage(raw: string | null): OrderStage | null {
   }
   return null;
 }
-
-export type OrderFilter = "all" | "in_progress" | "delivered" | "returned" | "cancelled";
 
 export type DemoOrder = {
   id: string;
