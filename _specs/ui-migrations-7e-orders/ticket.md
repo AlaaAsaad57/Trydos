@@ -12,7 +12,7 @@ created_at: 2026-11-28
 updated_at: 2026-11-29
 links:
   clickup: ""
-  github: ""
+  github: "https://github.com/AlaaAsaad57/Trydos/pull/150"
 ---
 
 # Ticket Record — ui-migrations-7e-orders
