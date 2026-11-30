@@ -98,6 +98,9 @@ function SearchIcon({ language, country }) {
     products: [],
     total_size: 0,
     related_categories: [],
+    // The search read a color from the words ("red dress"). GetSearchData then
+    // puts that color first in each product, so a result opens on it.
+    colorSearched: false,
   });
 
   // Pagination & Filter States
@@ -277,6 +280,7 @@ function SearchIcon({ language, country }) {
             products: isInitial ? [] : res.products || [],
             total_size: res.total_size,
             related_categories: res.related_categories || [],
+            colorSearched: (res.applied?.colors?.length ?? 0) > 0,
           });
 
           // Update HasMore flags based on initial limit (10)
@@ -331,6 +335,7 @@ function SearchIcon({ language, country }) {
           products: [],
           total_size: 0,
           related_categories: [],
+          colorSearched: false,
         });
         // This ensures we show the "initial" state (Trending/History)
         performSearch({ isInitial: true });
@@ -463,6 +468,7 @@ function SearchIcon({ language, country }) {
       products: [],
       total_size: 0,
       related_categories: [],
+      colorSearched: false,
     });
   };
   const { lang } = useParams();
@@ -616,6 +622,7 @@ function SearchIcon({ language, country }) {
           clearPhotoResults={() => setPhotoResults(null)}
           // Data
           products={results.products}
+          colorSearched={results.colorSearched}
           brands={photoResults ? photoResults.chips.brands : results.brands}
           categories={
             photoResults ? photoResults.chips.categories : results.categories
@@ -661,6 +668,7 @@ const SearchContainer = ({
   photoLoading = false,
   clearPhotoResults = () => {},
   products,
+  colorSearched = false,
   brands,
   categories,
   boutiques,
@@ -851,6 +859,7 @@ const SearchContainer = ({
                 index={index + 1}
                 searchValue={value}
                 resultsProducts={products}
+                openOnColor={colorSearched}
                 key={product?.product_id || index}
                 onClick={() => EnableSearch(false)}
               />

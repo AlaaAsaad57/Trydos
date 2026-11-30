@@ -383,6 +383,28 @@ describe("SearchIcon", () => {
     expect((st.getState() as any).setEnableSearch, "picking a product did not close search").toBeTruthy();
   });
 
+  it("opens a text result on the searched color only when the search found a color", async () => {
+    // GetSearchData (catalog read on Elasticsearch) puts the searched color
+    // first and sends it back in `applied.colors`.
+    GetSearchData.mockResolvedValue({
+      products: [{ product_id: 3, name: "Red dress", color: "Red" }],
+      total_size: 1,
+      applied: { search_text: "dress", colors: ["#ff0000"] },
+    });
+    await renderWithProviders(<SearchIcon language="en" country="sy" />, { store: store() });
+    await open();
+    await type("red dress");
+    expect(screen.getByText("product Red dress").dataset.openOnColor, "a 'red dress' result must open on the red color").toBe("true");
+
+    GetSearchData.mockResolvedValue({
+      products: [{ product_id: 4, name: "Dress", color: "Black" }],
+      total_size: 1,
+      applied: { search_text: "dress" },
+    });
+    await type("dress");
+    expect(screen.getByText("product Dress").dataset.openOnColor, "a search with no color must open on the product's first color").toBe("false");
+  });
+
   it("shows a toast when the color and size analysis fails, and the search still shows products", async () => {
     // GetSearchData (core/gateway catalog read) sends the analyser error back as a string.
     GetSearchData.mockResolvedValue({
