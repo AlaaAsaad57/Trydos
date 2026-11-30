@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 
 import ProductLoader from "components/skeleton/loaders/ProductLoader";
+import { toProductView } from "components/Product/productView";
 
 import { renderWithProviders } from "../../../render";
 
@@ -34,6 +35,26 @@ describe("the product page loader", () => {
       container.querySelector(".product-info-section")?.className,
       "an English page should pad the info from the left",
     ).toContain("pl-[10px]");
+  });
+
+  it("draws the brand logo from the same address as the product page, so it does not load twice", async () => {
+    const brand = { icon: "/upload/brand.png", name: "Nike" };
+    const { container } = await renderWithProviders(
+      <ProductLoader product={{ name: "Red Shoe", brand }} />,
+    );
+    const pageLogo = toProductView({
+      global: { id: 1, name: "Red Shoe", brand },
+      qty: null,
+      general: null,
+      reviews: [],
+      questions: [],
+      language: "en",
+    }).mark.logo?.src;
+    expect(pageLogo, "the product page should draw the brand logo").toBeTruthy();
+    expect(
+      container.querySelector('img[alt="Nike"]')?.getAttribute("src"),
+      "the loader's brand logo must use the page's address (a small copy from the media server), not the original file",
+    ).toBe(pageLogo);
   });
 
   it("draws a photo placeholder when the product has no photo, right to left in Arabic", async () => {

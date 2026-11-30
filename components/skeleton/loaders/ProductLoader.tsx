@@ -3,6 +3,7 @@ import ProductPageSkeleton from "components/Product/ProductPageSkeleton";
 import { usePageDir } from "components/DemoApp1/rtl";
 import { getConfiguredImage } from "utils/functions";
 import { GetImageUrl } from "utils/tinyUtils";
+import { getBrandIconImageUrl } from "utils/server/helpers";
 
 /**
  * What shows while a tapped product opens: the product page's shape (Stage
@@ -31,9 +32,12 @@ function ProductLoader({ product }) {
         photo={firstImageSrc}
         cardPhoto={product?.cardPhoto}
         name={product?.name}
+        // The same logo address as the page (productView.ts). With the
+        // original file, the logo loaded twice and flashed when the page came,
+        // and an original can be several MB.
         brand={
           product?.brand?.icon
-            ? { logo: GetImageUrl(product.brand.icon), name: product.brand.name }
+            ? { logo: getBrandIconImageUrl(product.brand.icon), name: product.brand.name }
             : undefined
         }
       />
