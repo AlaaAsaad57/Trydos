@@ -6,6 +6,7 @@
 // `instrumentation.ts`) or affecting Vercel deployments:
 //   - GET /health  -> 200 {"status":"ok"} (fast liveness probe)
 //   - GET /metrics -> Prometheus text exposition format (HTTP + Node runtime)
+//   - backend_requests_total: each /api/proxy call to a backend (backendCallMetrics.mjs)
 //   - X-Request-ID propagation via AsyncLocalStorage -> reqLogger & ServerFetch
 //   - One structured JSON log line per completed request on stdout/stderr
 
@@ -20,6 +21,7 @@ import {
   recordHttpMetric,
   writeStructuredLog,
 } from "./utils/server/httpObservability.mjs";
+import { installBackendCallRecorder } from "./utils/server/backendCallMetrics.mjs";
 
 const dev = process.env.NODE_ENV !== "production";
 const hostname = process.env.HOSTNAME || "0.0.0.0";
@@ -31,6 +33,8 @@ const requestContext = new AsyncLocalStorage();
 globalThis.__trydosRequestContext = requestContext;
 
 initMetrics();
+// Lets /api/proxy count each backend call on /metrics. See the module header.
+installBackendCallRecorder();
 
 const app = next({ dev, hostname, port });
 const handle = app.getRequestHandler();

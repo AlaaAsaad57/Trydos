@@ -21,6 +21,22 @@ const proxyFailure = () =>
     { status: 503, headers: { "Cache-Control": "no-store" } },
   );
 
+/** Count one backend call on /metrics (backend_requests_total and
+ *  backend_request_duration_seconds).
+ *
+ *  server.mjs puts the recorder on globalThis (utils/server/backendCallMetrics.mjs),
+ *  so this file never imports prom-client into the Next.js bundle. On Vercel
+ *  and in `next dev` there is no recorder, and this does nothing. The recorder
+ *  turns the path into a template and never throws. */
+const countBackendCall = (call: {
+  service: string;
+  backend?: string;
+  method: string;
+  path: string;
+  status: number | "error";
+  durationSeconds: number;
+}) => (globalThis as any).__trydosRecordBackendCall?.(call);
+
 /** Decode percent-escapes until the string stops changing.
  *
  *  One pass is not enough for either guard below: "%252F" survives a single pass
@@ -368,19 +384,53 @@ async function proxyRequest(request: NextRequest, call: ProxyCall) {
       }
     }
 
-    // 5. Forward the request to the actual backend
+    // 5a. Which of the two market backends this call goes to, so the routing
+    // decision can be read straight off the response instead of from a server
+    // log. Role names only, never the backing technology (CLAUDE.md
+    // "Stack-agnostic naming"). Storefront traffic only — the seller dashboard
+    // routes by endpoint alone, with no user-type branch to observe.
+    const marketBackendHeader: Record<string, string> = {};
+    if (server === "market") {
+      if (baseUrlString === process.env.GO_BACKEND_URL)
+        marketBackendHeader["x-market-backend"] = "gateway";
+      else if (baseUrlString === process.env.BACKEND_URL)
+        marketBackendHeader["x-market-backend"] = "core";
+    }
+
+    // 5b. Forward the request to the actual backend, and count the call for
+    // /metrics (see countBackendCall below).
     const elapsed = startTimer();
-    const backendResponse = await fetch(fullUrl, {
-      method,
-      headers,
-      body,
-      credentials: "omit",
-      next: {
-        revalidate: 0,
-      },
-      cache: "no-cache",
-      // server-to-server, no cookies forwarded
-    });
+    const callStarted = performance.now();
+    const countCall = (status: number | "error") =>
+      countBackendCall({
+        service: server,
+        backend: marketBackendHeader["x-market-backend"],
+        method,
+        path: targetUrl,
+        status,
+        durationSeconds: (performance.now() - callStarted) / 1000,
+      });
+
+    let backendResponse: Response;
+    try {
+      backendResponse = await fetch(fullUrl, {
+        method,
+        headers,
+        body,
+        credentials: "omit",
+        next: {
+          revalidate: 0,
+        },
+        cache: "no-cache",
+        // server-to-server, no cookies forwarded
+      });
+    } catch (error) {
+      // No answer at all (network error, timeout). The catch at the end of
+      // this function answers the client.
+      countCall("error");
+      throw error;
+    }
+    countCall(backendResponse.status);
 
     // 6. Log securely (tokens masked)
     await logSecureRequest({
@@ -389,19 +439,6 @@ async function proxyRequest(request: NextRequest, call: ProxyCall) {
       method,
       status: backendResponse.status,
     });
-
-    // 6b. Which of the two market backends answered, so the routing decision can
-    // be read straight off the response instead of from a server log. Role names
-    // only, never the backing technology (CLAUDE.md "Stack-agnostic naming").
-    // Storefront traffic only — the seller dashboard routes by endpoint alone,
-    // with no user-type branch to observe.
-    const marketBackendHeader: Record<string, string> = {};
-    if (server === "market") {
-      if (baseUrlString === process.env.GO_BACKEND_URL)
-        marketBackendHeader["x-market-backend"] = "gateway";
-      else if (baseUrlString === process.env.BACKEND_URL)
-        marketBackendHeader["x-market-backend"] = "core";
-    }
 
     // 6c. The searchable request line (reqLogger). Off unless REQ_LOG=1. This
     // one call site covers every client-side call in the app: fetchData routes
