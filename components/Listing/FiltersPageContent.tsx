@@ -460,6 +460,7 @@ async function ListingBody({
           offset: filtersData?.offset ?? [],
           pitId: filtersData?.pit_id ?? null,
           recommendedOffset: filtersData?.recommended_offset ?? null,
+          totalMatches: filtersData?.total_size,
           analytics: raw.map((s) => ({
             item_id: s?.product_id,
             item_name: s?.name,

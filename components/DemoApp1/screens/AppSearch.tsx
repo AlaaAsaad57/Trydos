@@ -172,6 +172,7 @@ export default function AppSearch({
                 photoLoading={s.photoLoading}
                 clearPhotoResults={s.clearPhotoResults}
                 products={s.results.products}
+                colorSearched={s.results.colorSearched}
                 brands={s.chips.brands}
                 categories={s.chips.categories}
                 boutiques={s.chips.boutiques}

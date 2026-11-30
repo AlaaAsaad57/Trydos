@@ -46,6 +46,9 @@ export type SearchResultsState = {
   products: any[];
   total_size: number;
   related_categories: any[];
+  /** The search read a color from the words ("red dress"). GetSearchData then
+   *  puts that color first in each product, so a text result opens on it. */
+  colorSearched: boolean;
 };
 
 export type AppliedSearchFilters = {
@@ -63,6 +66,7 @@ const EMPTY_RESULTS: SearchResultsState = {
   products: [],
   total_size: 0,
   related_categories: [],
+  colorSearched: false,
 };
 
 /** The wait after the last key before a search or a completion is asked for. */
@@ -235,6 +239,7 @@ export function useSearch({
             products: isInitial ? [] : res.products || [],
             total_size: res.total_size,
             related_categories: res.related_categories || [],
+            colorSearched: (res.applied?.colors?.length ?? 0) > 0,
           });
           setHasMore({
             brands: (res.brands?.length || 0) >= 10,

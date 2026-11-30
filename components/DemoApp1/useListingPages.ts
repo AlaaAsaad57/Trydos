@@ -44,9 +44,36 @@ export type ListingSeed = {
   offset: unknown;
   pitId: string | null;
   recommendedOffset: unknown;
+  /** How many products match in total (Elasticsearch hits.total), when the
+   *  server knows it. It counts hits, not cards. */
+  totalMatches?: number;
   /** The first page's products for `view_item_list`. */
   analytics: GAProductListItem[];
 };
+
+/**
+ * Is the page just read the last one?
+ *
+ * A hit with no row in the shopper's language draws no card, so a page of
+ * 10 hits can bring 8 cards. A short page of cards is therefore not the end
+ * when the hit total says more pages exist. With no total, a short page is
+ * the end, as before.
+ */
+function isLastPage({
+  pagesRead,
+  total,
+  cards,
+}: {
+  /** Pages read so far, this one included. */
+  pagesRead: number;
+  total: number | null;
+  /** Cards this page brought. */
+  cards: number;
+}): boolean {
+  if (typeof total === "number" && total >= 0)
+    return pagesRead * PAGE_LIMIT >= total;
+  return cards < PAGE_LIMIT;
+}
 
 function screenName() {
   const url = window.location.pathname;
@@ -104,6 +131,9 @@ export function useListingPages({
   const searchName = useRef<string | null>(search || null);
   const seen = useRef(new Set(seed.analytics.map((p) => String(p?.item_id))));
   const emptyPages = useRef(0);
+  // Pages read in this session (the server's first page counts), and the hit total.
+  const pagesRead = useRef(0);
+  const total = useRef<number | null>(null);
   const busy = useRef(false);
   const ended = useRef(false);
   const retry = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -148,10 +178,21 @@ export function useListingPages({
           searchName.current = analyzed;
       }
       const stuck = same(offset.current, response.offset);
+      pagesRead.current += 1;
+      if (typeof response.total_size === "number")
+        total.current = response.total_size;
+      // No hit at all: Elasticsearch sends an empty offset. A failed read
+      // sends none; reading on without an offset would start at page 1 again.
+      const noOffset =
+        !Array.isArray(response.offset) || response.offset.length === 0;
       const last =
-        response.products.length === 0 ||
+        noOffset ||
         stuck ||
-        response.products.length < PAGE_LIMIT;
+        isLastPage({
+          pagesRead: pagesRead.current,
+          total: total.current,
+          cards: response.products.length,
+        });
       const ids = (
         response.productIds?.length
           ? response.productIds
@@ -226,6 +267,8 @@ export function useListingPages({
     busy.current = false;
     ended.current = false;
     emptyPages.current = 0;
+    pagesRead.current = fetchFirst ? 0 : 1;
+    total.current = fetchFirst ? null : (seed.totalMatches ?? null);
     offset.current = seed.offset;
     recommended.current = seed.recommendedOffset;
     pit.current = seed.pitId;
@@ -252,8 +295,14 @@ export function useListingPages({
       });
       EnableScroll();
       useAppStore.getState().resetBoutique();
-      // A short first page is the whole list.
-      if (seed.products.length < PAGE_LIMIT) {
+      // The server's page may be the whole list: then ask for nothing more.
+      if (
+        isLastPage({
+          pagesRead: 1,
+          total: total.current,
+          cards: seed.products.length,
+        })
+      ) {
         ended.current = true;
         setDone(true);
       }

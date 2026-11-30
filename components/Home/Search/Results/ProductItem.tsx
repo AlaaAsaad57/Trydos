@@ -13,8 +13,10 @@ function ProductItem({
   index,
   searchValue = "",
   resultsProducts = [],
-  // Photo search: open the product page on the color of the photo that
-  // matched (`?color=` takes the color name).
+  // Open the product page on the product's first color (`?color=` takes the
+  // color name). Photo search: the color of the photo that matched. Text
+  // search: the color the shopper typed ("red dress"), only when the search
+  // read one.
   openOnColor = false,
 }: {
   product: any;

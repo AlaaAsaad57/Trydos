@@ -102,6 +102,7 @@ export async function GetProducts({
     // Rotated PIT snapshot id for the next page (ADR-009); null when PIT is off.
     pit_id: response?.pit_id ?? null,
     isAnalyzed: response?.isAnalyzed ?? null,
+    total_size: response?.total_size,
     // Stable per-item ids, parallel to `products`, for client dedupe that does not
     // depend on the analytics array staying aligned.
     productIds: products?.map((p) => String(p?.product_id)) ?? [],

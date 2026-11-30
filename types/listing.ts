@@ -52,6 +52,9 @@ export interface GetProductsResult {
   // `name`). Forwarded so a client-side search can page subsequent requests by
   // the analyzed name (parity with the server's ProductListConainer).
   isAnalyzed?: any;
+  // How many products match in total (Elasticsearch hits.total). It counts
+  // hits, not cards: a hit with no row in this language draws no card.
+  total_size?: number;
 }
 
 export interface GetRelatedProductsResult {

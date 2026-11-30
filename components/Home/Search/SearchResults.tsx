@@ -37,6 +37,7 @@ export const SearchContainer = ({
   photoLoading = false,
   clearPhotoResults = () => {},
   products,
+  colorSearched = false,
   brands,
   categories,
   boutiques,
@@ -235,6 +236,7 @@ export const SearchContainer = ({
                 index={index + 1}
                 searchValue={value}
                 resultsProducts={products}
+                openOnColor={colorSearched}
                 key={product?.product_id || index}
                 onClick={() => EnableSearch(false)}
               />
