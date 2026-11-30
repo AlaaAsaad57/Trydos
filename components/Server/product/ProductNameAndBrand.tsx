@@ -1,4 +1,4 @@
-import { GetImageUrl } from "utils/server";
+import { brandLogoSrc } from "./brandLogoSrc";
 
 async function ProductNameAndBrand({ globalPromise, isRtl, color }) {
   let product = await globalPromise;
@@ -29,7 +29,7 @@ async function ProductNameAndBrand({ globalPromise, isRtl, color }) {
           <img
             width={"auto"}
             height={18}
-            src={GetImageUrl(product.brand.icon)}
+            src={brandLogoSrc(product.brand.icon)}
             alt={product.brand.name}
           />
         )}

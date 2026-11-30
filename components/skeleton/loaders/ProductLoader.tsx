@@ -9,6 +9,7 @@ import Skeleton from "react-loading-skeleton";
 import { useAppStore } from "store";
 
 import { GetImageUrl } from "utils/tinyUtils";
+import { brandLogoSrc } from "components/Server/product/brandLogoSrc";
 
 function ProductLoader({ product }) {
   const { lang } = useParams();
@@ -110,7 +111,7 @@ function ProductLoader({ product }) {
                   <img
                     width={"auto"}
                     height={18}
-                    src={GetImageUrl(product.brand.icon)}
+                    src={brandLogoSrc(product.brand.icon)}
                     alt={product.brand.name}
                   />
                 ) : (

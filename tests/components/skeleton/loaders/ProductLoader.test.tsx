@@ -3,7 +3,10 @@
 // be the same one the gallery will show.
 import { describe, expect, it } from "vitest";
 
+import { render } from "@testing-library/react";
+
 import ProductLoader from "components/skeleton/loaders/ProductLoader";
+import ProductNameAndBrand from "components/Server/product/ProductNameAndBrand";
 
 import { renderWithProviders } from "../../../render";
 
@@ -50,6 +53,26 @@ describe("the product page loader", () => {
       "the name should be marked RTL in Arabic",
     ).toContain("dir-rtl");
   });
+  it("draws the brand logo from the same address as the product page, so it does not load twice", async () => {
+    const brand = { icon: "/upload/brand.png", name: "Nike" };
+    const { container } = await renderWithProviders(
+      <ProductLoader product={{ name: "Red Shoe", brand }} />,
+    );
+    const page = render(
+      await ProductNameAndBrand({
+        globalPromise: Promise.resolve({ name: "Red Shoe", brand }),
+        isRtl: false,
+        color: null,
+      }),
+    );
+    const pageLogo = page.container.querySelector('img[alt="Nike"]')?.getAttribute("src");
+    expect(pageLogo, "the product page should draw the brand logo").toBeTruthy();
+    expect(
+      container.querySelector('img[alt="Nike"]')?.getAttribute("src"),
+      "the loader's brand logo must use the page's address, or the logo loads again and flashes when the page comes",
+    ).toBe(pageLogo);
+  });
+
   // Measured on a local production build: the loader had no back bar and an
   // empty brand row, so at the swap the photo moved 50px down and the name 72px.
   it("leaves room for the page's back bar and brand row, so the photo and the name do not move", async () => {

@@ -25,6 +25,16 @@ describe("the product name and brand", () => {
     expect(container.querySelector('img[src="/icons/VerifiedIcon.svg"]'), "a verified brand should show its badge").not.toBeNull();
   });
 
+  it("asks the media server for a small logo, not the original file", async () => {
+    const { container } = render(
+      await ProductNameAndBrand({ globalPromise: Promise.resolve(product), isRtl: false, color: null }),
+    );
+    expect(
+      container.querySelector('img[alt="Nike"]')?.getAttribute("src"),
+      "the logo draws 18px high, so the page must ask for a resized copy (an original logo can be several MB)",
+    ).toContain("/upload/w_360,h_54,c_fit");
+  });
+
   it("leaves out a colour it does not know, and draws RTL without brand extras", async () => {
     const { container } = render(
       await ProductNameAndBrand({ globalPromise: Promise.resolve({ ...product, brand: {} }), isRtl: true, color: "green" }),
