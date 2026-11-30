@@ -18,10 +18,13 @@ import { act, renderWithProviders, screen } from "../../render";
 /** The observer callbacks that are currently watching a sentinel. */
 let watchers: ((entries: any[]) => void)[] = [];
 
-/** Tell every watcher whether the sentinel is on screen. */
+/** Tell every watcher whether the sentinel is on screen. The sentinel is drawn,
+ *  so it has a box: the full width of the page and 1px high. */
 function reportSentinel(isIntersecting: boolean) {
   act(() => {
-    watchers.forEach((watch) => watch([{ isIntersecting }]));
+    watchers.forEach((watch) =>
+      watch([{ isIntersecting, boundingClientRect: { width: 1280, height: 1 } }]),
+    );
   });
 }
 
@@ -112,6 +115,26 @@ describe("the listing header that folds away on scroll", () => {
     expect(
       isCollapsed(),
       "scrolling back to the top must bring the banner back — a header that folds once and never returns hides the boutique for the rest of the visit",
+    ).toBe("false");
+  });
+
+  // A tap on a boutique draws the store page hidden (display: none) behind the
+  // tap's skeleton until its products arrive. A hidden sentinel has no box, so
+  // the observer reports it as off screen. The header folded while nobody saw
+  // it, then unfolded in front of the shopper. Measured on a local production
+  // build: the banner jumped 44px and the name was hidden for about 0.3 s.
+  it("stays open while the page is still hidden behind the tap's skeleton", async () => {
+    await renderHeader();
+
+    act(() => {
+      watchers.forEach((watch) =>
+        watch([{ isIntersecting: false, boundingClientRect: { width: 0, height: 0 } }]),
+      );
+    });
+
+    expect(
+      isCollapsed(),
+      "a hidden page has no box, so 'off screen' means nothing; folding then makes the header unfold in front of the shopper when the skeleton goes",
     ).toBe("false");
   });
 

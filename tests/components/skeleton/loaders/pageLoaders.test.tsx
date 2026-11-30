@@ -1,6 +1,12 @@
 // The whole-page loaders shown while a route streams in, and the smaller
 // section loaders they are built from.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+// With banners, the boutique banner loader draws the store page's header. Its
+// slider (embla) needs browser observers that jsdom does not have.
+vi.mock("components/clientWrapper/filtersPage/BoutiquePhotoSliderWrapper", () => ({
+  default: ({ children }: any) => <div data-pw="slider">{children}</div>,
+}));
 
 import BoutiqueSlidersSkeleton from "components/skeleton/loaders/BoutiqueSlidersSkeleton";
 import ChangeOrderItemSkeleton from "components/skeleton/loaders/ChangeOrderItemSkeleton";
@@ -64,7 +70,12 @@ describe("the boutique banner loader", () => {
   it("shows the boutique's logo and one slide per banner when it has them", async () => {
     const { container } = await renderWithProviders(
       <BoutiqueSlidersSkeleton
-        boutique={{ name: "Nike", icon: "nike.png", banners: ["a.png", "b.png"] }}
+        boutique={{
+          name: "Nike",
+          icon: "nike.png",
+          // The shape the home page puts on the tap.
+          banners: [{ file_path: "/upload/a.png" }, { file_path: "/upload/b.png" }],
+        }}
       />,
     );
     expect(

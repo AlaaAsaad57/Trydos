@@ -42,6 +42,24 @@ describe("the boutique header on its listing", () => {
     ).toBe("100%");
   });
 
+  // The app does not resize images (images.unoptimized), so the logo was the
+  // original file. Measured on staging: the Marvel Shop logo is several MB, for
+  // a box 20px high, and it had not finished loading 12 s after the tap.
+  it("asks the media server for a small logo, not the original file", async () => {
+    const element = await ListingBoutiqueSlider({
+      boutiquePromise: Promise.resolve({
+        name: "Marvel Shop",
+        icon: "https://media_server.ramaaz.dev/image/upload/boutiques/boutiques/icon/marvel.svg",
+        banners: [{ file_path: "/upload/a.png" }],
+      }),
+    });
+    const { container } = await renderWithProviders(element);
+    expect(
+      container.querySelector('img[alt="Marvel Shop"]')?.getAttribute("src"),
+      "a logo drawn 20px high must ask for a resized copy; the original can be several megabytes",
+    ).toContain("/upload/w_260,h_40,c_fit");
+  });
+
   it("draws no header for a boutique without banners", async () => {
     const element = await ListingBoutiqueSlider({ boutiquePromise: Promise.resolve({ name: "Nike" }) });
     const { container } = await renderWithProviders(element);

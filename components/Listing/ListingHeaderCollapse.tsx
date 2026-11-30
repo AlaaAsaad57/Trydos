@@ -43,6 +43,13 @@ export default function ListingHeaderCollapse({
     const observer = new IntersectionObserver(
       ([entry]) => {
         if (filterEnabledRef.current) return;
+        // After a tap, this page is drawn hidden (display: none) behind the
+        // tap's skeleton. A hidden sentinel has no box, so the observer calls it
+        // off screen. Folding then made the header unfold in front of the
+        // shopper when the skeleton went: the banner jumped 44px. The observer
+        // reports again once the page is shown.
+        const box = entry.boundingClientRect;
+        if (box && box.width === 0 && box.height === 0) return;
         setCollapsed(!entry.isIntersecting);
       },
       { rootMargin: `-${PIN_STACK_PX}px 0px 0px 0px`, threshold: 0 },

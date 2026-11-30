@@ -1,56 +1,56 @@
+import { useParams } from "next/navigation";
+
 import ListingSkeleton from "../listing";
-
-import { useAppStore } from "store";
 import BoutiqueSlidersSkeleton from "./BoutiqueSlidersSkeleton";
-import Skeleton from "react-loading-skeleton";
+import FilterListingBackButton from "components/Listing/FilterListingBackButton";
+import ListingHeaderCollapse from "components/Listing/ListingHeaderCollapse";
 
-function BoutiqueLoader({ boutique, isForSearch = false }) {
-  const { language } = useAppStore();
+/**
+ * The loader shown after a tap on a boutique, until the store page arrives.
+ *
+ * It is built from the store page's own parts (FiltersPageContent): the same
+ * frame (ListingHeaderCollapse), the same bar with the same back arrow, the
+ * same header, and the same row skeletons the page shows while it streams. The
+ * page replaces this loader in one frame, so every part must already be where
+ * the page will draw it. Otherwise the shopper sees the page jump.
+ */
+function BoutiqueLoader({ boutique }) {
+  const { lang } = useParams<{ lang: string }>();
+  const language = lang?.split("-")[1];
   const isRtl = language === "ar" || language === "ku";
 
   return (
-    <div className="w-full flex-col flex bg-[#fafafa] overflow-hidden">
-      <div
-        data-pw="filter_listing_bar"
-        // The real bar is `position: sticky` with a high z-index so it pins under
-        // the navbar while the grid scrolls. In a static loading skeleton that only
-        // makes the white bar float OVER the filter circles when the page isn't at
-        // scroll 0. Force plain in-flow positioning (inline style beats the CSS
-        // class) so the skeleton can never overlap the rows beneath it.
-        style={{ position: "relative", top: "auto", zIndex: 1 }}
-        className={`filter-listing-bar ${
-          isRtl ? "flex-row-reverse flex" : "flex-row flex"
-        } align-center left-0 right-0 mx-auto w-full h-[50px] max-w-[1365px] pl-[15px] pr-[20px] justify-between bg-white`}
-      >
-        <span></span>
-
+    <ListingHeaderCollapse
+      isRtl={isRtl}
+      filterBar={
         <div
-          data-pw="filter_bar_options"
-          className={`filter-bar-options gap-[12px] w-[170px] justify-between ${
+          data-pw="filter_listing_bar"
+          // The page's bar is `position: sticky`. Here it stays in the flow:
+          // a sticky bar in a loader can float over the rows under it.
+          style={{ position: "relative", top: "auto", zIndex: 1 }}
+          className={`filter-listing-bar ${
             isRtl ? "flex-row-reverse flex" : "flex-row flex"
-          }  align-center`}
+          } align-center left-0 right-0 mx-auto w-full h-[50px] pl-[15px] max-w-[1365px] pr-[20px] justify-between bg-white`}
         >
-          <Skeleton width={24} height={24} borderRadius={"50%"} />
           <div
-            data-pw="filter_option_loseSearchInput"
-            className="filter-option"
+            className={`align-center ${
+              isRtl ? "flex-row-reverse flex" : "flex-row flex"
+            } items-center gap-[8px]`}
           >
-            <Skeleton width={24} height={24} borderRadius={"50%"} />
+            <FilterListingBackButton lang={lang} isRtl={isRtl} />
           </div>
-          <Skeleton width={24} height={24} borderRadius={"50%"} />
-          <Skeleton width={24} height={24} borderRadius={"50%"} />
+          {/* Nothing on the right, as on the page while it loads: its search,
+              sort, filter and share icons wait for the products. The page can
+              be shown before them (NavigationLoaderSafetyNet), so placeholders
+              here would vanish at the swap and the icons come later. */}
         </div>
-      </div>
-
-      <div
-        data-pw="boutique_header"
-        className={`boutique-header ${"flex-col"} align-center`}
-      >
-        {boutique?.name && <BoutiqueSlidersSkeleton boutique={boutique} />}
-        <ListingSkeleton justFilters={true} />
-      </div>
-      <ListingSkeleton forProducts={true} />
-    </div>
+      }
+      banner={
+        boutique?.name ? <BoutiqueSlidersSkeleton boutique={boutique} /> : null
+      }
+      categoryFilters={<ListingSkeleton justFilters />}
+      productList={<ListingSkeleton forProducts={true} />}
+    />
   );
 }
 

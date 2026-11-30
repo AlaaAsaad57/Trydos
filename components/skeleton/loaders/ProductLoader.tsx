@@ -42,7 +42,25 @@ function ProductLoader({ product }) {
   return (
     <div className="w-full flex-col flex bg-[#fafafa] overflow-hidden">
       <div className="product-details-container w-full relative bg-[#ffffff] max-h-[calc(100vh-100px)]">
-        <div className="product-details-slider mt-[12px] relative h-[474px] max-h-[474px]">
+        {/* The page's back bar (ProductBackButton), drawn still. Without it the
+            photo and the name moved 50px down when the page arrived. The real
+            bar cannot be used here: it clears the loader as it mounts. */}
+        <div
+          className={`back-bar flex shrink-0 items-center w-full h-[50px] min-h-[50px] justify-between px-[10px] shadow-[0px_0px_6px_rgba(0,0,0,0.1)] ${
+            isRtl ? "flex-row-reverse" : "flex-row"
+          }`}
+        >
+          <div className="back-icon flex">
+            <img
+              src="/icons/backIcon.svg"
+              alt=""
+              className={`${isRtl ? "rotate-180" : ""}`}
+            />
+          </div>
+        </div>
+        {/* shrink-0: this box has a max height, so the flex column squeezed
+            the photo row to 464px while the page draws it at 474px. */}
+        <div className="product-details-slider mt-[12px] relative h-[474px] max-h-[474px] shrink-0">
           <div className="embla flex flex-row">
             <div
               className={`embla__container gap-[4px] ${
@@ -85,13 +103,18 @@ function ProductLoader({ product }) {
                   isRtl ? "flex-row-reverse" : "flex-row"
                 } product-brand-logo flex-row items-center gap-[11px]`}
               >
-                {product?.brand?.icon && (
+                {/* With no logo on the tap, hold the logo's height, the same
+                    placeholder the page draws while its own brand row loads.
+                    An empty row moved the name 22px when the page arrived. */}
+                {product?.brand?.icon ? (
                   <img
                     width={"auto"}
                     height={18}
                     src={GetImageUrl(product.brand.icon)}
                     alt={product.brand.name}
                   />
+                ) : (
+                  <Skeleton width={40} height={18} borderRadius={4} />
                 )}
               </div>
               <div

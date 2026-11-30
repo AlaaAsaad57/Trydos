@@ -50,4 +50,22 @@ describe("the product page loader", () => {
       "the name should be marked RTL in Arabic",
     ).toContain("dir-rtl");
   });
+  // Measured on a local production build: the loader had no back bar and an
+  // empty brand row, so at the swap the photo moved 50px down and the name 72px.
+  it("leaves room for the page's back bar and brand row, so the photo and the name do not move", async () => {
+    const { container } = await renderWithProviders(
+      <ProductLoader product={{ name: "White Shirt", images: ["/upload/white.png"] }} />,
+    );
+    const bar = container.querySelector(".back-bar");
+    expect(bar, "the product page opens with a back bar above the photos; the loader must draw it too").not.toBeNull();
+    expect(bar?.className, "the back bar must be as high as the page's own bar").toContain("h-[50px]");
+    expect(
+      bar?.compareDocumentPosition(container.querySelector(".product-details-slider") as Node),
+      "the back bar must come before the photos, as on the page",
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(
+      container.querySelector(".product-brand-logo .react-loading-skeleton"),
+      "with no brand logo on the tap, the brand row needs a placeholder as high as the logo the page will draw",
+    ).not.toBeNull();
+  });
 });

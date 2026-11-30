@@ -1,7 +1,13 @@
 import { GetImageUrl } from "utils/server/helpers";
 import Skeleton from "react-loading-skeleton";
+import BoutiqueHeader from "components/Listing/BoutiqueHeader";
 
 function BoutiqueSlidersSkeleton({ boutique }: any) {
+  // A tap from the home page carries the boutique's logo and banners. Draw them
+  // with the store page's own header, so the page replaces this loader without
+  // a picture loading again or a part moving.
+  if (boutique?.banners?.length > 0) return <BoutiqueHeader boutique={boutique} />;
+
   return (
     <>
       <div
