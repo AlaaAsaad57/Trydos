@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { startTransition, useEffect, useState } from "react";
 import Spinner from "./Spinner";
 import { useParams } from "next/navigation";
 import { GA_EVENT_NAMES, GA_GLOBAL_SCREEN } from "utils/GAEvents";
@@ -49,19 +49,26 @@ function InfinteScroll({ offsetVariable, mainCategory = null }) {
           offset: JSON.stringify(offset),
         });
 
-        // @ts-ignore
-        if (result.boutiques.length === 0) {
-          setLoading(false);
-          setEnd(true);
-        } else {
-          setBoutiques([...boutiques, ...result.boutiques]);
-          setLoading(false);
-        }
-        if (result?.offset) setOffset([...result.offset]);
-        else {
-          setLoading(false);
-          setEnd(true);
-        }
+        // A transition, so the boutiques on screen stay there. The action
+        // resolves when the top of its answer arrives, and parts of the new
+        // boutiques can still be streaming. Outside a transition, rendering them
+        // suspends to the home page's <Suspense>: React hides every boutique,
+        // shows the section skeleton, and the scroll jumps back.
+        startTransition(() => {
+          // @ts-ignore
+          if (result.boutiques.length === 0) {
+            setLoading(false);
+            setEnd(true);
+          } else {
+            setBoutiques([...boutiques, ...result.boutiques]);
+            setLoading(false);
+          }
+          if (result?.offset) setOffset([...result.offset]);
+          else {
+            setLoading(false);
+            setEnd(true);
+          }
+        });
       } catch (error) {
         LogError({
           error: error,

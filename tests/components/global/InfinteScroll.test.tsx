@@ -1,4 +1,5 @@
 // Loads more boutiques on the home page as the shopper scrolls.
+import { Suspense, use } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const spies = vi.hoisted(() => ({ next: vi.fn(), ga: vi.fn(), logError: vi.fn() }));
@@ -119,5 +120,41 @@ describe("the home boutique infinite scroll", () => {
 
     await act(async () => finish({ boutiques: [], offset: null }));
     expect(container.querySelector(".spinner-container"), "the spinner must go once the page is loaded").toBeNull();
+  });
+
+  // The server action resolves when the top of its answer arrives. Parts of the
+  // new boutiques can still be streaming, so rendering them suspends. On the
+  // home page the nearest <Suspense> is the whole boutique section, and its
+  // fallback is the skeleton. Measured on staging: the shown boutiques were
+  // hidden and the scroll jumped back about 3700px until the stream ended.
+  it("keeps the shown boutiques on screen while the next page is still streaming", async () => {
+    let finishStream: () => void = () => {};
+    const stream = new Promise<void>((resolve) => (finishStream = resolve));
+    const StreamingBoutique = () => {
+      use(stream);
+      return <p>boutique two</p>;
+    };
+    spies.next.mockResolvedValueOnce({ boutiques: [<StreamingBoutique key="2" />], offset: [10] });
+    await renderWithProviders(
+      <Suspense fallback={<p>boutiques skeleton</p>}>
+        <p>boutique one</p>
+        <InfinteScroll offsetVariable={[0]} />
+      </Suspense>,
+    );
+
+    await scroll();
+    await waitFor(() => expect(spies.next, "the scroll must ask for the next page").toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    expect(
+      screen.queryByText("boutiques skeleton"),
+      "the section skeleton must not replace the boutiques while the next page streams",
+    ).toBeNull();
+    expect(
+      screen.getByText("boutique one"),
+      "a boutique already on screen must stay visible while the next page streams",
+    ).toBeVisible();
+
+    await act(async () => finishStream());
+    expect(await screen.findByText("boutique two"), "the next page must show once its stream ends").toBeVisible();
   });
 });
