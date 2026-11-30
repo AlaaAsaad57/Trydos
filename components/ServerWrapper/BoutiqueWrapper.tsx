@@ -34,9 +34,14 @@ function BoutiqueWrapper({ boutique, lang }) {
               className="min-w-full flex justify-center items-center relative"
             >
               <div className="absolute w-full h-full top-0 left-0 z-10 shadow-[inset_0px_3px_6px_rgba(255,255,255,0.5)]" />
+              {/* Every picture here is lazy. React preloads any <img> a Server
+                  Component draws unless it is lazy, so all 10 boutiques loaded at
+                  high priority, also on every page that prefetched Home. Chrome
+                  still starts a lazy picture well before it scrolls into view. */}
               <img
                 alt={boutique.name}
                 src={configureImageForBoutique(GetImageUrl(banner?.file_path))}
+                loading="lazy"
                 data-pw="boutique-banner"
                 width={1280}
                 height={750}
@@ -100,7 +105,7 @@ const CategoriesSlider = ({ categories, boutique, lang }) => {
         >
           {category?.most_views && (
             <span className="absolute top-0 -right-1.5 z-[99]">
-              <img src="/icons/TrendingViews.svg" className="w-[20px] " />
+              <img src="/icons/TrendingViews.svg" loading="lazy" className="w-[20px] " />
             </span>
           )}
           <div className="rounded-[15px] absolute w-full h-full top-0 left-0 z-10 shadow-[inset_0px_3px_6px_rgba(255,255,255,0.5)]" />
@@ -137,6 +142,7 @@ const CategoriesSlider = ({ categories, boutique, lang }) => {
                 `/upload/h_200,w_200,c_fit/f_auto/q_auto:good/fl_lossy/so_0`,
               )}
               width={300}
+              loading="lazy"
               className="rounded-[15px] w-[90px] h-[90px] object-contain object-center "
               height={300}
             />

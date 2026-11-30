@@ -39,6 +39,11 @@ function InfinteScroll({ offsetVariable, mainCategory = null }) {
   const { lang }: { lang?: string } = params;
   const [country, language] = lang.split("-");
   const getNextBoutique = async () => {
+    // A tap is on its way to another page. Its loader hides Home, and the
+    // shorter page fires a scroll event. GetNextBoutiques is a Server Action,
+    // and Next runs those in the router's queue, so the new page could not
+    // appear until boutiques nobody would see had loaded.
+    if (useAppStore.getState().isNavigating) return;
     if (!loading && !isEnd) {
       setLoading(true);
       try {

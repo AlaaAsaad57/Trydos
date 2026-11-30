@@ -67,6 +67,21 @@ describe("the small boutique logo in the sticky listing bar", () => {
     ).toContain("boutiques");
   });
 
+  // The app does not resize images (images.unoptimized), so the original file
+  // was sent. On staging the Marvel Shop logo was a 2688x1536 PNG of 4,698 KB
+  // for a 25 px box. The media server's 50x50 copy is 957 bytes.
+  it("asks the media server for a small copy, not the original file", async () => {
+    await drawFor({
+      icon: "https://media_server.ramaaz.dev/image/upload/boutiques/boutiques/icon/marvel.svg",
+      name: "Marvel Shop",
+    });
+
+    expect(
+      theLogo()?.getAttribute("src"),
+      "a 25 px logo must ask for a resized copy; the original can be several megabytes",
+    ).toContain("/upload/w_50,h_50,c_fit");
+  });
+
   it("draws nothing for a listing that is not a boutique", async () => {
     const element = await drawFor(null);
 

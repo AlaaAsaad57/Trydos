@@ -122,6 +122,23 @@ describe("the home boutique infinite scroll", () => {
     expect(container.querySelector(".spinner-container"), "the spinner must go once the page is loaded").toBeNull();
   });
 
+  // A tap on a boutique shows the page loader, which hides Home. The page gets
+  // shorter and fires a scroll event. A server action sent then blocks the
+  // router, so the new page waited for boutiques nobody would see. Measured on
+  // staging: the store data was ready at 675 ms, the page changed at 2249 ms.
+  it("does not ask for more boutiques while a tap is taking the shopper to another page", async () => {
+    spies.next.mockResolvedValue({ boutiques: [<p key="1">boutique one</p>], offset: [10] });
+    const { store } = await renderWithProviders(<InfinteScroll offsetVariable={[0]} />);
+
+    await act(async () => (store.getState() as any).setIsNavigating({ is_boutique: true }));
+    await scroll();
+    expect(spies.next, "a scroll during a tap must not send the next-boutiques action").not.toHaveBeenCalled();
+
+    await act(async () => (store.getState() as any).setIsNavigating(null));
+    await scroll();
+    expect(spies.next, "once no tap is on its way, a scroll must load the next boutiques again").toHaveBeenCalledTimes(1);
+  });
+
   // The server action resolves when the top of its answer arrives. Parts of the
   // new boutiques can still be streaming, so rendering them suspends. On the
   // home page the nearest <Suspense> is the whole boutique section, and its

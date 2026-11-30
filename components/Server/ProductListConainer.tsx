@@ -59,6 +59,7 @@ async function ProductListConainer({
         boutique={boutique?.name}
         products={productsData ?? []}
         offset={filtersData?.offset}
+        totalMatches={filtersData?.total_size}
         pit_id={filtersData?.pit_id ?? null}
         currency={currency}
         key={`product-list-${JSON.stringify(parsedFilters)}-${sort ?? "relevance"}`}

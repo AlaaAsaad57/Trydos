@@ -39,6 +39,23 @@ const boutique = {
 };
 
 describe("a boutique on the home page", () => {
+  // React adds a preload hint for every <img> drawn in a Server Component unless
+  // it is lazy. Home's 10 boutiques gave 48 hints, and any page that prefetched
+  // Home downloaded those pictures: 47 images, 1,555 KB on the store page.
+  it("draws every picture lazy, so a prefetch of Home downloads none of them", async () => {
+    const { container } = await renderWithProviders(
+      <BoutiqueWrapper boutique={boutique} lang="sy-en" />,
+    );
+    const pictures = Array.from(container.querySelectorAll("img"));
+    expect(pictures.length, "the boutique should draw its banner and tile pictures").toBeGreaterThan(0);
+    for (const picture of pictures) {
+      expect(
+        picture.getAttribute("loading"),
+        `the picture ${picture.getAttribute("src")} must be lazy, or React preloads it with every prefetch of Home`,
+      ).toBe("lazy");
+    }
+  });
+
   it("links the banners to the boutique and each category tile to its own place", async () => {
     const { container } = await renderWithProviders(
       <BoutiqueWrapper boutique={boutique} lang="sy-en" />,

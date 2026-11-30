@@ -249,6 +249,33 @@ describe("the listing's product grid", () => {
   });
 
   describe("knowing it has reached the end", () => {
+    // A store with 4 products sent the load-more action on every arrival. That
+    // action blocks the router for about 0.7 s, so a tap on a product waited.
+    it("asks for nothing when everything that matches fits on the first page", async () => {
+      await renderGrid({ totalMatches: 4 });
+
+      expect(
+        screen.queryByText("You've Reached The End"),
+        "4 matches in total means the server-rendered first page is the whole list",
+      ).toBeInTheDocument();
+      expect(
+        GetProducts,
+        "with the whole list already on screen, the listing backend must not be asked for a next page",
+      ).not.toHaveBeenCalled();
+    });
+
+    it("still gets the next page ready when more match than one page holds", async () => {
+      GetProducts.mockResolvedValue(aPage({ ids: [11], offset: [2] }));
+      await renderGrid({ totalMatches: 37 });
+
+      await waitFor(() =>
+        expect(
+          GetProducts,
+          "37 matches do not fit on one page, so the next page is fetched on mount as before",
+        ).toHaveBeenCalled(),
+      );
+    });
+
     it("stops when a page comes back short", async () => {
       GetProducts.mockResolvedValue(aPage({ ids: [1, 2, 3], offset: [2] }));
       await renderGrid();

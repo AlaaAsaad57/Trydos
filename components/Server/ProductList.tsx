@@ -69,6 +69,7 @@ function ProductListServer({
   recomended_offset = null,
   sort = undefined,
   serverSearch = "",
+  totalMatches = undefined,
 }) {
   let [country, language] = params.lang.split("-");
   const isRtl = language === "ar" || language === "ku";
@@ -170,6 +171,7 @@ function ProductListServer({
             }}
             currency={currency}
             offset={offset}
+            totalMatches={totalMatches}
             isFeatured={isFeatured}
             isFlashDeals={isFlashDeals}
             sort={sort}

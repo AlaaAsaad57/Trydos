@@ -33,6 +33,7 @@ function ProductsInfiniteScroll({
   firstPageSkeleton = false,
   searchMode = false,
   searchQuery = "",
+  totalMatches,
 }: {
   offset: any;
   currency: any;
@@ -54,6 +55,10 @@ function ProductsInfiniteScroll({
   // to the store for the reactive empty-gate.
   searchMode?: boolean;
   searchQuery?: string;
+  // How many products match in total (Elasticsearch hits.total), from the
+  // server-rendered first page. Left out when this component fetches the first
+  // page itself (SortableGrid's refetch).
+  totalMatches?: number;
 }) {
   const resetBoutique = useAppStore((s) => s.resetBoutique);
   const { lang }: { lang: string } = useParams();
@@ -79,14 +84,24 @@ function ProductsInfiniteScroll({
   const [products, setProducts] = useState<any[]>([]);
   const [offsetValue, setOffsetValue] = useState(offset);
   const [recommendedOffset, setRecommendedOffset] = useState(recomended_offset);
+  // Page size requested from the server; a shorter page means the last page.
+  const PAGE_LIMIT = 10;
+  // When everything that matches fits in one page, the server-rendered first
+  // page is the whole list. Without this, the mount fetch asked for a page 2
+  // that cannot exist, and that Server Action held the router: a tap on a
+  // product waited about 0.7 s for it. The total counts hits, not cards: a hit
+  // with no row in this language draws no card, so a short page of cards is
+  // not proof of the end.
+  const firstPageIsLast =
+    typeof totalMatches === "number" && totalMatches <= PAGE_LIMIT;
   const [loading, setLoading] = useState(false);
-  const [isReachEnd, setIsReachEnd] = useState(false);
+  const [isReachEnd, setIsReachEnd] = useState(firstPageIsLast);
   const isFetchingRef = useRef(false);
   // The 3 s retry after a failed load. Cancelled when the grid unmounts.
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const offsetRef = useRef(offset);
   const recommendedOffsetRef = useRef(recomended_offset);
-  const isReachEndRef = useRef(false);
+  const isReachEndRef = useRef(firstPageIsLast);
   // Whether the full-screen page loader (isNavigating) has been cleared for this
   // mount. A normal navigation arrival clears it on mount (the server grid is
   // already here); a client-owned first-page refetch (sort confirm / cleared
@@ -106,8 +121,6 @@ function ProductsInfiniteScroll({
     new Set((analyticsData || []).map((product) => String(product?.item_id))),
   );
   const searchResultPublishedRef = useRef(false);
-  // Page size requested from the server; a shorter page means the last page.
-  const PAGE_LIMIT = 10;
   const MAX_CONSECUTIVE_EMPTY_PAGES = 5;
 
   useEffect(() => {
