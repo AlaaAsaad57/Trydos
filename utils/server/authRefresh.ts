@@ -1,4 +1,5 @@
 import { cookies } from "next/headers";
+import { getChatServerBaseUrl, getChatServerHeaders } from "utils/server/chatBackend";
 import { COOKIE_NAMES } from "utils/cookies/cookie-manager";
 import {
   REFRESH_TOKEN_ENDPOINT,
@@ -258,7 +259,7 @@ async function doRefresh(): Promise<RefreshOutcome> {
 // Same contract as the market helper: single-use rotation, both cookies replaced,
 // races resolve toward the browser jar, never delete the refresh cookie here.
 const CHAT_REFRESH_BACKEND = {
-  baseUrl: () => process.env.NEXT_PUBLIC_CHAT_BACKEND_URL || "",
+  baseUrl: () => getChatServerBaseUrl(),
   endpoint: CHAT_REFRESH_TOKEN_ENDPOINT,
   buildBody: (refreshToken: string) =>
     JSON.stringify({ refresh_token: refreshToken }),
@@ -329,6 +330,7 @@ async function doRefreshChat(): Promise<RefreshOutcome> {
           Accept: "application/json",
           Lang: language || "en",
           Country: country || "gb",
+          ...getChatServerHeaders(),
         },
         body: backend.buildBody(refreshToken),
         credentials: "omit",

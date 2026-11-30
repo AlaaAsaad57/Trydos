@@ -1,4 +1,5 @@
 import { cookies } from "next/headers";
+import { getChatServerBaseUrl, getChatServerHeaders } from "utils/server/chatBackend";
 import {
   LOG_IN_CHAT_ENDPOINT,
   LOG_IN_STORIES_ENDPOINT,
@@ -49,6 +50,9 @@ async function safeServiceLogin(
     };
     if (url.includes(LOG_IN_WALLET_ENDPOINT)) {
       headers["X-merchant-api-key"] = process.env.WALLET_PUBLIC_API_KEY;
+    }
+    if (server === "chat") {
+      Object.assign(headers, getChatServerHeaders());
     }
     const response = await fetch(url, {
       method: "POST",
@@ -173,7 +177,7 @@ export async function finishLogin({
           // and takes the user from that answer, so the body holds only the
           // token.
           safeServiceLogin(
-            process.env.NEXT_PUBLIC_CHAT_BACKEND_URL + QR_LOG_IN_CHAT_ENDPOINT,
+            getChatServerBaseUrl() + QR_LOG_IN_CHAT_ENDPOINT,
             { qr_id_token: qrIdToken },
             "chat",
             who,
@@ -197,7 +201,7 @@ export async function finishLogin({
         ]
       : [
           safeServiceLogin(
-            process.env.NEXT_PUBLIC_CHAT_BACKEND_URL + LOG_IN_CHAT_ENDPOINT,
+            getChatServerBaseUrl() + LOG_IN_CHAT_ENDPOINT,
             {
               otp_id_token: String(idToken),
               mobile_phone: String(InventoryUser.phone).replace("+", ""),

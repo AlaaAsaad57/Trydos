@@ -141,6 +141,8 @@ const queueFullSignIn = () => {
 beforeEach(() => {
   headers.__reset();
   Object.entries(ADDRESSES).forEach(([key, value]) => vi.stubEnv(key, value));
+  // No internal chat address by default: the sign-in cases use the public one.
+  vi.stubEnv("CHAT_BACKEND_URL", "");
   net = makeMockFetch();
   vi.stubGlobal("fetch", net.fetch);
   isGuestName.mockReturnValue(false);
@@ -704,5 +706,69 @@ describe("a sub-service that breaks in an unusual way", () => {
       body.is_failed?.find((f: any) => f.endpoint === "CHAT"),
       "the dropped chat call was not reported as a 503 carrying its own error text",
     ).toMatchObject({ status: 503, error: "socket hang up" });
+  });
+});
+
+describe("sign-in to chat on the internal chat address (CHAT_BACKEND_URL)", () => {
+  const INTERNAL_CHAT = "http://10.0.0.1:3005";
+  // Chat and stories share the login path; chat is the one not on the stories host.
+  const chatCall = () =>
+    net.calls.find(
+      (call) =>
+        call.url.endsWith("/api/v1/users/login") &&
+        !call.url.startsWith(ADDRESSES.STORIES_BACKEND_URL),
+    );
+
+  it("signs in to chat on the internal address, marked as https", async () => {
+    vi.stubEnv("CHAT_BACKEND_URL", INTERNAL_CHAT);
+    queueFullSignIn();
+    const { GET } = await loadRoute();
+
+    await GET(makeRequest());
+
+    expect(chatCall()?.url, "the chat sign-in did not go to the internal chat address").toBe(
+      `${INTERNAL_CHAT}/api/v1/users/login`,
+    );
+    expect(
+      chatCall()?.headers["x-forwarded-proto"],
+      "the chat sign-in on internal http lacks X-Forwarded-Proto: https, so chat answers 301",
+    ).toBe("https");
+    expect(
+      headers.__lastWrite(COOKIE_NAMES.CHAT_TOKEN)?.value,
+      "the chat backend sign-in did not store the chat credential",
+    ).toBe(CHAT_ACCESS);
+  });
+
+  it("keeps the other sign-ins free of the chat-only header", async () => {
+    vi.stubEnv("CHAT_BACKEND_URL", INTERNAL_CHAT);
+    queueFullSignIn();
+    const { GET } = await loadRoute();
+
+    await GET(makeRequest());
+
+    const stories = net.calls.find((call) =>
+      call.url.startsWith(ADDRESSES.STORIES_BACKEND_URL),
+    );
+    expect(stories, "the stories backend sign-in was never called").toBeDefined();
+    expect(
+      stories?.headers["x-forwarded-proto"],
+      "the stories sign-in picked up the chat-only X-Forwarded-Proto header",
+    ).toBeUndefined();
+  });
+
+  it("signs in to chat on the public address when no internal one is set", async () => {
+    queueFullSignIn();
+    const { GET } = await loadRoute();
+
+    await GET(makeRequest());
+
+    expect(
+      chatCall()?.url,
+      "without CHAT_BACKEND_URL the chat sign-in must use the public address",
+    ).toBe(`${ADDRESSES.NEXT_PUBLIC_CHAT_BACKEND_URL}/api/v1/users/login`);
+    expect(
+      chatCall()?.headers["x-forwarded-proto"],
+      "the public chat sign-in must send the same headers as before",
+    ).toBeUndefined();
   });
 });

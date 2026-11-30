@@ -50,6 +50,10 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV PORT=3000
+# server.mjs listens on HOSTNAME. Docker sets HOSTNAME to the container id, so
+# the app listened only on the container's own address, and the healthcheck
+# below (127.0.0.1) got "connection refused". 0.0.0.0 listens on all addresses.
+ENV HOSTNAME=0.0.0.0
 
 # `next start` loads next.config.ts, so it needs the config file, the packages
 # and the build output. `public/` holds the translations and static assets.

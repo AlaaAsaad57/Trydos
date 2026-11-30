@@ -194,6 +194,8 @@ beforeEach(() => {
   vi.stubEnv("BACKEND_URL", CORE);
   vi.stubEnv("GO_BACKEND_URL", GATEWAY);
   vi.stubEnv("NEXT_PUBLIC_CHAT_BACKEND_URL", CHAT);
+  // No internal chat address by default: the chat cases prove the public one.
+  vi.stubEnv("CHAT_BACKEND_URL", "");
   vi.stubEnv("STORIES_BACKEND_URL", STORIES);
   vi.stubEnv("COMMENT_BACKEND_URL", COMMENTS);
 });
@@ -894,5 +896,44 @@ describe("two callers at once (AC-26, AC-27)", () => {
         `${COMMENTS}${COMMENTS_PATH}`,
       ].sort(),
     );
+  });
+});
+
+describe("the chat renewal on the internal chat address (CHAT_BACKEND_URL)", () => {
+  const INTERNAL_CHAT = "http://10.0.0.1:3005";
+
+  it("renews the chat session on the internal address, marked as https", async () => {
+    vi.stubEnv("CHAT_BACKEND_URL", INTERNAL_CHAT);
+    const net = makeNetwork([{ status: 200, body: wrappedPair() }]);
+    vi.stubGlobal("fetch", net.fetch);
+    const { refreshChatSession } = await import("utils/server/authRefresh");
+
+    const outcome = await refreshChatSession();
+
+    expect(
+      net.calls[0]?.url,
+      "the chat renewal did not go to the internal chat address",
+    ).toBe(`${INTERNAL_CHAT}${SERVICE_PATH}`);
+    expect(
+      net.calls[0]?.headers?.["X-Forwarded-Proto"],
+      "the chat renewal on internal http lacks X-Forwarded-Proto: https, so chat answers 301",
+    ).toBe("https");
+    expect(outcome, "the chat backend renewal did not complete").toEqual({
+      status: "refreshed",
+      token: NEW_TOKEN,
+    });
+  });
+
+  it("sends no forwarded-proto header when chat renews on the public address", async () => {
+    const net = makeNetwork([{ status: 200, body: wrappedPair() }]);
+    vi.stubGlobal("fetch", net.fetch);
+    const { refreshChatSession } = await import("utils/server/authRefresh");
+
+    await refreshChatSession();
+
+    expect(
+      net.calls[0]?.headers?.["X-Forwarded-Proto"],
+      "the public chat renewal must send the same headers as before",
+    ).toBeUndefined();
   });
 });
