@@ -62,6 +62,7 @@ COPY --from=build --chown=node:node /app/next.config.ts ./next.config.ts
 COPY --from=build --chown=node:node /app/tsconfig.json ./tsconfig.json
 COPY --from=build --chown=node:node /app/server.mjs ./server.mjs
 COPY --from=build --chown=node:node /app/utils/server/httpObservability.mjs ./utils/server/httpObservability.mjs
+COPY --from=build --chown=node:node /app/utils/server/speedMetrics.mjs ./utils/server/speedMetrics.mjs
 COPY --from=build --chown=node:node /app/node_modules ./node_modules
 COPY --from=build --chown=node:node /app/public ./public
 COPY --from=build --chown=node:node /app/.next ./.next
