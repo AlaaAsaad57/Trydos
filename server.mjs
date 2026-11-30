@@ -32,6 +32,13 @@ globalThis.__trydosRequestContext = requestContext;
 
 initMetrics();
 
+// Next sometimes forwards a Server Action to its own server. Without this value
+// it builds that address from `X-Forwarded-Proto`, which nginx sets to https,
+// so it called https://…:3000 on this plain-http port: the TLS handshake failed
+// and the action answered an empty {}. `next start` sets this value itself;
+// this custom server must do the same.
+process.env.__NEXT_PRIVATE_ORIGIN ??= `http://127.0.0.1:${port}`;
+
 const app = next({ dev, hostname, port });
 const handle = app.getRequestHandler();
 
