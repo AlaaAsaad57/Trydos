@@ -1,4 +1,7 @@
 const translations = {
+  "Checking customers' carts…": "جارٍ التحقق من سلال العملاء…",
+  "This product is in {count} customers' carts. They keep the old price.": "هذا المنتج موجود في {count} من سلال العملاء. تبقى هذه السلال بالسعر القديم.",
+  "Could not check customers' carts.": "تعذّر التحقق من سلال العملاء.",
   "In customers' carts": "في سلال العملاء",
   "Old price in carts": "بالسعر القديم في السلال",
   "No products in customers' carts": "لا توجد منتجات في سلال العملاء",

@@ -621,6 +621,41 @@ export function seedVariantDefaults(
   return changed ? next : form.variations;
 }
 
+/**
+ * The seller changed a price a shopper pays: the unit, discount or luck price,
+ * a per-country extra price, or a variant's price / discount / luck cell.
+ * The purchase price (a cost) and tax do not count.
+ *
+ * A true answer makes the editor check customers' carts before the save
+ * (docs/api-requirements/shop-products-in-carts.md, R2).
+ */
+export function sellingPriceChanged(
+  initial: ProductForm,
+  current: ProductForm,
+): boolean {
+  if (
+    initial.unit_price !== current.unit_price ||
+    initial.discount_price !== current.discount_price ||
+    initial.luck_price !== current.luck_price
+  ) {
+    return true;
+  }
+  const extras = (form: ProductForm) =>
+    JSON.stringify(
+      (form.extra_price_for_country || [])
+        .map((e) => [e.country_iso, e.extra_price])
+        .sort(),
+    );
+  if (extras(initial) !== extras(current)) return true;
+  const cells = (form: ProductForm) =>
+    JSON.stringify(
+      Object.entries(form.variations || {})
+        .map(([key, v]) => [key, v.price, v.discount, v.luck])
+        .sort(),
+    );
+  return cells(initial) !== cells(current);
+}
+
 /** The variant cell each product price drives. */
 const VARIANT_CELL_OF = {
   unit_price: "price",
