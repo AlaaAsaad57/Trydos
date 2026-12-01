@@ -106,10 +106,20 @@ class SellerDashboardService {
     }
   }
 
-  async getSellerProducts(sellerId: string, page: number = 1) {
+  // GET /shop/products — optional `in_cart` filter (any | old_price). Contract:
+  // docs/api-requirements/shop-products-in-carts.md R3.
+  async getSellerProducts(
+    sellerId: string,
+    page: number = 1,
+    inCart: ProductsCartFilter = "all",
+  ) {
+    const query = new URLSearchParams();
+    if (inCart !== "all") query.set("in_cart", inCart);
+    if (page > 1) query.set("page", String(page));
+    const qs = query.toString();
     try {
       let res = await fetchData({
-        url: `/shop/products${page > 1 ? `?page=${page}` : ""}`,
+        url: `/shop/products${qs ? `?${qs}` : ""}`,
         method: "GET",
         server: "market-dashboard",
         reqTitle: REQUESTS_DATA.GET_SELLER_PRODUCTS,
@@ -1337,4 +1347,8 @@ class SellerDashboardService {
     });
   }
 }
+/** The product list filter: all products, products in any open cart, or
+ *  products some open cart holds at the old price. */
+export type ProductsCartFilter = "all" | "any" | "old_price";
+
 export default new SellerDashboardService();
