@@ -31,6 +31,7 @@ const svc = vi.hoisted(() => ({
   updateProduct: vi.fn(),
   syncProductDescriptors: vi.fn(),
   changeProductStatus: vi.fn(),
+  getSellerProductCarts: vi.fn(),
 }));
 
 vi.mock("services/sellerDashboard", () => ({ default: svc }));
@@ -1376,5 +1377,103 @@ describe("ProductEditor — Add with AI hand-off", () => {
     fireEvent.click(screen.getByRole("button", { name: "Confirm & Save" }));
     await settle();
     expect(svc.addProduct, "the seller's own save did not create the product").toHaveBeenCalledTimes(1);
+  });
+});
+
+/* ----------------------- customers' carts before a price save ----------------------- */
+
+// A seller who changes a price a shopper pays is told how many customers'
+// carts hold the product. Those carts keep the old price (business decision).
+// Contract: docs/api-requirements/shop-products-in-carts.md R2 — the summary
+// of GET /shop/products/{id}/carts on the core backend.
+describe("ProductEditor — customers' carts check before a price save", () => {
+  const WITH_CARTS = [...ALL, "READ_CARTS"];
+  const pw = (id: string) => document.querySelector(`[data-pw="${id}"]`) as HTMLElement | null;
+  const confirmButton = () => screen.getByRole("button", { name: "Confirm & Save" }) as HTMLButtonElement;
+  const cartsAnswer = (summary?: unknown) => ({
+    success: true,
+    isSuccessful: true,
+    data: { items: [], meta: { total: 0 }, ...(summary === undefined ? {} : { summary }) },
+  });
+
+  async function editAndSave(over: Record<string, unknown>, perms = WITH_CARTS) {
+    await renderEditor({ perms });
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    await settle();
+    act(() => h.props.patch(over));
+    fireEvent.click(screen.getAllByRole("button", { name: "Save Changes" })[0]);
+    await settle();
+  }
+
+  it("asks the core backend once for this product's carts when a price changed", async () => {
+    svc.getSellerProductCarts.mockResolvedValue(cartsAnswer({ carts_count: 37, old_price_carts_count: 12 }));
+    await editAndSave({ unit_price: "120" });
+    expect(svc.getSellerProductCarts, "the carts check did not ask for page 1 of this product's carts").toHaveBeenCalledWith(
+      SELLER_ID,
+      PRODUCT_ID,
+      1,
+    );
+  });
+
+  it("warns that 37 customers' carts hold the product and keep the old price", async () => {
+    svc.getSellerProductCarts.mockResolvedValue(cartsAnswer({ carts_count: 37, old_price_carts_count: 12 }));
+    await editAndSave({ unit_price: "120" });
+    expect(pw("price-change-carts-warning")?.textContent, "the confirm window did not say 37 customers' carts hold the product").toMatch(
+      /this product is in 37 customers' carts/i,
+    );
+    expect(pw("price-change-carts-warning")?.textContent, "the warning did not say the carts keep the old price").toMatch(
+      /they keep the old price/i,
+    );
+  });
+
+  it("disables Confirm while the check runs", async () => {
+    let answer: (v: unknown) => void = () => {};
+    svc.getSellerProductCarts.mockImplementation(() => new Promise((r) => (answer = r)));
+    await editAndSave({ unit_price: "120" });
+    expect(screen.queryByText(/checking customers' carts/i), "the window did not say it is checking customers' carts").not.toBeNull();
+    expect(confirmButton().disabled, "Confirm could be pressed before the carts check answered").toBe(true);
+    await act(async () => answer(cartsAnswer({ carts_count: 2, old_price_carts_count: 0 })));
+    await settle();
+    expect(confirmButton().disabled, "Confirm stayed disabled after the carts check answered").toBe(false);
+  });
+
+  it("shows no warning when no cart holds the product", async () => {
+    svc.getSellerProductCarts.mockResolvedValue(cartsAnswer({ carts_count: 0, old_price_carts_count: 0 }));
+    await editAndSave({ unit_price: "120" });
+    expect(pw("price-change-carts-warning"), "a warning was shown although no cart holds the product").toBeNull();
+    expect(confirmButton().disabled, "Confirm is disabled although the check answered").toBe(false);
+  });
+
+  it("says the check failed, and still saves, when the answer has no summary", async () => {
+    svc.getSellerProductCarts.mockResolvedValue(cartsAnswer());
+    svc.updateProduct.mockResolvedValue({ success: true, data: {} });
+    await editAndSave({ unit_price: "120" });
+    expect(
+      screen.queryByText(/could not check customers' carts/i),
+      "an answer without a summary was not reported as a failed carts check",
+    ).not.toBeNull();
+    fireEvent.click(confirmButton());
+    await settle();
+    expect(svc.updateProduct, "a failed carts check blocked the save").toHaveBeenCalled();
+  });
+
+  it("says the check failed when the call throws", async () => {
+    svc.getSellerProductCarts.mockRejectedValue(new Error("network down"));
+    await editAndSave({ unit_price: "120" });
+    expect(screen.queryByText(/could not check customers' carts/i), "a thrown carts check was not reported").not.toBeNull();
+    expect(logError, "a thrown carts check was not logged").toHaveBeenCalledWith(
+      expect.objectContaining({ scenario: "ProductEditor.cartsCheck" }),
+    );
+  });
+
+  it("does not check carts for a seller without READ_CARTS", async () => {
+    await editAndSave({ unit_price: "120" }, ALL);
+    expect(svc.getSellerProductCarts, "the carts check ran for a seller without READ_CARTS").not.toHaveBeenCalled();
+    expect(screen.queryByText(/customers' carts/i), "a seller without READ_CARTS saw a carts line").toBeNull();
+  });
+
+  it("does not check carts when no price changed", async () => {
+    await editAndSave({ name: "Suede Boot 2" });
+    expect(svc.getSellerProductCarts, "the carts check ran for a change with no price in it").not.toHaveBeenCalled();
   });
 });

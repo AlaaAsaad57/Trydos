@@ -1,4 +1,7 @@
 const translations = {
+  "Checking customers' carts…": "سەبەتەی کڕیاران دەپشکنرێت…",
+  "This product is in {count} customers' carts. They keep the old price.": "ئەم بەرهەمە لە {count} سەبەتەی کڕیاردایە. ئەو سەبەتانە نرخی کۆن دەپارێزن.",
+  "Could not check customers' carts.": "نەتوانرا سەبەتەی کڕیاران بپشکنرێت.",
   "In customers' carts": "لە سەبەتەی کڕیاراندا",
   "Old price in carts": "نرخی کۆن لە سەبەتەکاندا",
   "No products in customers' carts": "هیچ بەرهەمێک لە سەبەتەی کڕیاراندا نییە",

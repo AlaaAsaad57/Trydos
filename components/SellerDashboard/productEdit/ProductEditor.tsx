@@ -3,6 +3,10 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useSellerProfile } from "../../../app/(client)/[lang]/sellerProfile/SellerProfileContext";
 import SellerDashboardService from "services/sellerDashboard";
+import {
+  ProductCartsSummary,
+  readProductCartsSummary,
+} from "components/SellerDashboard/carts/types";
 import { translateFunction, LogError } from "utils/functions";
 import { FlagIcon } from "utils/tinyUtils";
 import { useAppStore } from "store";
@@ -43,6 +47,7 @@ import {
   ProductForm,
   sameDescriptorValues,
   scrollToFirstError,
+  sellingPriceChanged,
   TranslationDiffItem,
   validate,
   VariantDiffItem,
@@ -169,6 +174,10 @@ export default function ProductEditor({
   const [catLoading, setCatLoading] = useState(false);
 
   const [confirm, setConfirm] = useState<DiffEntry[] | null>(null);
+  // How many customers' carts hold the product, asked when a save changes a
+  // price a shopper pays. `cartsCheckRun` drops the answer of an older save.
+  const [cartsCheck, setCartsCheck] = useState<CartsCheck | null>(null);
+  const cartsCheckRun = useRef(0);
   const [saving, setSaving] = useState(false);
   const [approvalNote, setApprovalNote] = useState(false);
 
@@ -525,6 +534,47 @@ export default function ProductEditor({
       ? t("This Seller Product ID is already used")
       : "";
 
+  /** Customers' carts keep the price they hold (business rule). Before a save
+   *  that changes a price a shopper pays, the confirm window says how many
+   *  carts hold the product. One call: the summary of GET
+   *  /shop/products/{id}/carts (docs/api-requirements/shop-products-in-carts.md
+   *  R2). A failed check never blocks the save. */
+  const startCartsCheck = (from: ProductForm, to: ProductForm) => {
+    const run = ++cartsCheckRun.current;
+    if (
+      isCreate ||
+      pricesLocked ||
+      !has("READ_CARTS") ||
+      !sellingPriceChanged(from, to)
+    ) {
+      setCartsCheck(null);
+      return;
+    }
+    setCartsCheck({ state: "checking" });
+    SellerDashboardService.getSellerProductCarts(sellerId, productId as string, 1)
+      .then((res) => {
+        if (run !== cartsCheckRun.current) return;
+        const summary = readProductCartsSummary(res);
+        if (!summary) {
+          LogError({
+            scenario: "ProductEditor.cartsCheck",
+            error: (res as any)?.message ?? "no summary",
+            productId,
+          });
+        }
+        setCartsCheck(summary ? { state: "done", summary } : { state: "failed" });
+      })
+      .catch((e: any) => {
+        if (run !== cartsCheckRun.current) return;
+        LogError({
+          scenario: "ProductEditor.cartsCheck",
+          error: e instanceof Error ? e.message : String(e),
+          productId,
+        });
+        setCartsCheck({ state: "failed" });
+      });
+  };
+
   const startSave = () => {
     if (!form || !initial || isSaveDisabled) return;
     // Every save begins here — this is what opens the confirm dialog that later
@@ -551,6 +601,7 @@ export default function ProductEditor({
       return;
     }
     setConfirm(diff);
+    startCartsCheck(initial, form);
   };
 
   /** A rejected save. The backend runs rules this form does not have and cannot
@@ -1060,6 +1111,7 @@ export default function ProductEditor({
           isRtl={isRtl}
           onCancel={() => !saving && setConfirm(null)}
           onConfirm={confirmSave}
+          cartsCheck={cartsCheck}
         />
       )}
 
@@ -1376,6 +1428,12 @@ function ListDiffView({ details }: { details: ListDiffItem }) {
   );
 }
 
+/** The customers' carts check of a price save (see `startCartsCheck`). */
+type CartsCheck =
+  | { state: "checking" }
+  | { state: "done"; summary: ProductCartsSummary }
+  | { state: "failed" };
+
 function ConfirmDialog({
   diff,
   saving,
@@ -1383,6 +1441,7 @@ function ConfirmDialog({
   onCancel,
   onConfirm,
   isRtl,
+  cartsCheck = null,
 }: {
   diff: DiffEntry[];
   saving: boolean;
@@ -1390,7 +1449,9 @@ function ConfirmDialog({
   onCancel: () => void;
   onConfirm: () => void;
   isRtl?: boolean;
+  cartsCheck?: CartsCheck | null;
 }) {
+  const checkingCarts = cartsCheck?.state === "checking";
   const [expandedKeys, setExpandedKeys] = useState<Record<string, boolean>>({});
 
   const toggleExpand = (key: string) => {
@@ -1409,6 +1470,35 @@ function ConfirmDialog({
             : `${t("These fields will be updated")} (${diff.length} ${t("item(s)")}).`}
         </p>
       </div>
+      {checkingCarts && (
+        <p
+          data-pw="price-change-carts-checking"
+          className="px-5 pt-4 text-[12px] text-[#6b7280]"
+        >
+          {t("Checking customers' carts…")}
+        </p>
+      )}
+      {cartsCheck?.state === "done" && cartsCheck.summary.carts_count > 0 && (
+        <div className="px-5 pt-4">
+          <p
+            data-pw="price-change-carts-warning"
+            role="alert"
+            className="p-3 rounded-[12px] bg-[#FFF3E8] text-[#B54700] text-[13px] medium"
+          >
+            {t(
+              "This product is in {count} customers' carts. They keep the old price.",
+            ).replace("{count}", String(cartsCheck.summary.carts_count))}
+          </p>
+        </div>
+      )}
+      {cartsCheck?.state === "failed" && (
+        <p
+          data-pw="price-change-carts-failed"
+          className="px-5 pt-4 text-[12px] text-[#f85555]"
+        >
+          {t("Could not check customers' carts.")}
+        </p>
+      )}
       <div className="p-5 overflow-y-auto space-y-3 w-full max-h-[60vh]">
         {diff.map((d, i) => {
           const key = d.key || `diff-${i}`;
@@ -1528,7 +1618,7 @@ function ConfirmDialog({
         <DashButton variant="ghost" fullWidth onClick={onCancel} disabled={saving}>
           {t("Cancel")}
         </DashButton>
-        <DashButton icon="check" fullWidth className="min-w-[165px]" loading={saving} disabled={saving} onClick={onConfirm}>
+        <DashButton icon="check" fullWidth className="min-w-[165px]" loading={saving} disabled={saving || checkingCarts} onClick={onConfirm}>
           {t("Confirm & Save")}
         </DashButton>
       </div>
