@@ -6,6 +6,7 @@ import type { DemoKey } from "../../DemoApp/demoKeys";
 import type { OrderStage, OrderTimelineView, TimelineStage } from "../orderTypes";
 import { C, fill, lineBox, textTop } from "../demo1Layout";
 import { Box, Stroke, Txt } from "../ui";
+import { loadingStages } from "utils/lateBlur";
 
 const CARD_W = 406;
 const pct = (x: number) => `${(x / CARD_W) * 100}%`;
@@ -38,6 +39,7 @@ function MiniThumb({
     >
       <img
         src={src}
+        {...loadingStages(src, "small")}
         alt=""
         draggable={false}
         className="block w-full h-full object-cover"

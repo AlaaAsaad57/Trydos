@@ -55,6 +55,7 @@ import {
   type ActionItem,
 } from "./OrderActionSheets";
 import type { OrderForm, OrderFormResult } from "./OrderFormSheets";
+import { loadingStages } from "utils/lateBlur";
 
 type Pack = OrderInterface;
 type Line = OrderInterface["details"][number];
@@ -489,6 +490,7 @@ export default function AppOrderDetail() {
           lineMenu && (
             <img
               src={linePhoto(lineMenu.line, 104, 144)}
+              {...loadingStages(linePhoto(lineMenu.line, 104, 144), "large")}
               alt=""
               draggable={false}
               className="block self-center object-cover"

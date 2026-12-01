@@ -8,6 +8,7 @@ import type { BagItemView, BagLabel, BagView } from "../bagView";
 import EmptyTabScreen from "./EmptyTabScreen";
 import { BagHeader, BagPanel, LINE_11, LINE_13, Rule } from "./CartParts";
 import { FlipTurns, Rich, StoreMark, Weighted, type T } from "./ListingParts";
+import { loadingStages } from "utils/lateBlur";
 
 /**
  * The bag, XD `Home Page – 50`: the cart tab.
@@ -130,6 +131,7 @@ function ItemPhoto({ item, line, faint = false }: { item: BagItemView; line: str
       {item.photo && (
         <img
           src={item.photo}
+          {...loadingStages(item.photo, "large")}
           alt={item.name.join(" ")}
           draggable={false}
           decoding="async"

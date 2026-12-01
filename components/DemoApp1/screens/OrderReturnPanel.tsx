@@ -13,6 +13,7 @@ import {
   showConfirmReturn,
 } from "../orderActions";
 import { lineWithReturn, linePhoto, orderMoney, type OrderWords, type ShopCurrency } from "../orderView";
+import { loadingStages } from "utils/lateBlur";
 
 type Pack = OrderInterface;
 type Line = OrderInterface["details"][number];
@@ -184,6 +185,7 @@ export default function OrderReturnPanel({
                 <div key={line.id} className="flex items-center shrink-0" style={{ marginTop: 10, gap: 10 }}>
                   <img
                     src={linePhoto(line, 80, 120)}
+                    {...loadingStages(linePhoto(line, 80, 120), "large")}
                     alt=""
                     draggable={false}
                     className="block shrink-0 object-cover"

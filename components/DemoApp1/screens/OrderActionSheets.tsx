@@ -16,6 +16,7 @@ import {
   type HiddenOrderCard,
 } from "../orderActions";
 import { linePhoto, orderDate, orderMoney, type OrderWords, type ShopCurrency } from "../orderView";
+import { loadingStages } from "utils/lateBlur";
 
 /*
   The orders' action sheets in the new style (Stage 7e part 3, plan Step 7;
@@ -582,6 +583,7 @@ function HiddenCard({
             >
               <img
                 src={linePhoto(line, 80, 120)}
+                {...loadingStages(linePhoto(line, 80, 120), "large")}
                 alt=""
                 draggable={false}
                 className="block w-full h-full object-cover"

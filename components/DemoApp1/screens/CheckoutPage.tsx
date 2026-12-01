@@ -8,6 +8,7 @@ import type { BagSums } from "../bagView";
 import { BRAND, CHIP_GREY } from "./DeliveryMethodSheet";
 import { BagHeader, BagPanel, BagSum, LINE_13 } from "./CartParts";
 import { Rich, type T } from "./ListingParts";
+import { loadingStages } from "utils/lateBlur";
 
 /** "trydos | rdb": the brand's mark, as the file draws it (not words to translate). */
 const RDB_BRAND = { start: "try", rest: "dos | ", bank: "rdb" } as const;
@@ -196,7 +197,7 @@ export function BagPhotos({ photos }: { photos: readonly BagPhoto[] }) {
       {photos.map((photo) => (
         <li key={photo.id} className="shrink-0 overflow-hidden" style={{ width: 43, height: 64, borderRadius: 6, background: C.card }}>
           {photo.src && (
-            <img src={photo.src} alt={photo.alt} draggable={false} decoding="async" className="block w-full h-full object-cover" />
+            <img src={photo.src} {...loadingStages(photo.src, "large")} alt={photo.alt} draggable={false} decoding="async" className="block w-full h-full object-cover" />
           )}
         </li>
       ))}

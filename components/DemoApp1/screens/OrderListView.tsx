@@ -13,6 +13,7 @@ import {
   textTop,
 } from "../demo1Layout";
 import { Box, ScreenPage, Stroke, Txt } from "../ui";
+import { loadingStages } from "utils/lateBlur";
 
 /**
  * Shared header for Orders (`Home Page – 53`) and Orders Details
@@ -324,6 +325,7 @@ function OrderListCard({
               <img
                 key={idx}
                 src={src}
+                {...loadingStages(src, "small")}
                 alt=""
                 draggable={false}
                 className="block shrink-0 object-cover"

@@ -34,6 +34,7 @@ import {
   SwatchPicker,
   type T,
 } from "./ListingParts";
+import { loadingStages } from "utils/lateBlur";
 
 /**
  * A store's page — XD `Home Page – 47` (430 x 1779). On /demo it opens from
@@ -634,6 +635,7 @@ function Categories({
             >
               <img
                 src={c.image}
+                {...loadingStages(c.image, "large")}
                 alt=""
                 width={100}
                 height={140}

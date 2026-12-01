@@ -26,6 +26,7 @@ import {
   HINT_SHARE,
   HINT_WAIT_MS,
 } from "./useRowHint";
+import { loadingStages } from "utils/lateBlur";
 
 /**
  * The page under the Home header — XD `Home Page – 2`.
@@ -326,6 +327,7 @@ function StoryCard({
       >
         <img
           src={s.cover}
+          {...loadingStages(s.cover, "large")}
           alt=""
           draggable={false}
           className="block w-full h-full object-cover select-none"
@@ -621,6 +623,7 @@ function BrandCardContents({
         {logo && logo.left === undefined && (
           <img
             src={logo.src}
+            {...loadingStages(logo.src, "small")}
             alt={brand}
             width={logo.w}
             height={logo.h}
@@ -690,6 +693,7 @@ function BrandCardContents({
       {logo && logo.left !== undefined && (
         <img
           src={logo.src}
+          {...loadingStages(logo.src, "small")}
           alt={brand}
           width={logo.w}
           height={logo.h}
