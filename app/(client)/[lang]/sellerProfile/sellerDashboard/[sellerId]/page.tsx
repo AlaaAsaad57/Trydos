@@ -11,6 +11,7 @@ import { useAppStore } from "store";
 import { useSellerProfile } from "../../SellerProfileContext";
 import Spinner from "components/global/Spinner";
 import SellerDashboardService from "services/sellerDashboard";
+import type { ProductsCartFilter } from "services/sellerDashboard";
 import sellerCommentsService from "services/sellerDashboard/comments";
 import auth from "services/auth";
 import { translateFunction, getConfiguredImage, LogError } from "utils/functions";
@@ -42,6 +43,7 @@ import {
   DashField,
   dashInputClass,
   Monogram,
+  Segmented,
 } from "components/SellerDashboard/ui";
 import {
   ProductGridSkeleton,
@@ -404,6 +406,9 @@ function SellerDashBoard() {
   const [productsSocial, setProductsSocial] = useState<Record<string, any>>({});
   const requestedSocialIds = useRef<Set<string>>(new Set());
   const [currentPage, setCurrentPage] = useState(1);
+  // The "in customers' carts" filter of the product list (READ_CARTS only).
+  const [productsCartFilter, setProductsCartFilter] =
+    useState<ProductsCartFilter>("all");
   const [roles, setRoles] = useState<any[]>([]);
   const [rolesMeta, setRolesMeta] = useState<any | null>(null);
   const [rolesPage, setRolesPage] = useState<number>(1);
@@ -597,7 +602,10 @@ function SellerDashBoard() {
   };
 
   /** Answers whether the list was loaded — `fetchOnce` keys on that, not on a throw. */
-  const getSellerProducts = async (page: number = 1): Promise<boolean> => {
+  const getSellerProducts = async (
+    page: number = 1,
+    cartFilter: ProductsCartFilter = productsCartFilter,
+  ): Promise<boolean> => {
     // Not permitted: clear our own flag and answer "not loaded", so the section
     // can never sit in a placeholder with nothing on the way to replace it.
     if (!canViewProducts) {
@@ -610,6 +618,7 @@ function SellerDashBoard() {
       const res = await SellerDashboardService.getSellerProducts(
         sellerId,
         page,
+        cartFilter,
       );
       // fetchData returns { success: false } instead of throwing — treat that as
       // a failure so it flows into the catch and gets logged.
@@ -1354,6 +1363,38 @@ function SellerDashBoard() {
     if (error && sellerProducts.length === 0)
       return <ErrorState message={error} onRetry={() => getSellerProducts(1)} />;
 
+    // The "in customers' carts" filter. Only a seller who may see carts gets
+    // it. Picking a filter loads page 1 of the filtered list.
+    const cartFilterControl = canViewCarts ? (
+      <div data-pw="seller-products-cart-filter" className="flex overflow-x-auto">
+        <Segmented<ProductsCartFilter>
+          value={productsCartFilter}
+          options={[
+            { value: "all", label: translateFunction("All") },
+            { value: "any", label: translateFunction("In customers' carts") },
+            { value: "old_price", label: translateFunction("Old price in carts") },
+          ]}
+          onChange={(value) => {
+            setProductsCartFilter(value);
+            getSellerProducts(1, value);
+          }}
+        />
+      </div>
+    ) : null;
+
+    // A filter that matches nothing is not an empty shop: keep the filter on
+    // screen so the seller can go back to "All", and offer no "add product".
+    if (sellerProducts.length === 0 && productsCartFilter !== "all")
+      return (
+        <div className="space-y-4">
+          {cartFilterControl}
+          <EmptyState
+            icon="carts"
+            title={translateFunction("No products in customers' carts")}
+          />
+        </div>
+      );
+
     if (sellerProducts.length === 0)
       return (
         <div>
@@ -1414,6 +1455,7 @@ function SellerDashBoard() {
             </div>
           )}
         </div>
+        {cartFilterControl}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 lg:gap-4">
           {sellerProducts.map((product: any) => (
             <Link
@@ -1487,9 +1529,29 @@ function SellerDashBoard() {
                         className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] semibold backdrop-blur-md bg-white/85 text-[#5d5d5d] hover:bg-white hover:text-[#1d1d1d] shadow-xs transition-colors"
                       >
                         <DashIcon name="carts" size={12} />
-                        <span>{translateFunction("Carts")}</span>
+                        <span>
+                          {translateFunction("Carts")}
+                          {/* null = the seller may not see carts; 0 = no cart. */}
+                          {typeof product.carts_count === "number" &&
+                          product.carts_count > 0
+                            ? ` · ${product.carts_count}`
+                            : ""}
+                        </span>
                       </button>
                     )}
+                    {canViewCarts &&
+                      typeof product.old_price_carts_count === "number" &&
+                      product.old_price_carts_count > 0 && (
+                        <span
+                          data-pw="seller-product-old-price-carts"
+                          className="inline-flex items-center px-2.5 py-1 rounded-full text-[10px] semibold backdrop-blur-md bg-[#FFF3E8]/90 text-[#FF6200]"
+                        >
+                          {translateFunction("{count} at the old price").replace(
+                            "{count}",
+                            String(product.old_price_carts_count),
+                          )}
+                        </span>
+                      )}
                     {canViewProductOrders && (
                       <button
                         type="button"

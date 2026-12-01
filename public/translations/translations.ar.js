@@ -1,4 +1,7 @@
 const translations = {
+  "In customers' carts": "في سلال العملاء",
+  "Old price in carts": "بالسعر القديم في السلال",
+  "No products in customers' carts": "لا توجد منتجات في سلال العملاء",
   "Old price": "سعر قديم",
   "Now: {price}": "الآن: {price}",
   "In {count} customers' carts": "في {count} من سلال العملاء",
