@@ -47,20 +47,19 @@ break it.
 
 **Interfaces — Produces:**
 - `CartLine` gets optional `is_old_price?: boolean | null`,
-  `current_unit_price?`, `current_offer_price?`,
-  `current_unit_price_in_currency?`, `current_offer_price_in_currency?`
-  (`number | null`).
+  `current_unit_price?`, `current_offer_price?` (`number | null`, USD only).
 - `interface ProductCartsSummary { carts_count: number; old_price_carts_count: number }`
 - `ProductCartsResponse` data gets `summary?: ProductCartsSummary | null`.
 - `getCartLineCurrentPrice(item: CartLine, shopCurrency?: string): { effectivePrice: number; currencyCode: string } | null`
-  — `null` when `is_old_price !== true` or no `current_unit_price*` value.
-  Same currency rule as `getCartLinePrice`.
+  — `null` when `is_old_price !== true` or no `current_unit_price`. Shop rate =
+  `unit_price_in_currency / unit_price` of the same line; no rate → USD.
 - `readProductCartsSummary(res: any): ProductCartsSummary | null` — `null`
   unless `success`, `isSuccessful !== false`, and both counts are finite
   numbers ≥ 0.
 
-- [ ] Tests: shop-currency price when `current_unit_price_in_currency` is set
-  (offer 0 → unit price); USD when only USD fields are set; `null` for
+- [ ] Tests: shop-currency price from the line rate (25 USD = 1062.5 TRY → 30 USD
+  now = 1275 TRY; offer 26 → 1105); USD when the line has no shop price or a
+  saved price of 0; `null` for
   `is_old_price: false`; `null` when no current price. Summary: reads both
   counts; `null` for missing summary, failed call, a string count.
 - [ ] Run `pnpm vitest run tests/components/SellerDashboard/carts/types.test.ts` → FAIL.

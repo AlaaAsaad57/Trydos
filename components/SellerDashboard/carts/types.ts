@@ -35,12 +35,11 @@ export interface CartLine {
   updated_at?: string;
   // The price check (docs/api-requirements/shop-products-in-carts.md, R1).
   // `true` when the price saved on the line is not the price the same
-  // variation sells at now. The `current_*` prices mirror the saved ones.
+  // variation sells at now. The `current_*` prices are in USD only; the shop
+  // currency price is worked out in `getCartLineCurrentPrice`.
   is_old_price?: boolean | null;
   current_unit_price?: number | null;
   current_offer_price?: number | null;
-  current_unit_price_in_currency?: number | null;
-  current_offer_price_in_currency?: number | null;
 }
 
 /** Counts over all open carts that hold one product (R2). */
@@ -172,29 +171,37 @@ export function getCartLinePrice(item: CartLine, shopCurrency: string = "") {
 /**
  * The price of one piece the line's variation sells at now, for a line that
  * is at the old price. Null for a line at the current price, or when the
- * backend sent no current price. Same currency rule as `getCartLinePrice`.
+ * backend sent no current price.
+ *
+ * The backend sends the price now in USD only. The line holds its saved price
+ * in USD (`unit_price`) and in the shop currency (`unit_price_in_currency`),
+ * so the shop rate is one divided by the other. With no shop price, or a saved
+ * price of 0, there is no rate, and the price now stays in USD — the same
+ * fallback `getCartLinePrice` uses.
  */
 export function getCartLineCurrentPrice(
   item: CartLine,
   shopCurrency: string = "",
 ): { effectivePrice: number; currencyCode: string } | null {
   if (item.is_old_price !== true) return null;
-  const hasAny =
-    (item.current_unit_price !== null && item.current_unit_price !== undefined) ||
-    (item.current_unit_price_in_currency !== null &&
-      item.current_unit_price_in_currency !== undefined);
-  if (!hasAny) return null;
-  const { effectivePrice, currencyCode } = getCartLinePrice(
-    {
-      ...item,
-      unit_price: Number(item.current_unit_price ?? 0),
-      offer_price: Number(item.current_offer_price ?? 0),
-      unit_price_in_currency: item.current_unit_price_in_currency,
-      offer_price_in_currency: item.current_offer_price_in_currency,
-    },
-    shopCurrency,
-  );
-  return { effectivePrice, currencyCode };
+  if (item.current_unit_price === null || item.current_unit_price === undefined) {
+    return null;
+  }
+  const unit = Number(item.current_unit_price);
+  const offer = Number(item.current_offer_price ?? 0);
+  const usdPrice = offer > 0 && offer < unit ? offer : unit;
+
+  const savedUsd = Number(item.unit_price);
+  const savedLocal =
+    item.unit_price_in_currency === null || item.unit_price_in_currency === undefined
+      ? NaN
+      : Number(item.unit_price_in_currency);
+  const rate = savedUsd > 0 && Number.isFinite(savedLocal) ? savedLocal / savedUsd : null;
+  if (rate === null) return { effectivePrice: usdPrice, currencyCode: "USD" };
+  return {
+    effectivePrice: usdPrice * rate,
+    currencyCode: item.currency?.code || shopCurrency,
+  };
 }
 
 export function formatCartTimestamp(

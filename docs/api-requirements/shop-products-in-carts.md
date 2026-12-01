@@ -79,12 +79,18 @@ Applies to the cart line shape in `shop-seller-carts-apis.md` §3. That means
 | `is_old_price` | bool | `true` when the line is an old-price line (see Definitions). |
 | `current_unit_price` | number | Current normal price per piece, in USD. |
 | `current_offer_price` | number | Current offer price per piece, in USD. `0` when there is no offer. |
-| `current_unit_price_in_currency` | number\|null | The same, in the seller's shop currency. `null` when that currency cannot be resolved. |
-| `current_offer_price_in_currency` | number\|null | The same, in the seller's shop currency. |
+The current prices are needed **in USD only**. The front end works out the
+shop-currency price itself:
 
-The `current_*` fields mirror the existing `unit_price` / `offer_price` /
-`*_in_currency` fields exactly. The front end reads both groups with the same
-code.
+- Each line already has its saved price in USD (`unit_price`) and in the shop
+  currency (`unit_price_in_currency`).
+- So the shop rate is `unit_price_in_currency / unit_price` (in the example
+  below: 1062.5 / 25 = 42.5).
+- The price now in the shop currency is `current_* × that rate`.
+
+For this to work, `unit_price_in_currency` must be `unit_price` converted
+with **today's** shop rate (not a rate saved when the line was added). See
+Question 2.
 
 Example:
 
@@ -99,14 +105,13 @@ Example:
   "offer_price_in_currency": 850,
   "is_old_price": true,
   "current_unit_price": 30,
-  "current_offer_price": 0,
-  "current_unit_price_in_currency": 1275,
-  "current_offer_price_in_currency": 0
+  "current_offer_price": 0
 }
 ```
 
 The shopper pays 20 per piece (the saved offer price). The product sells at 30
-now. So the line is at the old price.
+now. So the line is at the old price. The front end shows the price now as
+30 × 42.5 = 1275 in the shop currency.
 
 ---
 
@@ -200,5 +205,7 @@ merged.
 
 1. Are `unit_price` / `offer_price` on a seller cart line the saved values?
    (See Definitions.)
-2. Which rule did you choose for luck lines, country extra prices and rounding?
-3. When can staging have R1–R3?
+2. Is `unit_price_in_currency` converted with today's shop rate when you send
+   it? (See R1. The front end uses it to work out the rate.)
+3. Which rule did you choose for luck lines, country extra prices and rounding?
+4. When can staging have R1–R3?

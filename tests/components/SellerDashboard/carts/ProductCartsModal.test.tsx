@@ -344,8 +344,6 @@ describe("ProductCartsModal — old price in customers' carts", () => {
     is_old_price: true,
     current_unit_price: 30,
     current_offer_price: 0,
-    current_unit_price_in_currency: 30,
-    current_offer_price_in_currency: 0,
   };
 
   const answerWith = (items: unknown[], summary?: unknown) =>
