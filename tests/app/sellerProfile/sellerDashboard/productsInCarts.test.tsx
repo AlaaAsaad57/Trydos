@@ -277,6 +277,44 @@ describe("the product list filter for customers' carts", () => {
   });
 });
 
+describe("the product list filter, when answers come late or fail", () => {
+  it("shows the list of the filter picked last when an older answer arrives after it", async () => {
+    getSellerProducts.mockResolvedValue(productsPayload([product(1, "First Shirt")]));
+    await openDashboard();
+
+    let answerAny: (v: unknown) => void = () => {};
+    getSellerProducts.mockImplementationOnce(() => new Promise((r) => (answerAny = r)));
+    fireEvent.click(filterTab(/in customers' carts/i));
+    getSellerProducts.mockResolvedValueOnce(productsPayload([product(3, "Old Price Coat")]));
+    fireEvent.click(filterTab(/old price in carts/i));
+    await settle();
+    await act(async () => answerAny(productsPayload([product(2, "Carted Dress")])));
+    await settle();
+
+    expect(screen.queryByText("Old Price Coat"), "the list of the last filter (Old price in carts) is not on screen").not.toBeNull();
+    expect(
+      screen.queryByText("Carted Dress"),
+      "the late answer of an older filter (In customers' carts) replaced the list of the filter picked last",
+    ).toBeNull();
+    expect(
+      filterTab(/old price in carts/i).getAttribute("aria-selected"),
+      "the filter picked last is not the selected one",
+    ).toBe("true");
+  });
+
+  it("keeps the old filter selected when the filtered list fails to load", async () => {
+    getSellerProducts.mockResolvedValue(productsPayload([product(1, "First Shirt")]));
+    await openDashboard();
+    getSellerProducts.mockResolvedValueOnce({ success: false, message: "Server error" });
+    fireEvent.click(filterTab(/in customers' carts/i));
+    await settle();
+    expect(
+      filterTab(/^all$/i).getAttribute("aria-selected"),
+      "a filter whose list failed to load (core backend refused) was shown as selected over the unfiltered list",
+    ).toBe("true");
+  });
+});
+
 describe("the cart counts on a product card", () => {
   it("shows how many carts hold the product and how many at the old price", async () => {
     getSellerProducts.mockResolvedValue(
