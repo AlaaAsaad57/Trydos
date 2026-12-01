@@ -19,7 +19,9 @@ import {
   CartLine,
   OldCartSummary,
   PaginationMeta,
+  ProductCartsSummary,
   formatCartTimestamp,
+  readProductCartsSummary,
 } from "./types";
 
 interface ProductCartsModalProps {
@@ -55,6 +57,9 @@ export default function ProductCartsModal({
   const [activePage, setActivePage] = useState(1);
   const [activeLoading, setActiveLoading] = useState(true);
   const [activeError, setActiveError] = useState<string | null>(null);
+  // How many customers' carts hold the product, over all pages (R2 in
+  // docs/api-requirements/shop-products-in-carts.md). Null until it arrives.
+  const [summary, setSummary] = useState<ProductCartsSummary | null>(null);
 
   // Old carts holding this product — always fetched on mount to display accurate totals
   const [oldCarts, setOldCarts] = useState<OldCartSummary[]>([]);
@@ -94,6 +99,7 @@ export default function ProductCartsModal({
         const data = res?.data;
         setActiveItems(Array.isArray(data?.items) ? data.items : []);
         setActiveMeta(data?.meta || null);
+        setSummary(readProductCartsSummary(res));
         setActivePage(page);
       } catch (err: any) {
         const msg = err?.message || String(err);
@@ -193,6 +199,26 @@ export default function ProductCartsModal({
               <p className="text-[12px] text-[#8e8e8e]">
                 {translateFunction("Product ID:", language)} {productId}
               </p>
+              {summary && (
+                <p
+                  data-pw="product-carts-summary"
+                  className="text-[12px] text-[#5d5d5d] mt-0.5"
+                >
+                  {translateFunction("In {count} customers' carts", language).replace(
+                    "{count}",
+                    String(summary.carts_count),
+                  )}
+                  {summary.old_price_carts_count > 0 && (
+                    <span className="text-[#FF6200]">
+                      {" · "}
+                      {translateFunction("{count} at the old price", language).replace(
+                        "{count}",
+                        String(summary.old_price_carts_count),
+                      )}
+                    </span>
+                  )}
+                </p>
+              )}
             </div>
           </div>
           <button

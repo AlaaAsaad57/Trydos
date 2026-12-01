@@ -326,3 +326,98 @@ describe("Seller Dashboard ProductCartsModal", () => {
     });
   });
 });
+
+// Products in customers' carts: which lines keep the old price, and how many
+// carts hold the product. Contract: docs/api-requirements/shop-products-in-carts.md
+// (R1 line fields, R2 summary).
+const pw = (id: string) => document.querySelector(`[data-pw="${id}"]`) as HTMLElement | null;
+const findPw = (id: string) =>
+  waitFor(() => {
+    const el = pw(id);
+    if (!el) throw new Error(`no [data-pw="${id}"] on screen`);
+    return el;
+  });
+
+describe("ProductCartsModal — old price in customers' carts", () => {
+  const oldPriceLine = {
+    ...sampleProductCartLine,
+    is_old_price: true,
+    current_unit_price: 30,
+    current_offer_price: 0,
+    current_unit_price_in_currency: 30,
+    current_offer_price_in_currency: 0,
+  };
+
+  const answerWith = (items: unknown[], summary?: unknown) =>
+    getSellerProductCarts.mockResolvedValue({
+      success: true,
+      isSuccessful: true,
+      data: {
+        items,
+        meta: { total: items.length, current_page: 1, last_page: 1, per_page: 25 },
+        ...(summary === undefined ? {} : { summary }),
+      },
+    });
+
+  const openModal = () =>
+    renderWithProviders(
+      <ProductCartsModal
+        productId={PRODUCT_ID}
+        productName="Azure Silk Slip"
+        sellerId={SELLER_ID}
+        language="en"
+        shopCurrency="USD"
+        onClose={vi.fn()}
+      />,
+    );
+
+  beforeEach(() => {
+    getSellerOldCarts.mockResolvedValue({
+      success: true,
+      isSuccessful: true,
+      data: { old_carts: [], meta: { total: 0, current_page: 1, last_page: 1, per_page: 25 } },
+    });
+  });
+
+  it("marks a line at the old price and shows the price now", async () => {
+    answerWith([oldPriceLine]);
+    await openModal();
+    const tag = await findPw("cart-line-old-price");
+    expect(tag.textContent, "the old-price line has no 'Old price' tag").toMatch(/old price/i);
+    expect(
+      pw("cart-line-current-price")!.textContent,
+      "the old-price line does not show the price now (30.00 USD)",
+    ).toMatch(/now: 30\.00 USD/i);
+  });
+
+  it("does not mark a line at the current price", async () => {
+    answerWith([{ ...oldPriceLine, is_old_price: false }]);
+    await openModal();
+    await screen.findByText("Axxxx Sxxxx");
+    expect(pw("cart-line-old-price"), "a line at the current price got an 'Old price' tag").toBeNull();
+    expect(pw("cart-line-current-price"), "a line at the current price got a 'price now' line").toBeNull();
+  });
+
+  it("says how many customers' carts hold the product and how many at the old price", async () => {
+    answerWith([oldPriceLine], { carts_count: 37, old_price_carts_count: 12 });
+    await openModal();
+    const summary = await findPw("product-carts-summary");
+    expect(summary.textContent, "the summary does not say 37 customers' carts").toMatch(/in 37 customers' carts/i);
+    expect(summary.textContent, "the summary does not say 12 at the old price").toMatch(/12 at the old price/i);
+  });
+
+  it("leaves out the old-price part when no cart holds the old price", async () => {
+    answerWith([sampleProductCartLine], { carts_count: 5, old_price_carts_count: 0 });
+    await openModal();
+    const summary = await findPw("product-carts-summary");
+    expect(summary.textContent, "the summary does not say 5 customers' carts").toMatch(/in 5 customers' carts/i);
+    expect(summary.textContent, "the summary named an old price although no cart holds one").not.toMatch(/old price/i);
+  });
+
+  it("shows no summary when the answer has none", async () => {
+    answerWith([sampleProductCartLine]);
+    await openModal();
+    await screen.findByText("Axxxx Sxxxx");
+    expect(pw("product-carts-summary"), "a summary was drawn with no summary in the answer").toBeNull();
+  });
+});

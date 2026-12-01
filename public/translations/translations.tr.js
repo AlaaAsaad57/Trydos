@@ -1,4 +1,8 @@
 const translations = {
+  "Old price": "Eski fiyat",
+  "Now: {price}": "Şimdi: {price}",
+  "In {count} customers' carts": "{count} müşteri sepetinde",
+  "{count} at the old price": "{count} tanesi eski fiyatla",
   "Price changed from {from} to {to}": "Fiyat {from} yerine {to} olarak değişti",
   "Price Changed": "Fiyat Değişti",
   "Show Price Change": "Fiyat Değişikliğini Göster",

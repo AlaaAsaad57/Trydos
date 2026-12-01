@@ -1,4 +1,8 @@
 const translations = {
+  "Old price": "نرخی کۆن",
+  "Now: {price}": "ئێستا: {price}",
+  "In {count} customers' carts": "لە {count} سەبەتەی کڕیاردا",
+  "{count} at the old price": "{count} بە نرخی کۆن",
   "Price changed from {from} to {to}": "نرخ لە {from} گۆڕدرا بۆ {to}",
   "Price Changed": "نرخ گۆڕا",
   "Show Price Change": "گۆڕانی نرخ پیشان بدە",

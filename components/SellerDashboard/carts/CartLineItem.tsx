@@ -4,7 +4,7 @@ import { getConfiguredImage, translateFunction } from "utils/functions";
 import { GetImageUrl } from "utils/tinyUtils";
 import { convertTextToXFormat } from "utils/server/helpers";
 import { DashIcon } from "components/SellerDashboard/ui/icons";
-import { CartLine, getCartLinePrice } from "./types";
+import { CartLine, getCartLineCurrentPrice, getCartLinePrice } from "./types";
 
 interface CartLineItemProps {
   item: CartLine;
@@ -29,6 +29,9 @@ export default function CartLineItem({
   // Prefer shop currency when available, fallback to default USD.
   const { unitPrice, currencyCode, hasDiscount, effectivePrice, lineTotal } =
     getCartLinePrice(item, shopCurrency);
+  // The customer keeps the price saved on the line. When the product sells at
+  // another price now, the seller sees both.
+  const priceNow = getCartLineCurrentPrice(item, shopCurrency);
 
   // Masked customer name (e.g. "Axxxx Sxxxx"), never raw name or phone
   const maskedCustomerName = item.customer?.name
@@ -186,6 +189,25 @@ export default function CartLineItem({
                 {currencyCode}
               </span>
             </div>
+            {priceNow && (
+              <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+                <span
+                  data-pw="cart-line-old-price"
+                  className="inline-flex items-center px-2 py-0.5 rounded-full bg-[#FFF3E8] text-[#FF6200] text-[10px] semibold"
+                >
+                  {translateFunction("Old price", language)}
+                </span>
+                <span
+                  data-pw="cart-line-current-price"
+                  className="text-[11px] text-[#5d5d5d]"
+                >
+                  {translateFunction("Now: {price}", language).replace(
+                    "{price}",
+                    `${priceNow.effectivePrice.toFixed(2)} ${priceNow.currencyCode}`,
+                  )}
+                </span>
+              </div>
+            )}
             <span className="text-[11px] text-[#8e8e8e]">
               {translateFunction("Line Total", language)}:{" "}
               <span className="semibold text-[#3c3c3c]">
