@@ -27,56 +27,53 @@ const line = (over: Partial<CartLine> = {}): CartLine => ({
   ...over,
 });
 
+// The backend sends the price now in USD only (R1). The shop-currency price is
+// worked out here: the line already holds its saved price in USD
+// (`unit_price`) and in the shop currency (`unit_price_in_currency`), so the
+// shop rate is one divided by the other. The fixture line: 25 USD = 1062.5 TRY,
+// so the rate is 42.5.
 describe("getCartLineCurrentPrice", () => {
-  it("answers the shop-currency price now, and the normal price when the offer is 0", () => {
+  it("converts the normal price now with the rate of the saved price, when the offer is 0", () => {
+    const now = getCartLineCurrentPrice(line({ is_old_price: true, current_unit_price: 30, current_offer_price: 0 }));
+    expect(now?.effectivePrice, "30 USD now at the line's rate (42.5) must show 1275 TRY").toBe(1275);
+    expect(now?.currencyCode, "the price now must be in the shop currency of the line (TRY)").toBe("TRY");
+  });
+
+  it("converts the offer price now when the offer is below the normal price", () => {
+    const now = getCartLineCurrentPrice(line({ is_old_price: true, current_unit_price: 30, current_offer_price: 26 }));
+    expect(now?.effectivePrice, "an offer of 26 USD now at the line's rate (42.5) must show 1105 TRY").toBe(1105);
+  });
+
+  it("answers the USD price now when the line has no shop-currency price", () => {
     const now = getCartLineCurrentPrice(
       line({
         is_old_price: true,
         current_unit_price: 30,
         current_offer_price: 0,
-        current_unit_price_in_currency: 1275,
-        current_offer_price_in_currency: 0,
+        unit_price_in_currency: null,
+        offer_price_in_currency: null,
       }),
     );
-    expect(now?.effectivePrice, "an old-price line must show the normal price now (1275 TRY) when there is no offer").toBe(1275);
-    expect(now?.currencyCode, "the price now must be in the shop currency (TRY) when the backend sent it").toBe("TRY");
+    expect(now?.effectivePrice, "with no shop rate on the line the price now must stay 30 USD").toBe(30);
+    expect(now?.currencyCode, "the USD price now must be labelled USD").toBe("USD");
   });
 
-  it("answers the offer price now when the offer is below the normal price", () => {
+  it("answers the USD price now when the saved price is 0, so no rate can be worked out", () => {
     const now = getCartLineCurrentPrice(
-      line({
-        is_old_price: true,
-        current_unit_price_in_currency: 1275,
-        current_offer_price_in_currency: 1100,
-      }),
+      line({ is_old_price: true, unit_price: 0, offer_price: 0, current_unit_price: 30, current_offer_price: 0 }),
     );
-    expect(now?.effectivePrice, "an old-price line with an offer now must show the offer price (1100)").toBe(1100);
-  });
-
-  it("answers the USD price now when the shop-currency price is missing", () => {
-    const now = getCartLineCurrentPrice(
-      line({
-        is_old_price: true,
-        current_unit_price: 30,
-        current_offer_price: 0,
-        current_unit_price_in_currency: null,
-        current_offer_price_in_currency: null,
-      }),
-    );
-    expect(now?.effectivePrice, "without a shop-currency price the price now must be the USD one (30)").toBe(30);
+    expect(now?.effectivePrice, "a saved price of 0 gives no rate, so the price now must stay 30 USD").toBe(30);
     expect(now?.currencyCode, "the USD price now must be labelled USD").toBe("USD");
   });
 
   it("answers nothing for a line that is not at the old price", () => {
-    const now = getCartLineCurrentPrice(
-      line({ is_old_price: false, current_unit_price: 25, current_unit_price_in_currency: 1062.5 }),
-    );
+    const now = getCartLineCurrentPrice(line({ is_old_price: false, current_unit_price: 25 }));
     expect(now, "a line at the current price must not get a 'price now'").toBeNull();
   });
 
   it("answers nothing when the backend sent no price now", () => {
     const now = getCartLineCurrentPrice(line({ is_old_price: true }));
-    expect(now, "an old-price line with no current price fields must not invent a price now").toBeNull();
+    expect(now, "an old-price line with no current price must not invent a price now").toBeNull();
   });
 });
 
