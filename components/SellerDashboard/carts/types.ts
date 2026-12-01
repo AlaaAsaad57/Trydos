@@ -33,6 +33,20 @@ export interface CartLine {
   customer?: Customer | null;
   created_at?: string;
   updated_at?: string;
+  // The price check (docs/api-requirements/shop-products-in-carts.md, R1).
+  // `true` when the price saved on the line is not the price the same
+  // variation sells at now. The `current_*` prices mirror the saved ones.
+  is_old_price?: boolean | null;
+  current_unit_price?: number | null;
+  current_offer_price?: number | null;
+  current_unit_price_in_currency?: number | null;
+  current_offer_price_in_currency?: number | null;
+}
+
+/** Counts over all open carts that hold one product (R2). */
+export interface ProductCartsSummary {
+  carts_count: number;
+  old_price_carts_count: number;
 }
 
 export interface PaginationMeta {
@@ -96,7 +110,27 @@ export type CartDetailsResponse = ApiResponse<CartDetailsData>;
 export type ProductCartsResponse = ApiResponse<{
   items: CartLine[];
   meta: PaginationMeta;
+  summary?: ProductCartsSummary | null;
 }>;
+
+const isCount = (v: unknown): v is number =>
+  typeof v === "number" && Number.isFinite(v) && v >= 0;
+
+/**
+ * The `summary` of a `GET /shop/products/{id}/carts` answer, or null when the
+ * call failed or the answer carries no usable summary.
+ */
+export function readProductCartsSummary(res: any): ProductCartsSummary | null {
+  if (!res?.success || res.isSuccessful === false) return null;
+  const s = res?.data?.summary;
+  if (!isCount(s?.carts_count) || !isCount(s?.old_price_carts_count)) {
+    return null;
+  }
+  return {
+    carts_count: s.carts_count,
+    old_price_carts_count: s.old_price_carts_count,
+  };
+}
 
 export type OldCartsListResponse = ApiResponse<{
   old_carts: OldCartSummary[];
@@ -133,6 +167,34 @@ export function getCartLinePrice(item: CartLine, shopCurrency: string = "") {
   const lineTotal = effectivePrice * Number(item.quantity || 1);
 
   return { unitPrice, currencyCode, hasDiscount, effectivePrice, lineTotal };
+}
+
+/**
+ * The price of one piece the line's variation sells at now, for a line that
+ * is at the old price. Null for a line at the current price, or when the
+ * backend sent no current price. Same currency rule as `getCartLinePrice`.
+ */
+export function getCartLineCurrentPrice(
+  item: CartLine,
+  shopCurrency: string = "",
+): { effectivePrice: number; currencyCode: string } | null {
+  if (item.is_old_price !== true) return null;
+  const hasAny =
+    (item.current_unit_price !== null && item.current_unit_price !== undefined) ||
+    (item.current_unit_price_in_currency !== null &&
+      item.current_unit_price_in_currency !== undefined);
+  if (!hasAny) return null;
+  const { effectivePrice, currencyCode } = getCartLinePrice(
+    {
+      ...item,
+      unit_price: Number(item.current_unit_price ?? 0),
+      offer_price: Number(item.current_offer_price ?? 0),
+      unit_price_in_currency: item.current_unit_price_in_currency,
+      offer_price_in_currency: item.current_offer_price_in_currency,
+    },
+    shopCurrency,
+  );
+  return { effectivePrice, currencyCode };
 }
 
 export function formatCartTimestamp(
