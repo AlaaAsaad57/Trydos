@@ -409,6 +409,9 @@ function SellerDashBoard() {
   // The "in customers' carts" filter of the product list (READ_CARTS only).
   const [productsCartFilter, setProductsCartFilter] =
     useState<ProductsCartFilter>("all");
+  // Only the newest product list request may fill the list. A seller who
+  // switches filters fast must never see an older filter's late answer.
+  const productsRequest = useRef(0);
   const [roles, setRoles] = useState<any[]>([]);
   const [rolesMeta, setRolesMeta] = useState<any | null>(null);
   const [rolesPage, setRolesPage] = useState<number>(1);
@@ -612,6 +615,9 @@ function SellerDashBoard() {
       setProductsLoading(false);
       return false;
     }
+    const request = ++productsRequest.current;
+    // A newer request owns the list and the loading flag from here on.
+    const superseded = () => request !== productsRequest.current;
     try {
       setProductsLoading(true);
       setError(null);
@@ -620,6 +626,7 @@ function SellerDashBoard() {
         page,
         cartFilter,
       );
+      if (superseded()) return true;
       // fetchData returns { success: false } instead of throwing — treat that as
       // a failure so it flows into the catch and gets logged.
       if (!res?.success) {
@@ -630,8 +637,11 @@ function SellerDashBoard() {
       setSellerProducts(products);
       setProductsMeta(res.data?.meta || null);
       setCurrentPage(page);
+      // The filter shows as picked only with its own list on screen.
+      setProductsCartFilter(cartFilter);
       return true;
     } catch (error: any) {
+      if (superseded()) return true;
       LogError({
         scenario: "SellerDashboard.getSellerProducts",
         error: error instanceof Error ? error.message : String(error),
@@ -639,7 +649,7 @@ function SellerDashBoard() {
       setError(error?.message || translateFunction("Failed to load products"));
       return false;
     } finally {
-      setProductsLoading(false);
+      if (!superseded()) setProductsLoading(false);
     }
   };
 
@@ -1375,7 +1385,7 @@ function SellerDashBoard() {
             { value: "old_price", label: translateFunction("Old price in carts") },
           ]}
           onChange={(value) => {
-            setProductsCartFilter(value);
+            // The filter changes when its list arrives (getSellerProducts).
             getSellerProducts(1, value);
           }}
         />
