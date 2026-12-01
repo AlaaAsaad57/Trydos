@@ -1,4 +1,7 @@
 const translations = {
+  "In customers' carts": "Müşteri sepetlerinde",
+  "Old price in carts": "Sepetlerde eski fiyatla",
+  "No products in customers' carts": "Müşteri sepetlerinde ürün yok",
   "Old price": "Eski fiyat",
   "Now: {price}": "Şimdi: {price}",
   "In {count} customers' carts": "{count} müşteri sepetinde",
