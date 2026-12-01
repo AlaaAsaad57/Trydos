@@ -84,8 +84,8 @@ export const getBrandIconImageUrl = (
 ): string => {
   const baseUrl = GetImageUrl(url);
   if (!baseUrl || typeof baseUrl !== "string") return baseUrl ?? "";
-  // Any media host: the base address is media.…, so a test for "media_server"
-  // here sent every brand logo at full size.
+  // Any media host: the base address can be media.… or new-mediav3.…, so a
+  // test for "media_server" here sent every brand logo there at full size.
   if (!baseUrl?.includes("/upload/")) return baseUrl;
   const width = options?.width ?? 60;
   const height = options?.height ?? 30;

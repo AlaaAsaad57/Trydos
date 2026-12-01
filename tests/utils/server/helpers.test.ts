@@ -212,6 +212,17 @@ describe("building a brand logo address (getBrandIconImageUrl)", () => {
     ).toContain("w_120,h_90,c_fit");
   });
 
+  // The Docker staging server's media host has no "media_server" in its name.
+  // A check on that name sent every logo there as the original file.
+  it("resizes a logo on any media host, not only one named media_server", () => {
+    expect(
+      getBrandIconImageUrl("https://new-mediav3.ramaaz.dev/image/upload/brand/x.svg"),
+      "a logo on the new media host must be resized too",
+    ).toBe(
+      "https://new-mediav3.ramaaz.dev/image/upload/w_60,h_30,c_fit,f_auto,q_auto:good/brand/x.svg",
+    );
+  });
+
   it("leaves a logo hosted anywhere else exactly as it is", () => {
     expect(getBrandIconImageUrl("https://other.example.com/i.png")).toBe(
       "https://other.example.com/i.png",
