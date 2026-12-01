@@ -45,6 +45,7 @@ import { appBarShrink } from "../appBarShrink";
 import { useCardPages } from "../useCardPages";
 import { LikesView, ProductPage, Rich, type CardLikesProps } from "./ProductPage";
 import AppProductBuy from "./AppProductBuy";
+import { loadingStages } from "utils/lateBlur";
 
 /** The event fields of the product, as the old page sent them. */
 type ProductGA = Record<string, unknown>;
@@ -119,6 +120,7 @@ function VideoOverlay({
           <div key={video} className="flex items-center justify-center shrink-0 w-full h-full [scroll-snap-align:center]">
             <video
               src={getVideoUrl(video, { width: 700, height: 900 })}
+              {...loadingStages(getVideoUrl(video, { width: 700, height: 900 }), "large")}
               autoPlay={i === 0}
               controls
               loop
@@ -369,6 +371,7 @@ export default function AppProduct({
   const video = videos[0] ? (
     <video
       src={getVideoUrl(videos[0], { width: 700, height: 900, end: 10 })}
+      {...loadingStages(getVideoUrl(videos[0], { width: 700, height: 900, end: 10 }), "large")}
       autoPlay
       loop
       muted

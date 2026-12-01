@@ -415,6 +415,30 @@ img[data-img-fallback] {
   background-color: #f0f0f0;
 }
 
+/* The loading spinner of an image or video that has not arrived yet: the admin
+   dashboard's loader (a light ring with a gap and one brand-purple dot).
+   utils/lateBlur.ts explains the stages: `data-stages` comes with the server
+   HTML, so the spinner is there at first paint; the inline script sets
+   `data-arrived` when the file arrives or fails, which ends this rule. On a slow
+   connection the blur's inline background takes the spinner's place.
+
+   NOTHING HERE MAY CHANGE SIZE OR POSITION, as for the rule above: only the
+   background inside the existing box. The spinner is 20 px, and smaller in a box
+   less than 20 px high. */
+[data-stages]:not([data-arrived]) {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20'%3E%3Cg%3E%3Cpath d='M9.98 0C7.39-0.01 4.83 0.98 2.91 2.91C-0.27 6.08-0.92 11.01 1.33 14.9C3.57 18.78 8.17 20.68 12.5 19.52C16.83 18.36 19.86 14.42 19.86 9.93C19.86 8.93 19.05 8.12 18.06 8.12C17.06 8.12 16.25 8.93 16.25 9.93C16.25 12.8 14.34 15.29 11.57 16.03C8.79 16.78 5.89 15.57 4.46 13.09C3.02 10.6 3.43 7.49 5.46 5.46C7.22 3.7 9.78 3.16 12.06 3.98C11.93 3.66 11.87 3.33 11.87 2.99C11.87 1.98 12.43 1.06 13.32 0.59C12.32 0.23 11.27 0.04 10.23 0C10.15 0 10.06 0 9.98 0Z' fill='%23f5f6f8'/%3E%3Ccircle cx='14.58' cy='2.99' r='2.71' fill='%234a31e7'/%3E%3CanimateTransform attributeName='transform' type='rotate' from='0 10 10' to='360 10 10' dur='1s' repeatCount='indefinite'/%3E%3C/g%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: auto min(20px, 100%);
+}
+
+/* The same spinner, standing still, for people who asked for less motion. */
+@media (prefers-reduced-motion: reduce) {
+  [data-stages]:not([data-arrived]) {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20'%3E%3Cg%3E%3Cpath d='M9.98 0C7.39-0.01 4.83 0.98 2.91 2.91C-0.27 6.08-0.92 11.01 1.33 14.9C3.57 18.78 8.17 20.68 12.5 19.52C16.83 18.36 19.86 14.42 19.86 9.93C19.86 8.93 19.05 8.12 18.06 8.12C17.06 8.12 16.25 8.93 16.25 9.93C16.25 12.8 14.34 15.29 11.57 16.03C8.79 16.78 5.89 15.57 4.46 13.09C3.02 10.6 3.43 7.49 5.46 5.46C7.22 3.7 9.78 3.16 12.06 3.98C11.93 3.66 11.87 3.33 11.87 2.99C11.87 1.98 12.43 1.06 13.32 0.59C12.32 0.23 11.27 0.04 10.23 0C10.15 0 10.06 0 9.98 0Z' fill='%23f5f6f8'/%3E%3Ccircle cx='14.58' cy='2.99' r='2.71' fill='%234a31e7'/%3E%3C/g%3E%3C/svg%3E");
+  }
+}
+
 @media only screen and (max-width: 420px) {
   body .site-container {
     transform: none !important;

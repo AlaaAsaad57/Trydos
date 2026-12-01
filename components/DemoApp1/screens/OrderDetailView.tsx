@@ -27,6 +27,7 @@ import { Rule } from "./CartParts";
 import { StoreMark } from "./ListingParts";
 import { OrderHeader } from "./OrderListView";
 import OrderTimelineWidget from "./OrderTimelineWidget";
+import { loadingStages } from "utils/lateBlur";
 
 /**
  * Profile | Orders Details — XD `Home Page – 60`, `– 62`, `– 61`, `– 64`
@@ -651,6 +652,7 @@ function ItemRow({
       >
         <img
           src={item.photo}
+          {...loadingStages(item.photo, "large")}
           alt=""
           draggable={false}
           className="block w-full h-full object-cover"

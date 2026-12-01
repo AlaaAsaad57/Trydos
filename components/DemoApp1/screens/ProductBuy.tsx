@@ -45,6 +45,7 @@ import {
   SHEET_TRANSITION,
 } from "./buyMotion";
 import { flyToBag } from "./flyToBag";
+import { loadingStages } from "utils/lateBlur";
 
 /**
  * How a product is bought: the bar under the product's page and the size sheet
@@ -1050,7 +1051,7 @@ function SizeSheetBody({
                 <span className="flex shrink-0 ms-auto" style={{ paddingInlineStart: 2, gap: 2, paddingInlineEnd: 4 }}>
                   {circles.map(({ color }, i) => (
                     <span key={i} className="relative block overflow-hidden rounded-full shrink-0" style={{ width: 14, height: 14 }}>
-                      <img src={color.swatch} alt="" width={14} height={14} draggable={false} className="block w-full h-full object-cover select-none" />
+                      <img src={color.swatch} {...loadingStages(color.swatch, "small")} alt="" width={14} height={14} draggable={false} className="block w-full h-full object-cover select-none" />
                       <Stroke color={C.ink} width={0.3} radius={7} />
                     </span>
                   ))}
@@ -1574,6 +1575,7 @@ function BuyCard({
           <div className="absolute inset-0 overflow-hidden" style={{ borderRadius: "30px 30px 0 0" }}>
             <img
               src={color?.images[0]}
+              {...loadingStages(color?.images[0], "large")}
               alt={`${card.mark.name} ${card.name.join(" . ")}`}
               width={PHOTO.w}
               height={PHOTO.h}

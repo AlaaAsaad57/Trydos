@@ -11,7 +11,7 @@ import {
   type ListingMark,
   type StoreCard,
 } from "../listingData";
-import { tinyPhoto } from "utils/lateBlur";
+import { loadingStages } from "utils/lateBlur";
 import { C, lineBox, textTop } from "../demo1Layout";
 
 /**
@@ -67,6 +67,7 @@ export function StoreMark({
     return (
       <img
         src={store.logo.src}
+        {...loadingStages(store.logo.src, "small")}
         alt={store.name}
         height={h}
         draggable={false}
@@ -82,6 +83,7 @@ export function StoreMark({
   return (
     <img
       src={store.logo.src}
+      {...loadingStages(store.logo.src, "small")}
       alt={store.name}
       width={width}
       height={width / ratio}
@@ -537,7 +539,7 @@ function OnePhoto({
   return (
     <img
       src={src}
-      data-tiny={tinyPhoto(src)}
+      {...loadingStages(src, "large")}
       alt={alt}
       width={PHOTO.w}
       height={PHOTO.h}
@@ -626,7 +628,7 @@ function SlidingPhotos({
             <img
               key={src}
               src={src}
-              data-tiny={i === 0 ? tinyPhoto(src) : undefined}
+              {...loadingStages(src, "large")}
               // The other photos show the same product; one name is enough.
               alt={i === 0 ? alt : ""}
               width={PHOTO.w}
@@ -795,6 +797,7 @@ export function SwatchPicker({
           >
             <img
               src={colors[s.index].swatch}
+              {...loadingStages(colors[s.index].swatch, "small")}
               alt=""
               width={22}
               height={22}
