@@ -198,6 +198,28 @@ const MARKET_TAG_RULES = [
     scope: "order_group_id",
     match: (t) => t.startsWith("order status changed"),
   },
+  // The wallet's pushes (trydos-wallet-app-integration.md, section 9). Each is
+  // about its own statement line, device, link or cash-out.
+  {
+    key: "wallet-entry",
+    scope: "entry_id",
+    match: (t) => t === "wallet credited" || t === "wallet debited",
+  },
+  {
+    key: "wallet-device",
+    scope: "trusted_device_id",
+    match: (t) => t === "wallet device added",
+  },
+  {
+    key: "wallet-link",
+    scope: "account_link_id",
+    match: (t) => t.startsWith("wallet rdb link"),
+  },
+  {
+    key: "wallet-cash-out",
+    scope: "reference",
+    match: (t) => t === "wallet cash out failed",
+  },
 ];
 
 // Returns the grouping tag for a parsed `market` payload, or null for a type we
@@ -487,6 +509,21 @@ messaging.onBackgroundMessage(async function (payload) {
           JSON.parse(payload?.data.body)?.showed_type ??
             JSON.parse(payload.data.body).description,
           notificationOptions,
+        );
+      }
+      // A wallet push: a credit, a debit, a new device, the RDB link, a failed
+      // cash-out. A tap opens the wallet.
+      const walletBody = JSON.parse(payload.data.body);
+      if (
+        typeof walletBody?.type === "string" &&
+        walletBody.type.startsWith("wallet ")
+      ) {
+        showMarketNotification(
+          walletBody.showed_type ?? walletBody.description ?? "Trydos",
+          {
+            body: walletBody.description,
+            data: { url: buildUrl("settings/wallet", localePrefix) },
+          },
         );
       }
     } else if (

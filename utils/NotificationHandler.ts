@@ -541,6 +541,12 @@ class ForegroundNotificationHandler {
         ? `/${lang}/products/${data.product_slug}`
         : undefined;
       notify(url, { is_product: true, href: url });
+    } else if (type.startsWith("wallet ")) {
+      // A wallet push (a credit, a debit, a new device, the RDB link, a failed
+      // cash-out): the toast opens the wallet. An open wallet page reads
+      // itself again on MARKET_NOTIFICATION_RECEIVED_EVENT (walletLive.tsx).
+      const url = `/${lang}/settings/wallet`;
+      notify(url, { is_settings: true, href: url });
     } else if (type === "order placed") {
       state.setShouldUpdateOrders(state.shouldUpdateOrders + 1);
       await this.handleOrderPlaced(data, lang, state);
