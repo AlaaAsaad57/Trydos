@@ -640,7 +640,20 @@ export async function GetSocialInfoForProduct({ productId, userId }) {
     await Promise.all([
       getProductInteractions(productId, userId),
       getProductSharedCountFromElasticsearch(productId),
-      GetProductCommentsCount({ productId }),
+      // The product slider and footer await this, so a throw here shows the
+      // page's error screen. The like and share reads already give zero on an
+      // error; the comment count does the same here. The catch is not inside
+      // GetProductCommentsCount: the comment button calls that one too, and on
+      // an error it keeps the count it already shows rather than zero.
+      GetProductCommentsCount({ productId }).catch((error) => {
+        LogServerError({
+          id: productId,
+          error,
+          scenario:
+            "Error In GetProductCommentsCount from GetSocialInfoForProduct: zero comments shown",
+        });
+        return { total: 0 };
+      }),
     ]);
 
   return {
