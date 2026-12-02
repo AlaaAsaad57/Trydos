@@ -48,8 +48,10 @@ export default function NextLink({
   // next tap on it into a full page reload (measured on Next 16.3.8). These
   // routes share one shell, so the prefetch adds nothing here.
   const prefetch = isInterceptedPath(href) && href.includes("?") ? false : "auto";
-  const { setIsNavigating, setLastPathname, setColorBottomSheet } =
-    useAppStore();
+  // The store is read inside the handlers below, not subscribed to here. A page
+  // draws dozens of these links (every product card is one); a subscription to
+  // the whole store re-rendered all of them on every store write.
+  const store = () => useAppStore.getState();
   if (ignoreConditionCase) {
     return (
       <Link
@@ -74,9 +76,9 @@ export default function NextLink({
               return;
             }
           }
-          setColorBottomSheet(null);
+          store().setColorBottomSheet(null);
 
-          setLastPathname(pathname);
+          store().setLastPathname(pathname);
         }}
         onClick={() => {
           if (fromRecomended) {
@@ -104,9 +106,9 @@ export default function NextLink({
           // components/ModalRoute/overlayScroll.ts.
           rememberBaseScroll(href);
 
-          setColorBottomSheet(null);
-          setLastPathname(pathname);
-          setIsNavigating(data);
+          store().setColorBottomSheet(null);
+          store().setLastPathname(pathname);
+          store().setIsNavigating(data);
         }}
       >
         {children}
@@ -158,9 +160,9 @@ export default function NextLink({
           }
         }
 
-        setColorBottomSheet(null);
+        store().setColorBottomSheet(null);
 
-        setLastPathname(pathname);
+        store().setLastPathname(pathname);
       }}
       onClick={() => {
         if (fromRecomended) {
@@ -184,10 +186,10 @@ export default function NextLink({
         // See the note on the same call above.
         rememberBaseScroll(href);
 
-        setColorBottomSheet(null);
+        store().setColorBottomSheet(null);
 
-        setLastPathname(pathname);
-        setIsNavigating(data);
+        store().setLastPathname(pathname);
+        store().setIsNavigating(data);
       }}
       href={href}
     >

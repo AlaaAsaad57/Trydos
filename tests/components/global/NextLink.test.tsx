@@ -10,6 +10,8 @@
 // reads "Blue Shirt, £80, Nike" would leave a screen reader announcing only the
 // label. That is why this component must add nothing when it was not asked to,
 // and why the call sites whose links name themselves no longer pass a label.
+import { Profiler } from "react";
+import { act } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 // next/link only runs `onNavigate` inside a mounted App Router, which a unit
@@ -173,6 +175,38 @@ describe.each([
 
     fireEvent.click(screen.getByText("Cart"));
     expect((store.getState() as any).isNavigating, "with no settings screen the normal loader must start").toBe("cart");
+  });
+});
+
+// A page draws dozens of these links: every product card is one. The link reads
+// the store only inside its click handlers, so a store write that has nothing
+// to do with it must not re-render it (it used to subscribe to the whole store).
+describe("what a store write does to the link", () => {
+  it("does not re-render the link", async () => {
+    let watching = false;
+    let reRendered = false;
+    const { store } = await renderWithProviders(
+      <Profiler
+        id="the-link"
+        onRender={() => {
+          if (watching) reRendered = true;
+        }}
+      >
+        <NextLink href="/gb-en/products/shoe" data-pw="the-link">
+          Shoe
+        </NextLink>
+      </Profiler>,
+    );
+
+    watching = true;
+    await act(async () => {
+      store.setState({ isNotificationModal: true } as any);
+    });
+
+    expect(
+      reRendered,
+      "a store write the link does not use re-rendered it; with a page full of product cards, every write re-renders all of them",
+    ).toBe(false);
   });
 });
 
