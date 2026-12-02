@@ -13,6 +13,7 @@ import NotificationWidget from "components/global/NotificationWidget";
 import { useAppStore } from "store";
 import { GetCountries } from "serverRequests/product";
 import auth from "services/auth";
+import { installChatResync } from "utils/chatResync";
 
 // Resolves once the page has fired `load` and the browser has a free moment.
 // PostHog's SDK and the extras it pulls in are about 90 KB; started at
@@ -48,6 +49,9 @@ function Init() {
   // A2-21: true when the country list could not be read. The popup then
   // shows a retry instead of a spinner that never ends.
   const [countriesFailed, setCountriesFailed] = useState(false);
+  // True once CheckLogin has finished. It loads the chat user, and the push
+  // token reaches the chat backend only when the chat user is known.
+  const [sessionChecked, setSessionChecked] = useState(false);
 
   // Initialize login check once. CheckLogin's proactive refresh returns true
   // when it rotated an expired session's token pair — server components were
@@ -55,8 +59,12 @@ function Init() {
   // (self-heal for expired-session page loads; ticket go-refresh-token).
   useEffect(() => {
     void (async () => {
-      const sessionRefreshed = await HomeService.CheckLogin();
-      if (sessionRefreshed) router.refresh();
+      try {
+        const sessionRefreshed = await HomeService.CheckLogin();
+        if (sessionRefreshed) router.refresh();
+      } finally {
+        setSessionChecked(true);
+      }
     })();
   }, []);
 
@@ -65,6 +73,19 @@ function Init() {
   useEffect(() => {
     installGlobalErrorListeners();
   }, []);
+
+  // Chat events come only as pushes, so a push lost offline or in a frozen
+  // tab is never sent again. Reload the chat list when the page comes back.
+  useEffect(() => installChatResync(), []);
+
+  // Start push as soon as the session is known. Until the page has an
+  // onMessage handler, a push to a visible tab is dropped. This used to wait
+  // for the page `load` event, an idle moment and PostHog (several seconds on
+  // a slow phone, on every page load). Re-runs on login and logout.
+  useEffect(() => {
+    if (!sessionChecked) return;
+    if (auth.UserID() && typeof Notification !== "undefined") initPageLoad();
+  }, [sessionChecked, userId]);
 
   const getCountries = async () => {
     setCountriesFailed(false);
@@ -160,8 +181,6 @@ function Init() {
         await posthogInit(process.env.NEXT_PUBLIC_POSTHOG_KEY);
 
         if (auth.UserID()) {
-          if (typeof Notification !== "undefined") initPageLoad();
-
           const user = useAppStore.getState().userProfile;
 
           if (user) {

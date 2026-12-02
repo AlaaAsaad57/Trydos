@@ -104,42 +104,39 @@ const getActiveServiceWorkerRegistration = async () => {
   return waitForServiceWorkerActivation(registration);
 };
 
-export const requestFirebaseNotificationPermission = async () => {
+// The token run that is going on now. Page load, a chat tap (which starts it
+// twice), a sign-in and "notify me" all start this flow, often at the same
+// moment. Two runs at once each ask Firebase for a token and each register one,
+// so the backends could keep the wrong one. Callers that come while a run is
+// going on share it.
+let _tokenRun: Promise<string | undefined> | null = null;
+
+export const requestFirebaseNotificationPermission = (): Promise<
+  string | undefined
+> => {
+  if (!_tokenRun) {
+    _tokenRun = getAndRegisterToken().finally(() => {
+      _tokenRun = null;
+    });
+  }
+  return _tokenRun;
+};
+
+// The token is never deleted here. Firebase keeps it fresh by itself: it
+// renews a token older than 7 days, and it makes a new one when the push
+// subscription changes (for example after logout). This flow used to delete the
+// token once a day, BEFORE the new one reached the backends. When that
+// registration then failed, the chat backend kept only a dead token, and this
+// device got no chat push until the next page load.
+const getAndRegisterToken = async (): Promise<string | undefined> => {
   const { isSupported } = await import("firebase/messaging");
   if (!(await isSupported())) {
     return;
   }
   const messaging = await getFirebaseMessaging();
   if (!messaging) return;
-  const { deleteToken, getToken } = await import("firebase/messaging");
+  const { getToken } = await import("firebase/messaging");
   const { setNotificationPermission } = useAppStore.getState();
-  const tokenExpiry = localStorage.getItem("FBTokenExpiry");
-  const tokenDate = tokenExpiry ? new Date(tokenExpiry) : null;
-  const nowDate = new Date();
-  let should_register_fcm = true;
-
-  // Check if tokenDate exists and is older than 1 day
-  if (
-    !tokenDate ||
-    nowDate.getTime() - tokenDate.getTime() > 24 * 60 * 60 * 1000
-  ) {
-    should_register_fcm = true;
-
-    // Best-effort. When Google has already dropped this registration — e.g. a
-    // logout whose local cleanup was cut short by the reload, leaving Firebase's
-    // IndexedDB record behind — the DELETE answers 404 and throws. Letting that
-    // propagate would abort the whole permission flow and surface
-    // "Notification Is Not Enabled" on every retry, so swallow and continue to
-    // `getToken` below.
-    try {
-      await deleteToken(messaging); // Delete old token
-    } catch (err) {
-      LogError({
-        scenario: "deleteToken in requestFirebaseNotificationPermission",
-        error: err instanceof Error ? err.message : String(err),
-      });
-    }
-  }
   const serviceWorkerRegistration = await getActiveServiceWorkerRegistration();
 
   let fcm_token = await getToken(messaging, {
@@ -148,7 +145,6 @@ export const requestFirebaseNotificationPermission = async () => {
     .then((currentToken) => {
       if (currentToken) {
         setNotificationPermission(true);
-        localStorage.setItem("FBTokenExpiry", nowDate.toISOString());
         localStorage.setItem("FB-DEVICE-TOKEN", currentToken);
         return currentToken;
       } else {
@@ -267,7 +263,6 @@ export const setupNetworkRecoveryHandler = (): void => {
       const tokenChanged = oldToken !== newToken;
 
       localStorage.setItem("FB-DEVICE-TOKEN", newToken);
-      localStorage.setItem("FBTokenExpiry", new Date().toISOString());
       useAppStore.getState().setNotificationPermission(true);
 
       // Always re-register: backend may have expired or cleaned the record

@@ -155,7 +155,10 @@ describe("requestFirebaseNotificationPermission", () => {
     const token = await mod.requestFirebaseNotificationPermission();
 
     expect(token, "the new token was not returned").toBe("token-new");
-    expect(fb.deleteToken, "the old token was not removed first").toHaveBeenCalled();
+    expect(
+      fb.deleteToken,
+      "the token the backends hold was deleted before the new one reached them",
+    ).not.toHaveBeenCalled();
     expect(fb.getToken.mock.calls[0]?.[1], "the token was not tied to the service worker").toEqual({
       serviceWorkerRegistration: registration,
     });
@@ -173,25 +176,53 @@ describe("requestFirebaseNotificationPermission", () => {
     expect(localStorage.getItem("FBID"), "the market backend's record id was not kept").toBe("55");
   });
 
-  it("keeps a token younger than one day and does not delete it", async () => {
+  // The old flow deleted the token once a day, before the new one reached the
+  // backends. When that registration then failed, the chat backend kept only a
+  // dead token, and this device got no chat push until the next page load.
+  it("never deletes the token, even when the last one was made days ago", async () => {
     installServiceWorker({ active: {} });
-    localStorage.setItem("FBTokenExpiry", new Date().toISOString());
+    localStorage.setItem(
+      "FBTokenExpiry",
+      new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString(),
+    );
     const mod = await load();
     await mod.requestFirebaseNotificationPermission();
-    expect(fb.deleteToken, "a fresh token was deleted").not.toHaveBeenCalled();
+    expect(
+      fb.deleteToken,
+      "a days-old token was deleted; the backends were left with a dead token until the new one landed",
+    ).not.toHaveBeenCalled();
   });
 
-  it("goes on when deleting the old token fails", async () => {
+  // Page load, a chat tap, a sign-in and "notify me" all start this flow, and a
+  // chat tap starts it twice. Two runs at once each ask for a token and each
+  // register one, so the backends can end up with the wrong one.
+  it("shares one run between two calls made at the same moment", async () => {
     installServiceWorker({ active: {} });
-    fb.deleteToken.mockRejectedValueOnce(new Error("404")).mockRejectedValueOnce("gone");
+    userId = 7;
+    chatUser = { id: 657 };
     const mod = await load();
-    expect(await mod.requestFirebaseNotificationPermission(), "the flow stopped after a failed delete").toBe("token-new");
-    localStorage.removeItem("FBTokenExpiry");
-    expect(await mod.requestFirebaseNotificationPermission(), "the flow stopped after a failed delete").toBe("token-new");
-    expect(LogError.mock.calls.map((c) => c[0].error), "the failed deletes were not reported").toEqual([
-      "404",
-      "gone",
+
+    const [first, second] = await Promise.all([
+      mod.requestFirebaseNotificationPermission(),
+      mod.requestFirebaseNotificationPermission(),
     ]);
+
+    expect(first, "the first caller got no token").toBe("token-new");
+    expect(second, "the second caller got no token").toBe("token-new");
+    expect(fb.getToken.mock.calls.length, "Firebase was asked for a token by both callers").toBe(1);
+    await vi.waitFor(() =>
+      expect(StoreToken, "the chat backend did not get the token").toHaveBeenCalled(),
+    );
+    expect(StoreToken.mock.calls.length, "the chat backend got the token from both callers").toBe(1);
+    expect(fetchData.mock.calls.length, "the market backend got the token from both callers").toBe(1);
+  });
+
+  it("starts a new run once the previous one has finished", async () => {
+    installServiceWorker({ active: {} });
+    const mod = await load();
+    await mod.requestFirebaseNotificationPermission();
+    await mod.requestFirebaseNotificationPermission();
+    expect(fb.getToken.mock.calls.length, "a later call reused a finished run and skipped the token check").toBe(2);
   });
 
   it("returns nothing and stores nothing when Firebase gives no token", async () => {
@@ -270,7 +301,6 @@ describe("waiting for the service worker", () => {
     const mod = await load();
     await mod.requestFirebaseNotificationPermission();
     delete (navigator as any).serviceWorker;
-    localStorage.removeItem("FBTokenExpiry");
     await expect(mod.requestFirebaseNotificationPermission(), "a missing service worker did not fail").rejects.toThrow(
       "Service worker is not supported in this environment",
     );
