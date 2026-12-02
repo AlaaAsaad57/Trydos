@@ -3,7 +3,7 @@ import { Recive, watchChannel as watchChannelAction } from "./actions";
 import { getMediaReducer } from "./actions";
 import { showErrorNotification } from "@/store/notifications/reducer";
 import { Channel, MyReminder } from "utils/types/chat";
-import { sortMessages } from "./messageOrder";
+import { compareMessages, sortMessages } from "./messageOrder";
 
 // --- Types ---
 interface ChatState {
@@ -238,6 +238,33 @@ const keepDueReminders = (fresh: any[] = [], held: any[] = []): any[] => {
       ? { ...m, reminder: dueById.get(String(m.id)) }
       : m,
   );
+};
+
+/**
+ * A chat-list answer can be older than a push. The reload asks the chat
+ * backend, a new message then arrives by push, and the answer (made before
+ * that message existed) arrives last. Measured on 2026-12-02: the answer
+ * replaced the messages and wiped the pushed one from the open conversation.
+ *
+ * So this keeps the held messages that are newer than the newest message in
+ * the answer and missing from it. Only saved messages (a number for an id):
+ * a local "sending" copy (`m…`) is replaced by the saved message the answer
+ * already has. A held message older than the answer's newest is not kept: the
+ * backend left it out on purpose (for example, it was deleted).
+ *
+ * `fresh` must be sorted oldest first.
+ */
+const keepPushedMessages = (fresh: any[] = [], held: any[] = []): any[] => {
+  const newest = fresh[fresh.length - 1];
+  if (!newest || held.length === 0) return fresh;
+  const inAnswer = new Set(fresh.map((m: any) => String(m?.id)));
+  const pushed = held.filter(
+    (m: any) =>
+      /^\d+$/.test(String(m?.id)) &&
+      !inAnswer.has(String(m.id)) &&
+      compareMessages(m, newest) > 0,
+  );
+  return pushed.length === 0 ? fresh : sortMessages([...fresh, ...pushed]);
 };
 
 /**
@@ -1074,20 +1101,26 @@ export const useChatStore = (set: any, get: any) => ({
     const state = get();
     const currentUserId = getUserChat()?.id;
 
-    // The messages the store holds for a chat, to keep their due reminders.
+    // The messages the store holds for a chat, to keep their due reminders
+    // and any message that arrived by push while this answer was on its way.
     const held = (id: any) =>
       state.data.find((c: any) => areIdsEqual(c.id, id))?.messages;
     // Sorted copies. `reverse()` used to turn the answer itself round, and two
     // chat-list calls that run at the same time share one answer, so the
     // second call turned the messages back to newest first.
+    const messagesOf = (chat: any) =>
+      keepPushedMessages(
+        keepDueReminders(sortMessages(chat.messages), held(chat.id)),
+        held(chat.id),
+      );
     const processedPayload = payload.map((a) => ({
       ...a,
-      messages: keepDueReminders(sortMessages(a.messages), held(a.id)),
+      messages: messagesOf(a),
       marked_unread: seedMarkedUnread(a),
     }));
     const processedParam = param.map((p) => ({
       ...p,
-      messages: keepDueReminders(sortMessages(p.messages), held(p.id)),
+      messages: messagesOf(p),
       marked_unread: seedMarkedUnread(p),
     }));
 

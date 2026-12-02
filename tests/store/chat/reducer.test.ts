@@ -633,6 +633,70 @@ describe("chat slice — loading chats and pages", () => {
     ).toEqual(["341057", "341058", "341059", "341060", "341061"]);
   });
 
+  // Measured on 2026-12-02 with two test accounts: a chat-list reload started,
+  // a new message then arrived by push, and the reload's answer (made before
+  // that message existed) replaced the messages and wiped it from the open
+  // conversation.
+  describe("a list answer that is older than a push", () => {
+    const at = (minute: number) => `2030-01-15T10:${String(minute).padStart(2, "0")}:00`;
+    const ids = (messages: any[]) => messages.map((m: any) => m.id);
+
+    it("setChats keeps a message that arrived by push while the list was loading", () => {
+      const held = channel(1, {
+        messages: [msg("1", { created_at: at(1) }), msg("2", { created_at: at(2) })],
+      });
+      const s = makeStore({ data: [held], activeChat: held });
+      s.get().setChats([channel(1, { messages: [msg("1", { created_at: at(1) })] })], []);
+      expect(
+        ids(s.get().data[0].messages),
+        "message 2 arrived by push during the reload, and the older answer wiped it from the chat",
+      ).toEqual(["1", "2"]);
+      expect(
+        ids(s.get().activeChat.messages),
+        "message 2 arrived by push during the reload, and the older answer wiped it from the open conversation",
+      ).toEqual(["1", "2"]);
+    });
+
+    it("setChats keeps it in a pinned chat too", () => {
+      const held = channel(1, {
+        messages: [msg("1", { created_at: at(1) }), msg("2", { created_at: at(2) })],
+      });
+      const s = makeStore({ data: [held] });
+      s.get().setChats([], [channel(1, { messages: [msg("1", { created_at: at(1) })] })]);
+      expect(
+        ids(s.get().data[0].messages),
+        "in a pinned chat, the older answer wiped a message that arrived by push",
+      ).toEqual(["1", "2"]);
+    });
+
+    it("setChats still drops an older message the answer no longer has", () => {
+      const held = channel(1, {
+        messages: [msg("1", { created_at: at(1) }), msg("2", { created_at: at(2) })],
+      });
+      const s = makeStore({ data: [held] });
+      s.get().setChats([channel(1, { messages: [msg("2", { created_at: at(2) })] })], []);
+      expect(
+        ids(s.get().data[0].messages),
+        "a message the backend no longer lists (older than its newest) came back",
+      ).toEqual(["2"]);
+    });
+
+    it("setChats does not keep a local sending copy next to the saved message", () => {
+      const held = channel(1, {
+        messages: [msg("1", { created_at: at(1) }), msg("m-local", { created_at: at(5) })],
+      });
+      const s = makeStore({ data: [held] });
+      s.get().setChats(
+        [channel(1, { messages: [msg("1", { created_at: at(1) }), msg("5", { created_at: at(5) })] })],
+        [],
+      );
+      expect(
+        ids(s.get().data[0].messages),
+        "the local sending copy stayed next to the saved message, so the message shows twice",
+      ).toEqual(["1", "5"]);
+    });
+  });
+
   it("setPageData keeps the messages oldest first after an older page", () => {
     const held = channel(1, {
       messages: [

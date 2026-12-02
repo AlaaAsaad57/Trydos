@@ -7,6 +7,7 @@ import { REQUESTS_DATA } from "./Requests";
 import { fetchData } from "./fetchData";
 import ChatService from "services/chat";
 import { getSubscribedTopics } from "./fcmTopicTracker";
+import { catchUpChatList } from "./chatResync";
 
 const firebaseConfig = {
   apiKey: "AIzaSyC3YInmCP8IqflkPjnpB9X4QCOQTa2bD64",
@@ -212,6 +213,25 @@ const saveTokenOnMarket = async (fcmToken: string): Promise<boolean> => {
   }
 };
 
+// Which chat user and token the chat backend last kept for this device.
+// Sign-out clears local storage, so the next sign-in counts as new.
+const CHAT_TOKEN_SAVED_KEY = "chat-push-token-saved";
+
+const saveTokenOnChat = async (
+  chatUserId: string | number,
+  fcmToken: string,
+): Promise<boolean> => {
+  const kept = await ChatService.StoreToken({ id: chatUserId, token: fcmToken });
+  const saved = `${chatUserId}:${fcmToken}`;
+  if (kept && localStorage.getItem(CHAT_TOKEN_SAVED_KEY) !== saved) {
+    localStorage.setItem(CHAT_TOKEN_SAVED_KEY, saved);
+    // The chat backend could not push to this device before this save, and
+    // the chat may already be open. Load what was missed.
+    catchUpChatList();
+  }
+  return kept;
+};
+
 // The two backends are saved side by side, so retries on one never hold back
 // the other.
 const registerFcmToken = async (fcmToken: string) => {
@@ -219,12 +239,7 @@ const registerFcmToken = async (fcmToken: string) => {
   await Promise.all([
     auth.UserID() ? saveWithRetry(() => saveTokenOnMarket(fcmToken)) : null,
     chatUser?.id
-      ? saveWithRetry(() =>
-          ChatService.StoreToken({
-            id: chatUser.id,
-            token: fcmToken,
-          }),
-        )
+      ? saveWithRetry(() => saveTokenOnChat(chatUser.id, fcmToken))
       : null,
   ]);
 };
