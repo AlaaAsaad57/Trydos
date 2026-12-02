@@ -22,6 +22,7 @@ import FiltersPageContent from "components/Listing/FiltersPageContent";
 import { navigationSpies } from "tests/mocks/nextNavigation";
 import { cacheSpies } from "tests/mocks/serverRequests";
 import { fetchCurrency } from "serverRequests";
+import NotFoundRedirect from "components/global/NotFoundRedirect";
 
 const getProductsAndFiltersFromElastic = vi.fn();
 const getBoutiqueInfo = vi.fn();
@@ -212,10 +213,17 @@ describe("the filtered listing page", () => {
 
       expect(
         navigationSpies.redirect,
-        "Next isolates errors thrown inside a parallel route slot, so a redirect raised there is serialised into the stream and never moves the browser — the overlay has to be told to navigate itself",
+        "Next isolates errors thrown inside a parallel route slot, so a redirect raised there is serialised into the stream and never moves the browser  the overlay has to be told to navigate itself",
       ).not.toHaveBeenCalled();
+      // The check streams in behind the listing frame (BoutiqueGate), so the
+      // frame is not held back by the boutique read. Run the gate to see its
+      // decision.
+      const gate = findElement(result, (el) => "boutiquePromise" in el.props && "href" in el.props);
+      expect(gate, "the overlay carries no gate that can send the shopper away").toBeDefined();
+      const decision: any = await gate.type(gate.props);
+      expect(decision?.type, "the gate did not hand the browser the client redirect").toBe(NotFoundRedirect);
       expect(
-        result?.props?.href,
+        decision?.props?.href,
         "and it has to be told where to go",
       ).toBe("/gb-en?message=boutique_not_found");
     });
@@ -240,6 +248,30 @@ describe("the filtered listing page", () => {
         getProductsAndFiltersFromElastic,
         "a missing banner is not a missing listing — the products are a separate query and must still be asked for",
       ).toHaveBeenCalled();
+    });
+  });
+
+  // A store tap used to be a chain of search calls: the boutique read first,
+  // and only after its answer the listing query. The listing query needs only
+  // the boutique slug from the address, so the two must run side by side.
+  describe.each([
+    { copy: "the full page", intercepted: false },
+    { copy: "the intercepted overlay", intercepted: true },
+  ])("$copy starts the listing query while the boutique is still being read", ({ intercepted }) => {
+    it("sends the products query before the boutique read has answered", async () => {
+      let answerBoutique: (value: unknown) => void = () => {};
+      getBoutiqueInfo.mockReturnValue(new Promise((resolve) => { answerBoutique = resolve; }));
+
+      const pending = renderPage({ filters: ["boutiques", "blue-boutique"], intercepted });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(
+        getProductsAndFiltersFromElastic,
+        "the listing query waited for the boutique read, which makes a store tap two search round trips in a row instead of one",
+      ).toHaveBeenCalledTimes(1);
+
+      answerBoutique({ banners: [], name: "Blue Boutique" });
+      await pending;
     });
   });
 
@@ -309,6 +341,21 @@ describe("the filtered listing page", () => {
     });
   });
 });
+
+/** The first element anywhere in the returned tree that the test is asked about. */
+function findElement(node: any, matches: (element: any) => boolean): any {
+  if (!node || typeof node !== "object") return undefined;
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = findElement(child, matches);
+      if (found) return found;
+    }
+    return undefined;
+  }
+  if (!node.props) return undefined;
+  if (matches(node)) return node;
+  return findElement(Object.values(node.props), matches);
+}
 
 /** The first value of a prop with this name anywhere in the returned tree. */
 function findProp(node: any, name: string): any {

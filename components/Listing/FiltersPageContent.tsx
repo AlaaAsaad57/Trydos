@@ -102,6 +102,22 @@ async function getCurrencyForListing(country: string, language: string) {
   }
 }
 
+/**
+ * The overlay's answer to a boutique that does not exist. A server `redirect()`
+ * cannot move the browser from the `@modal` slot (see NotFoundRedirect), so the
+ * check streams in behind the listing frame instead of holding it back.
+ */
+async function BoutiqueGate({
+  boutiquePromise,
+  href,
+}: {
+  boutiquePromise: Promise<any>;
+  href: string;
+}) {
+  const boutique = await boutiquePromise;
+  return boutique?.boutiqueNotFound ? <NotFoundRedirect href={href} /> : null;
+}
+
 interface FiltersPageContentProps {
   params: { lang: string; filters?: string[] };
   sort?: string;
@@ -151,18 +167,6 @@ export default async function FiltersPageContent({
     const currencyPromise = getCurrencyForListing(country, language);
     const boutiquePromise = getBoutique(boutiqueItem, country, language);
 
-    // Resolved before any JSX is returned. The promise is otherwise handed
-    // un-awaited to the streamed children below, so a redirect raised once
-    // those Suspense boundaries have flushed would never reach the browser.
-    // Costs nothing on non-boutique (search) listings: getBoutique returns
-    // immediately when there is no boutique slug.
-    const boutiqueResolved: any = await boutiquePromise;
-    if (boutiqueResolved?.boutiqueNotFound) {
-      const target = `/${country}-${language}?message=boutique_not_found`;
-      if (intercepted) return <NotFoundRedirect href={target} />;
-      redirect(target);
-    }
-
     const userData = await getCookieServer<{ id: string }>(
       COOKIE_NAMES.USER_DATA,
     );
@@ -171,6 +175,11 @@ export default async function FiltersPageContent({
     // Kick off the main ES query and hand un-awaited promises straight to the
     // Suspense-wrapped containers below (mirrors featured/[[...filters]]/page.tsx)
     // so the HTML shell can stream immediately instead of blocking on ES.
+    //
+    // Started BEFORE the boutique read is awaited: the listing query needs only
+    // the boutique's slug, not its data, so the two run side by side. Measured
+    // 2026-11-30 on the staging server: a store tap was four search calls in a
+    // row, and the boutique read was the first of them.
     //
     // Deduped per request: this page renders twice in one request (real page in
     // the `children` slot + the `(.)filters` copy in the `@modal` slot). Without
@@ -200,10 +209,31 @@ export default async function FiltersPageContent({
         }),
     );
 
+    const notFoundTarget = `/${country}-${language}?message=boutique_not_found`;
+    if (!intercepted) {
+      // Resolved before any JSX is returned: the full page answers a missing
+      // boutique with a real redirect, and a redirect raised once the Suspense
+      // boundaries below have flushed would never reach the browser. Costs
+      // nothing on non-boutique (search) listings: getBoutique returns at once
+      // when there is no boutique slug. The overlay copy does not wait here:
+      // it can only navigate from the browser anyway (see BoutiqueGate), so its
+      // frame and skeletons go out at once and the check streams in behind.
+      const boutiqueResolved: any = await boutiquePromise;
+      if (boutiqueResolved?.boutiqueNotFound) redirect(notFoundTarget);
+    }
+
     const isRtl = language === "ar" || language === "ku";
 
     return (
       <>
+        {intercepted ? (
+          <Suspense fallback={null}>
+            <BoutiqueGate
+              boutiquePromise={boutiquePromise}
+              href={notFoundTarget}
+            />
+          </Suspense>
+        ) : null}
         <Suspense fallback={<></>} key={`FilterWidget ${Params.lang}`}>
           <FilterWidgetServer
             isFeatured={false}

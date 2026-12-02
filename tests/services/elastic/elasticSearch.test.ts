@@ -130,8 +130,9 @@ vi.mock("utils/serverErrorReporter", () => ({
   default: (...args: any[]) => LogServerError(...(args as [any])),
 }));
 
-// Only the recorder is replaced. Every other helper stays real, including
-// getChildrenAndGrandchildren, which runs its own search (routed as "children").
+// Only the recorder is replaced. Every other helper stays real. (The sub-category
+// facets ride in the main search since 2026-12-02; the "children" marker below
+// now only catches the price histogram request, which has the same shape.)
 const logSearchTerm = vi.fn(async (_payload?: any) => undefined);
 vi.mock("services/elastic/helpers", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -182,9 +183,6 @@ const facetReply = (hits: any[] = [hit(product())], total = 1) => ({
     },
   },
 });
-
-/** The children aggregation's own reply. Its result is read with no guard. */
-const childrenReply = () => ({ aggregations: { filtered_results: {} } });
 
 const load = async () => await import("services/elastic/elasticSearch");
 
@@ -311,7 +309,6 @@ describe("the request the listing search sends", () => {
 
   it("AC-7 a facets-only request asks for zero products", async () => {
     answers.listing = facetReply();
-    answers.children = childrenReply();
     const { getProductsAndFiltersFromElastic } = await load();
 
     await getProductsAndFiltersFromElastic({ noProducts: true, noFilters: false });
@@ -324,6 +321,55 @@ describe("the request the listing search sends", () => {
       "aggs" in sent.listing,
       "a facets-only request dropped the facets it exists to fetch",
     ).toBe(true);
+  });
+
+  // The sub-category facets used to be a second search, sent after the main one
+  // had answered, although it depends on nothing the main search returns: one
+  // extra round trip to the search server on every listing. They now ride in
+  // the main request as their own aggregation, and are read from its answer.
+  it("AC-7b the sub-category facets ride in the main search, not in a second one", async () => {
+    answers.listing = {
+      ...facetReply(),
+      aggregations: {
+        filtered_results: {
+          top_categories: { filtered_categories: { categories_by_id: { buckets: [] } } },
+        },
+        child_categories: {
+          top_categories: {
+            filtered_categories: {
+              categories_by_id: {
+                buckets: [
+                  {
+                    key: 77,
+                    doc_count: 1,
+                    category_details: {
+                      hits: { hits: [{ _source: { id: 77, category_id: 77, name: "Jackets", slug: "jackets" } }] },
+                    },
+                  },
+                ],
+              },
+            },
+          },
+        },
+      },
+    };
+    // No stand-in answer for a "children" search on purpose: sending one fails.
+    const { getProductsAndFiltersFromElastic } = await load();
+
+    const result = await getProductsAndFiltersFromElastic({ noFilters: false });
+
+    expect(
+      esSearch,
+      "the listing sent a second search for the sub-categories; they must travel in the main request",
+    ).toHaveBeenCalledTimes(1);
+    expect(
+      sent.listing.aggs?.child_categories?.aggs?.top_categories,
+      "the main request does not carry the sub-category aggregation",
+    ).toBeDefined();
+    expect(
+      JSON.stringify(result.categories),
+      "the sub-categories answered in the main search did not reach the category facets",
+    ).toContain("Jackets");
   });
 
   it("AC-8 asking for snapshot paging while the setting is off changes nothing", async () => {
@@ -500,7 +546,6 @@ describe("turning the reply into cards", () => {
 
   it("AC-15 the total is the search server's own", async () => {
     answers.listing = facetReply([hit(product())], 87);
-    answers.children = childrenReply();
     const { getProductsAndFiltersFromElastic } = await load();
 
     // The facet request is the only shape that asks for a total at all.
@@ -520,7 +565,6 @@ describe("turning the reply into cards", () => {
 describe("recording the search term", () => {
   it("AC-16 a term that found products is recorded", async () => {
     answers.listing = facetReply([hit(product())], 12);
-    answers.children = childrenReply();
     const { getProductsAndFiltersFromElastic } = await load();
 
     // One word: a multi-word term would reach the analyzer, which can replace
@@ -545,7 +589,6 @@ describe("recording the search term", () => {
     // The total is PRESENT and zero. A missing total would skip the recorder,
     // and this case would then fail for the wrong reason.
     answers.listing = facetReply([], 0);
-    answers.children = childrenReply();
     const { getProductsAndFiltersFromElastic } = await load();
 
     await getProductsAndFiltersFromElastic({
@@ -1084,9 +1127,8 @@ describe("the listing flow's remaining inputs and filter lists", () => {
         },
       },
     };
-    answers.children = {
-      aggregations: {
-        filtered_results: {
+    // The sub-category facets ride in the main search, as `child_categories`.
+    (answers.listing as any).aggregations.child_categories = {
           top_categories: {
             filtered_categories: {
               categories_by_id: {
@@ -1097,8 +1139,6 @@ describe("the listing flow's remaining inputs and filter lists", () => {
           top_orig_categories: {
             orig_categories_by_id: { buckets: [origHit({ id: 20, parent_id: 10, gender: 2, group_age: 6 })] },
           },
-        },
-      },
     };
     const { getProductsAndFiltersFromElastic } = await load();
 
@@ -1275,7 +1315,6 @@ describe("with snapshot paging and the price facet switched on", () => {
         price_facet: { base_stats: { stats: { count: 3, min: 20, max: 20 } } },
       },
     };
-    answers.children = childrenReply();
 
     const same: any = await unit.getProductsAndFiltersFromElastic({ noFilters: false });
     expect(same.prices.priceRanges, "one price did not give one card").toEqual([

@@ -11,7 +11,7 @@ import {
   CustomProduct,
   deriveEqualCountCards,
   GenderEnum,
-  getChildrenAndGrandchildren,
+  buildChildCategoryAggregations,
   getSourceFields,
   GroupAgeEnum,
   logSearchTerm,
@@ -326,6 +326,20 @@ export async function getProductsAndFiltersFromElastic(
 
     if (noFilters) delete searchQuery.aggs;
 
+    // The sub-category facets (positions 1 and 2) ride in the main request.
+    // They used to be a second search, sent after this one had answered, though
+    // they depend on nothing it returns: one extra round trip to the search
+    // server on every listing. Same conditions as the main facets, so the two
+    // describe the same set of products.
+    if ((searchQuery as any).aggs) {
+      (searchQuery as any).aggs.child_categories = {
+        filter: {
+          bool: { must: mustConditions, must_not: mustNotConditions },
+        },
+        aggs: buildChildCategoryAggregations(language_code),
+      };
+    }
+
     // Facet-only requests (`noProducts`) never need product hits — the facets
     // are served entirely from `aggs`, independent of any price-agg flag.
     if (noProducts) (searchQuery as any).size = 0;
@@ -555,19 +569,8 @@ export async function getProductsAndFiltersFromElastic(
     const relatedAggregations =
       response.aggregations?.global_related_scope?.related_filtered_results ||
       {}; // Process filters
-    let CategoriesIds = (
-      aggregations as any
-    ).top_categories?.filtered_categories?.categories_by_id?.buckets.map(
-      (s) => s?.category_details.hits.hits[0]._source.category_id,
-    );
-    let categories_childs = await getChildrenAndGrandchildren(
-      client,
-      catalog_index,
-      CategoriesIds,
-      language_code,
-      country,
-      filters,
-    );
+    // Answered by the main search (see `child_categories` on the request).
+    let categories_childs = response.aggregations?.child_categories || {};
     let categiresCombo = (
       aggregations as any
     ).top_categories?.filtered_categories?.categories_by_id?.buckets.concat(
