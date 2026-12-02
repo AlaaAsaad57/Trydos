@@ -21,6 +21,9 @@ vi.mock("utils/posthog", () => posthog);
 let userId: string | null = null;
 vi.mock("services/auth", () => ({ default: { UserID: () => userId } }));
 
+const getChats = vi.fn();
+vi.mock("services/chat", () => ({ default: { getChats: (...a: any[]) => getChats(...a) } }));
+
 const showErrorNotification = vi.fn();
 vi.mock("@/store/notifications/reducer", async (importOriginal) => ({
   ...(await importOriginal<any>()),
@@ -76,6 +79,7 @@ describe("Init", () => {
     posthog.posthogIdentify.mockReset();
     showErrorNotification.mockReset();
     LogError.mockReset();
+    getChats.mockReset();
     sessionStorage.clear();
   });
   afterEach(() => {
@@ -222,6 +226,107 @@ describe("Init", () => {
     await renderWithProviders(<Init />);
     await flush();
     expect(home.AllowNotifications, "notifications were turned on without permission or over the picker").not.toHaveBeenCalled();
+  });
+
+  // Until the page has an onMessage handler, a push to a visible tab is
+  // dropped. Push used to start only after the page `load` event, an idle
+  // moment and PostHog: several seconds on a slow phone, every page load.
+  it("turns granted notifications on right after the session check, without waiting for load, idle or PostHog", async () => {
+    userId = "u-1";
+    vi.stubGlobal("Notification", { permission: "granted" });
+    vi.stubGlobal("requestIdleCallback", () => 1);
+    Object.defineProperty(document, "readyState", { value: "loading", configurable: true });
+    try {
+      await renderWithProviders(<Init />, { country: "sy" });
+      await flush();
+      expect(posthog.posthogInit, "test set-up: PostHog started before the page loaded").not.toHaveBeenCalled();
+      expect(
+        home.AllowNotifications,
+        "push waited for page load, an idle moment and PostHog; pushes to the visible tab were dropped meanwhile",
+      ).toHaveBeenCalled();
+    } finally {
+      delete (document as any).readyState;
+    }
+  });
+
+  // The token registration sends the token to the chat backend only when the
+  // chat user is known, and the session check is what loads the chat user.
+  it("waits for the session check before turning notifications on", async () => {
+    userId = "u-1";
+    vi.stubGlobal("Notification", { permission: "granted" });
+    let finishCheck: (v: boolean) => void = () => {};
+    home.CheckLogin.mockReturnValue(new Promise((resolve) => (finishCheck = resolve)));
+    await renderWithProviders(<Init />, { country: "sy" });
+    await flush();
+    expect(
+      home.AllowNotifications,
+      "push started before the session check; the chat backend would not get the token",
+    ).not.toHaveBeenCalled();
+
+    await act(async () => finishCheck(false));
+    await flush();
+    expect(home.AllowNotifications, "push did not start after the session check").toHaveBeenCalled();
+  });
+
+  describe("catching up the chat list (live chat events come only as pushes)", () => {
+    const chatReady = { userChat: { id: 5 }, chat_loading: false };
+
+    const setVisibility = (state: "visible" | "hidden") => {
+      Object.defineProperty(document, "visibilityState", { value: state, configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    };
+
+    afterEach(() => {
+      delete (document as any).visibilityState;
+    });
+
+    it("reloads the chat list when the network comes back", async () => {
+      await renderWithProviders(<Init />, { country: "sy", store: chatReady });
+      await flush();
+
+      window.dispatchEvent(new Event("online"));
+
+      expect(
+        getChats,
+        "the chat list was not reloaded after the network came back; pushes lost offline stay missing",
+      ).toHaveBeenCalledWith(true);
+    });
+
+    it("reloads the chat list when the tab comes back after 30 s or more, but not after a short look away", async () => {
+      await renderWithProviders(<Init />, { country: "sy", store: chatReady });
+      await flush();
+      const now = vi.spyOn(Date, "now");
+      try {
+        now.mockReturnValue(1_000);
+        setVisibility("hidden");
+        now.mockReturnValue(11_000);
+        setVisibility("visible");
+        expect(getChats, "the chat list was reloaded after only 10 s away").not.toHaveBeenCalled();
+
+        now.mockReturnValue(20_000);
+        setVisibility("hidden");
+        now.mockReturnValue(60_000);
+        setVisibility("visible");
+        expect(
+          getChats,
+          "the chat list was not reloaded after 40 s away; a phone that froze the tab misses those pushes",
+        ).toHaveBeenCalledWith(true);
+      } finally {
+        now.mockRestore();
+      }
+    });
+
+    it("does not reload a chat list that was never loaded, nor for a shopper with no chat user", async () => {
+      await renderWithProviders(<Init />, { country: "sy", store: { userChat: { id: 5 }, chat_loading: true } });
+      await flush();
+      window.dispatchEvent(new Event("online"));
+      expect(getChats, "a chat list that is not loaded (or is loading) was reloaded").not.toHaveBeenCalled();
+
+      await renderWithProviders(<Init />, { country: "sy", store: { userChat: null, chat_loading: false } });
+      await flush();
+      window.dispatchEvent(new Event("online"));
+      expect(getChats, "the chat list was reloaded for a shopper with no chat user").not.toHaveBeenCalled();
+    });
   });
 
   it("skips identify for a signed-in id with no profile and no Notification API", async () => {

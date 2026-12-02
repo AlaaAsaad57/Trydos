@@ -248,11 +248,12 @@ class HomeService {
       // which point the activation was gone — so stricter/slower Edge builds
       // silently downgraded to the quiet "bell icon" UI and the user never saw
       // a prompt. Invoking it here keeps the request inside the gesture.
-      if (
-        typeof Notification !== "undefined" &&
-        Notification.permission === "default"
-      ) {
-        await Notification.requestPermission();
+      let permission =
+        typeof Notification !== "undefined"
+          ? Notification.permission
+          : undefined;
+      if (permission === "default") {
+        permission = await Notification.requestPermission();
       }
 
       const {
@@ -265,6 +266,29 @@ class HomeService {
       // even if the token fetch below fails and we retry later.
       setupNetworkRecoveryHandler();
 
+      // Listen BEFORE the token step. While a tab of the site is visible, the
+      // service worker hands every push to the page and shows no card, and a
+      // page with no onMessage handler drops the push. The token step makes
+      // network calls (Google, then the backends), so waiting for it lost the
+      // chat pushes that came meanwhile. A failed token step left the page
+      // deaf for the whole visit, although the push subscription from earlier
+      // visits still delivers.
+      if (
+        permission === "granted" &&
+        typeof window !== "undefined" &&
+        "serviceWorker" in navigator
+      ) {
+        onMessageListener()
+          .then((payload) => {})
+          .catch((err) => {
+            LogError(err);
+            LogServerError({
+              error: err,
+              scenario: "Error In onMessageListener in services/home",
+            });
+          });
+      }
+
       const fbtoken = await requestFirebaseNotificationPermission();
 
       if (fbtoken) {
@@ -273,19 +297,6 @@ class HomeService {
 
         // Handle topics on page refresh
         await this.handleTopicsOnPageRefresh(fbtoken);
-
-        // Setup message listener
-        if (typeof window !== "undefined" && "serviceWorker" in navigator) {
-          onMessageListener()
-            .then((payload) => {})
-            .catch((err) => {
-              LogError(err);
-              LogServerError({
-                error: err,
-                scenario: "Error In onMessageListener in services/home",
-              });
-            });
-        }
       }
 
       // Return the token so callers can tell whether this device actually has a

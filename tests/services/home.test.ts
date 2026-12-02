@@ -436,12 +436,54 @@ describe("turning push notifications on (AllowNotifications)", () => {
     );
   });
 
-  it("returns no token when the browser gives none, and never listens", async () => {
+  it("returns no token when the browser gives none, and never listens without the Notification API", async () => {
     vi.stubGlobal("Notification", undefined);
     firebase.requestFirebaseNotificationPermission.mockResolvedValue(undefined);
 
     expect(await homeService.AllowNotifications(), "a token was invented").toBeUndefined();
-    expect(firebase.onMessageListener, "a device with no token started listening").not.toHaveBeenCalled();
+    expect(firebase.onMessageListener, "a browser with no Notification API started listening").not.toHaveBeenCalled();
+  });
+
+  // While a tab of the site is visible, the service worker hands each push to
+  // the page and shows no card. A page with no onMessage handler drops it. So
+  // the handler must not wait for the token step (network calls to Google and
+  // to the backends).
+  it("starts listening before the token step has finished", async () => {
+    vi.stubGlobal("Notification", { permission: "granted" });
+    localStorage.setItem("lastPair", "syen");
+    let finishToken: (t: string) => void = () => {};
+    firebase.requestFirebaseNotificationPermission.mockReturnValue(
+      new Promise((resolve) => (finishToken = resolve)),
+    );
+    firebase.onMessageListener.mockResolvedValue({});
+
+    const done = homeService.AllowNotifications();
+    await vi.waitFor(() =>
+      expect(
+        firebase.requestFirebaseNotificationPermission,
+        "the token step did not start",
+      ).toHaveBeenCalled(),
+    );
+
+    expect(
+      firebase.onMessageListener,
+      "the page waited for the token step before listening; pushes to a visible tab are dropped in that time",
+    ).toHaveBeenCalled();
+    finishToken("fb-token");
+    await done;
+  });
+
+  it("keeps listening for pushes when the token step fails", async () => {
+    vi.stubGlobal("Notification", { permission: "granted" });
+    firebase.requestFirebaseNotificationPermission.mockRejectedValue(new Error("fcm unreachable"));
+    firebase.onMessageListener.mockResolvedValue({});
+
+    await expect(homeService.AllowNotifications()).rejects.toThrow();
+
+    expect(
+      firebase.onMessageListener,
+      "a failed token step left the page with no push listener for the whole visit",
+    ).toHaveBeenCalled();
   });
 
   it("does not listen without a service worker", async () => {
