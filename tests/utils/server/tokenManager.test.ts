@@ -379,6 +379,36 @@ describe("which backend each service talks to", () => {
     );
   });
 
+  // Inside the server's network the comments backend is two services on two
+  // ports: /public_comment (reviews, questions, their likes, the comments
+  // sign-in) and /products (a product's like). One address cannot reach both,
+  // so the /products part has its own variable.
+  it("sends a product like to the product address, and the rest of comments to the comments address", async () => {
+    vi.stubEnv("COMMENT_PRODUCTS_BACKEND_URL", "http://product-likes.invalid");
+    const { getServerBaseUrl } = await import("utils/server/tokenManager");
+
+    await expect(
+      getServerBaseUrl("comments" as any, "/products/like"),
+      "a product like did not go to COMMENT_PRODUCTS_BACKEND_URL",
+    ).resolves.toBe("http://product-likes.invalid");
+    await expect(
+      getServerBaseUrl("comments" as any, "/public_comment/comments/create"),
+      "a review did not go to COMMENT_BACKEND_URL",
+    ).resolves.toBe(COMMENTS);
+  });
+
+  it("sends a product like to the comments address when the product address is not set", async () => {
+    // Vercel reaches both parts through one public domain, so it may leave the
+    // new variable out.
+    vi.stubEnv("COMMENT_PRODUCTS_BACKEND_URL", "");
+    const { getServerBaseUrl } = await import("utils/server/tokenManager");
+
+    await expect(
+      getServerBaseUrl("comments" as any, "/products/unlike"),
+      "with no COMMENT_PRODUCTS_BACKEND_URL, a product like must fall back to COMMENT_BACKEND_URL",
+    ).resolves.toBe(COMMENTS);
+  });
+
   it("sends a verified shopper to the core backend even for an allow-listed address", async () => {
     // The allow-list is guest routing. A verified shopper is served entirely by
     // the core backend, so the list must not pull them back to the gateway.

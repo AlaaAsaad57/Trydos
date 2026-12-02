@@ -202,6 +202,14 @@ async function getServerBaseUrl(
     case "stories":
       return process.env.STORIES_BACKEND_URL || "";
     case "comments":
+      // Inside the server's network the comments backend is two services on
+      // two ports: /public_comment and /products (a product's like). One
+      // address cannot reach both, so /products has its own variable. A public
+      // domain routes both by path, so where the variable is not set (Vercel)
+      // the comments address serves /products too.
+      if (url.startsWith("/products/") && process.env.COMMENT_PRODUCTS_BACKEND_URL) {
+        return process.env.COMMENT_PRODUCTS_BACKEND_URL;
+      }
       return process.env.COMMENT_BACKEND_URL || "";
     case "wallet":
       return process.env.WALLET_BACKEND_URL || "";
