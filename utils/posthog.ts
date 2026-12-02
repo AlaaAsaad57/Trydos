@@ -69,6 +69,10 @@ export const posthogInit = async (key?: string) => {
         // and custom events still flow. Set back to `false` (or delete this
         // line) to re-enable replay later.
         disable_session_recording: true,
+        // The project runs no surveys. Without this line the SDK still loads
+        // surveys.js (about 62 KB) on every first visit, for nothing. Delete
+        // this line if a survey is added in PostHog.
+        disable_surveys: true,
       });
       _inited = true;
     }

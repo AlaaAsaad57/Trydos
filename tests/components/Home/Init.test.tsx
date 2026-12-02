@@ -86,6 +86,37 @@ describe("Init", () => {
     expect(posthog.posthogIdentify, "a guest was identified").not.toHaveBeenCalled();
   });
 
+  it("starts PostHog only after the page has loaded and the browser is idle", async () => {
+    // PostHog's SDK and its extras are about 90 KB. Started at hydration, they
+    // compete with the page's own code and pictures on a slow phone.
+    const idle: Array<() => void> = [];
+    vi.stubGlobal("requestIdleCallback", (cb: () => void) => {
+      idle.push(cb);
+      return idle.length;
+    });
+    Object.defineProperty(document, "readyState", { value: "loading", configurable: true });
+    try {
+      await renderWithProviders(<Init />, { country: "sy" });
+      await flush();
+      expect(posthog.posthogInit, "PostHog started before the page finished loading").not.toHaveBeenCalled();
+
+      await act(async () => {
+        window.dispatchEvent(new Event("load"));
+      });
+      await flush();
+      expect(posthog.posthogInit, "PostHog started at the load event, before the browser was idle").not.toHaveBeenCalled();
+      expect(idle[0], "PostHog did not ask for an idle moment after the page loaded").toBeTypeOf("function");
+
+      await act(async () => {
+        idle[0]();
+      });
+      await flush();
+      expect(posthog.posthogInit, "PostHog did not start once the browser was idle").toHaveBeenCalled();
+    } finally {
+      delete (document as any).readyState;
+    }
+  });
+
   it("does not refresh when the session was not rotated", async () => {
     home.CheckLogin.mockResolvedValue(false);
     await renderWithProviders(<Init />, { country: "sy" });

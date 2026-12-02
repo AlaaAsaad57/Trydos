@@ -27,6 +27,12 @@ describe("posthogInit", () => {
     ]);
   });
 
+  it("turns surveys off, so the SDK does not load surveys.js on every first visit", async () => {
+    const { posthogInit, client } = await load();
+    await posthogInit("key-1");
+    expect(client.init.mock.calls[0]?.[1]?.disable_surveys, "PostHog started with surveys on, so it loads about 62 KB of survey code for nothing").toBe(true);
+  });
+
   it("does nothing outside production, or without a key", async () => {
     const dev = await load("development");
     await dev.posthogInit("key-1");

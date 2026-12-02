@@ -14,6 +14,24 @@ import { useAppStore } from "store";
 import { GetCountries } from "serverRequests/product";
 import auth from "services/auth";
 
+// Resolves once the page has fired `load` and the browser has a free moment.
+// PostHog's SDK and the extras it pulls in are about 90 KB; started at
+// hydration they compete with the page's own code and pictures on a slow
+// phone. The idle wait has a 3 s limit, so a busy page still gets analytics.
+// Where requestIdleCallback is missing (older Safari), a 0 ms timer stands in.
+const afterLoadWhenIdle = () =>
+  new Promise<void>((resolve) => {
+    const whenIdle = () => {
+      if (typeof window.requestIdleCallback === "function") {
+        window.requestIdleCallback(() => resolve(), { timeout: 3000 });
+      } else {
+        setTimeout(resolve, 0);
+      }
+    };
+    if (document.readyState === "complete") whenIdle();
+    else window.addEventListener("load", whenIdle, { once: true });
+  });
+
 function Init() {
   const { lang } = useParams();
   const router = useRouter();
@@ -138,6 +156,7 @@ function Init() {
     // await as well as a thrown error.
     void (async () => {
       try {
+        await afterLoadWhenIdle();
         await posthogInit(process.env.NEXT_PUBLIC_POSTHOG_KEY);
 
         if (auth.UserID()) {
