@@ -1,8 +1,6 @@
 "use client";
 
 import React, {
-  createContext,
-  useContext,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -20,7 +18,6 @@ import {
   useIsPresent,
   usePresenceData,
   useReducedMotion,
-  type MotionValue,
   type Variants,
 } from "framer-motion";
 import { DemoDataProvider, useDemoData } from "../DemoApp/DemoData";
@@ -52,11 +49,17 @@ import {
   columnBox,
   sliderMove,
 } from "./demo1Layout";
+import { NavCtx } from "./screenNav";
 import DemoKeyboard from "./keyboard/DemoKeyboard";
 import CountryPickerBody from "./screens/CountryPickerBody";
 import { anyLayerOpen, usePageColor } from "./ui";
 import SignInRequestSheet from "./screens/SignInRequestSheet";
 import NewLoginWidget, { type AuthStep } from "NewLoginDesign/NewLoginWidget";
+
+// The screens read the shell through useDemoNav; it lives in screenNav.ts,
+// so the real app's screen mount can give it too. Kept here for the files
+// that still import it from this shell.
+export { useDemoNav } from "./screenNav";
 
 /**
  * The shell of the fluid demo at /[lang]/demo.
@@ -188,32 +191,6 @@ export type Origin = {
   bottom: number;
   vh: number;
 };
-
-type DemoNav = {
-  shown: DemoScreen | null;
-  /**
-   * Opens a screen. `from` is the element that was tapped; a store's page
-   * grows out of it (see "A store's page" above).
-   */
-  navigate: (to: DemoScreen, dir?: 1 | -1, from?: Element | null) => void;
-  back: () => void;
-  /** The locale segment, e.g. `sy-en`. */
-  locale: string;
-  t: (key: DemoKey) => string;
-  /**
-   * The tab bar's scroll scale (useTabBarShrink): 1 at full size, smaller as
-   * the page scrolls down. A box that rests on the bar moves with it.
-   */
-  barShrink: MotionValue<number>;
-};
-
-const NavCtx = createContext<DemoNav | null>(null);
-
-export function useDemoNav(): DemoNav {
-  const value = useContext(NavCtx);
-  if (!value) throw new Error("useDemoNav must be used inside Demo1Shell");
-  return value;
-}
 
 /**
  * What a change of screen needs: the way it goes and the scroll the old
