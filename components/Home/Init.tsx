@@ -14,6 +14,7 @@ import { useAppStore } from "store";
 import { GetCountries } from "serverRequests/product";
 import auth from "services/auth";
 import { installChatResync } from "utils/chatResync";
+import { preparePushServiceWorker } from "utils/pushServiceWorker";
 
 // Resolves once the page has fired `load` and the browser has a free moment.
 // PostHog's SDK and the extras it pulls in are about 90 KB; started at
@@ -86,6 +87,23 @@ function Init() {
     if (!sessionChecked) return;
     if (auth.UserID() && typeof Notification !== "undefined") initPageLoad();
   }, [sessionChecked, userId]);
+
+  // Anyone who has not answered the notification question yet (guests too:
+  // they can allow product alerts, or the chat after signing in): install the
+  // push service worker now, in idle time, so the "Allow" tap does not wait
+  // for it (1.9–9.5 s measured). The helper checks the permission and push
+  // support. After the session check, so its download does not compete with it.
+  useEffect(() => {
+    if (!sessionChecked) return;
+    if (typeof window.requestIdleCallback === "function") {
+      const id = window.requestIdleCallback(() => preparePushServiceWorker(), {
+        timeout: 3000,
+      });
+      return () => window.cancelIdleCallback?.(id);
+    }
+    const timer = setTimeout(() => preparePushServiceWorker(), 3000);
+    return () => clearTimeout(timer);
+  }, [sessionChecked]);
 
   const getCountries = async () => {
     setCountriesFailed(false);

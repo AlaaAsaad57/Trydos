@@ -24,6 +24,11 @@ vi.mock("services/auth", () => ({ default: { UserID: () => userId } }));
 const getChats = vi.fn();
 vi.mock("services/chat", () => ({ default: { getChats: (...a: any[]) => getChats(...a) } }));
 
+const preparePushServiceWorker = vi.fn(async () => {});
+vi.mock("utils/pushServiceWorker", () => ({
+  preparePushServiceWorker: () => preparePushServiceWorker(),
+}));
+
 const showErrorNotification = vi.fn();
 vi.mock("@/store/notifications/reducer", async (importOriginal) => ({
   ...(await importOriginal<any>()),
@@ -72,6 +77,7 @@ describe("Init", () => {
     showErrorNotification.mockReset();
     LogError.mockReset();
     getChats.mockReset();
+    preparePushServiceWorker.mockClear();
     sessionStorage.clear();
   });
   afterEach(() => {
@@ -103,16 +109,19 @@ describe("Init", () => {
       await renderWithProviders(<Init />, { country: "sy" });
       await flush();
       expect(posthog.posthogInit, "PostHog started before the page finished loading").not.toHaveBeenCalled();
+      // Other start-up work (the push service worker) asks for idle time too.
+      const askedBeforeLoad = idle.length;
 
       await act(async () => {
         window.dispatchEvent(new Event("load"));
       });
       await flush();
       expect(posthog.posthogInit, "PostHog started at the load event, before the browser was idle").not.toHaveBeenCalled();
-      expect(idle[0], "PostHog did not ask for an idle moment after the page loaded").toBeTypeOf("function");
+      const postHogIdle = idle[askedBeforeLoad];
+      expect(postHogIdle, "PostHog did not ask for an idle moment after the page loaded").toBeTypeOf("function");
 
       await act(async () => {
-        idle[0]();
+        postHogIdle();
       });
       await flush();
       expect(posthog.posthogInit, "PostHog did not start once the browser was idle").toHaveBeenCalled();
@@ -268,6 +277,50 @@ describe("Init", () => {
     await act(async () => finishCheck(false));
     await flush();
     expect(home.AllowNotifications, "push did not start after the session check").toHaveBeenCalled();
+  });
+
+  // The service worker took 1.9–9.5 s to install after the "Allow" tap on new
+  // browsers (measured 2026-12-02), so the chat sat without a push token. It
+  // needs no permission, so it is installed in idle time before the tap.
+  it("installs the push service worker in idle time for a signed-in shopper who has not allowed push yet", async () => {
+    userId = "u-1";
+    vi.stubGlobal("Notification", { permission: "default" });
+    let idle: (() => void) | undefined;
+    vi.stubGlobal("requestIdleCallback", (cb: () => void) => {
+      idle = cb;
+      return 1;
+    });
+    await renderWithProviders(<Init />, { country: "sy" });
+    await flush();
+    expect(preparePushServiceWorker, "the worker was installed before the browser was idle").not.toHaveBeenCalled();
+    await act(async () => idle?.());
+    expect(preparePushServiceWorker, "the push service worker was not installed before the Allow tap").toHaveBeenCalled();
+    expect(home.AllowNotifications, "the token step ran although the shopper has not allowed push").not.toHaveBeenCalled();
+  });
+
+  // A guest can allow notifications later (product alerts, and the chat after
+  // signing in), so a guest needs the worker ready too.
+  it("installs the push service worker for a guest too", async () => {
+    vi.stubGlobal("Notification", { permission: "default" });
+    vi.stubGlobal("requestIdleCallback", (cb: () => void) => {
+      cb();
+      return 1;
+    });
+    await renderWithProviders(<Init />, { country: "sy" });
+    await flush();
+    expect(preparePushServiceWorker, "a guest's Allow tap would wait for the worker to install").toHaveBeenCalled();
+  });
+
+  it("waits for the session check before installing the push service worker", async () => {
+    vi.stubGlobal("Notification", { permission: "default" });
+    vi.stubGlobal("requestIdleCallback", (cb: () => void) => {
+      cb();
+      return 1;
+    });
+    home.CheckLogin.mockReturnValue(new Promise(() => {}));
+    await renderWithProviders(<Init />, { country: "sy" });
+    await flush();
+    expect(preparePushServiceWorker, "the worker download competed with the session check").not.toHaveBeenCalled();
   });
 
   describe("catching up the chat list (live chat events come only as pushes)", () => {
