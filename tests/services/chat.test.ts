@@ -218,6 +218,17 @@ describe("StoreToken", () => {
     await chat.StoreToken({ token: "push" });
     expect(logServerError.mock.calls[0]?.[0]?.scenario, "a refused token was not logged").toBe("Error In StoreToken in services/chat");
   });
+
+  // The caller tries the save again when it fails, so it must know the result.
+  it("tells the caller whether the chat backend kept the token", async () => {
+    seed();
+    fetchData.mockResolvedValueOnce({ success: true, data: { id: 77 } });
+    expect(await chat.StoreToken({ token: "push" }), "a kept token was not reported as kept").toBe(true);
+    fetchData.mockResolvedValueOnce({ success: false, message: "bad" });
+    expect(await chat.StoreToken({ token: "push" }), "a refused token was not reported as refused").toBe(false);
+    fetchData.mockRejectedValueOnce(new Error("fetch failed"));
+    expect(await chat.StoreToken({ token: "push" }), "a failed call was not reported as failed").toBe(false);
+  });
 });
 
 describe("getContacts", () => {

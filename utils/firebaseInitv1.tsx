@@ -167,42 +167,66 @@ const getAndRegisterToken = async (): Promise<string | undefined> => {
   return fcm_token;
 };
 
-const registerFcmToken = async (fcmToken: string) => {
-  if (auth.UserID()) {
-    try {
-      const response = await fetchData({
-        url: "/firebase_device_tokens",
-        body: JSON.stringify({
-          device_token: fcmToken,
-          user_id: auth.UserID(),
-          auth_token: "some_random_token_for_now",
-        }),
-        reqTitle: REQUESTS_DATA.REGISTER_FIREBASE_TOKEN,
-        method: "POST",
-        server: "market",
-      });
+// The waits before the second and the third try of a token save.
+const TOKEN_SAVE_RETRY_WAITS_MS = [2_000, 5_000];
 
-      if (!response.success) {
-        throw new Error(response.message);
-      }
-
-      localStorage.setItem("FBID", response.data.id);
-    } catch (err) {
-      LogError({
-        scenario:
-          "Error in requestFirebaseNotificationPermission 2nd Block in firebaseInit",
-        error: err instanceof Error ? err.message : String(err),
-      });
-    }
+// Runs one token save, and runs it again after a wait when it fails. A save
+// can fail for a moment (a Cloudflare 52x, or the proxy's 503); without a
+// second try, that backend keeps no token for this device, and no push reaches
+// it until the next page load or chat tap.
+const saveWithRetry = async (save: () => Promise<boolean>) => {
+  if (await save()) return;
+  for (const wait of TOKEN_SAVE_RETRY_WAITS_MS) {
+    await new Promise((resolve) => setTimeout(resolve, wait));
+    if (await save()) return;
   }
+};
 
-  const chatUser = getUserChat();
-  if (chatUser?.id) {
-    await ChatService.StoreToken({
-      id: chatUser.id,
-      token: fcmToken,
+const saveTokenOnMarket = async (fcmToken: string): Promise<boolean> => {
+  try {
+    const response = await fetchData({
+      url: "/firebase_device_tokens",
+      body: JSON.stringify({
+        device_token: fcmToken,
+        user_id: auth.UserID(),
+        auth_token: "some_random_token_for_now",
+      }),
+      reqTitle: REQUESTS_DATA.REGISTER_FIREBASE_TOKEN,
+      method: "POST",
+      server: "market",
     });
+
+    if (!response.success) {
+      throw new Error(response.message);
+    }
+
+    localStorage.setItem("FBID", response.data.id);
+    return true;
+  } catch (err) {
+    LogError({
+      scenario:
+        "Error in requestFirebaseNotificationPermission 2nd Block in firebaseInit",
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return false;
   }
+};
+
+// The two backends are saved side by side, so retries on one never hold back
+// the other.
+const registerFcmToken = async (fcmToken: string) => {
+  const chatUser = getUserChat();
+  await Promise.all([
+    auth.UserID() ? saveWithRetry(() => saveTokenOnMarket(fcmToken)) : null,
+    chatUser?.id
+      ? saveWithRetry(() =>
+          ChatService.StoreToken({
+            id: chatUser.id,
+            token: fcmToken,
+          }),
+        )
+      : null,
+  ]);
 };
 
 // Re-subscribes all tracked topics with an explicit token.

@@ -53,7 +53,7 @@ vi.mock("utils/functions", () => ({
 let userId: any = null;
 vi.mock("services/auth", () => ({ default: { UserID: () => userId } }));
 
-const StoreToken = vi.fn(async (_a: any) => {});
+const StoreToken = vi.fn(async (_a: any): Promise<boolean> => true);
 vi.mock("services/chat", () => ({
   default: { StoreToken: (a: any) => StoreToken(a) },
 }));
@@ -82,6 +82,12 @@ function installServiceWorker(
   return register;
 }
 
+/** Let every token save and every retry wait finish (fake timers only). The
+ *  saves run in the background, after the token itself is returned. */
+async function runTokenSaves() {
+  for (let i = 0; i < 20; i++) await vi.advanceTimersByTimeAsync(1_000);
+}
+
 async function load() {
   vi.resetModules();
   return import("utils/firebaseInitv1");
@@ -93,6 +99,7 @@ beforeEach(() => {
   fb.getToken.mockResolvedValue("token-new");
   fb.deleteToken.mockResolvedValue(true);
   fetchData.mockResolvedValue({ success: true, data: { id: 55 } });
+  StoreToken.mockResolvedValue(true);
   localStorage.clear();
   userId = null;
   chatUser = {};
@@ -246,29 +253,86 @@ describe("requestFirebaseNotificationPermission", () => {
   });
 
   it("reports a refused market registration and skips the chat backend when there is no chat user", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
     installServiceWorker({ active: {} });
     userId = 7;
     fetchData.mockResolvedValueOnce({ success: false, message: "Unauthorized" });
     const mod = await load();
     await mod.requestFirebaseNotificationPermission();
-    await vi.waitFor(() =>
-      expect(LogError.mock.calls[0]?.[0], "the market backend refusal was not reported").toEqual({
-        scenario: "Error in requestFirebaseNotificationPermission 2nd Block in firebaseInit",
-        error: "Unauthorized",
-      }),
-    );
+    await runTokenSaves();
+    expect(LogError.mock.calls[0]?.[0], "the market backend refusal was not reported").toEqual({
+      scenario: "Error in requestFirebaseNotificationPermission 2nd Block in firebaseInit",
+      error: "Unauthorized",
+    });
     expect(StoreToken, "the chat backend was called with no chat user").not.toHaveBeenCalled();
   });
 
   it("reports a thrown text from the market registration", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
     installServiceWorker({ active: {} });
     userId = 7;
     fetchData.mockRejectedValueOnce("offline");
     const mod = await load();
     await mod.requestFirebaseNotificationPermission();
-    await vi.waitFor(() =>
-      expect(LogError.mock.calls[0]?.[0]?.error, "the thrown text was not kept").toBe("offline"),
+    await runTokenSaves();
+    expect(LogError.mock.calls[0]?.[0]?.error, "the thrown text was not kept").toBe("offline");
+  });
+});
+
+// Measured on 2026-12-02 with two real test accounts: the chat backend's
+// `POST /api/v1/firebase_tokens` failed on its first try (a Cloudflare 52x or
+// the proxy's 503). The app did not try again, so after a token change the
+// chat backend would not have this device's token, and no chat push would
+// reach it until the next page load or chat tap.
+describe("saving the token on the backends", () => {
+  const chatSave = { id: 657, token: "token-new" };
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    installServiceWorker({ active: {} });
+  });
+
+  it("tries the chat backend's save again when it fails", async () => {
+    chatUser = { id: 657 };
+    StoreToken.mockResolvedValueOnce(false);
+    const mod = await load();
+    await mod.requestFirebaseNotificationPermission();
+    await runTokenSaves();
+    expect(StoreToken.mock.calls[1]?.[0], "the chat backend's failed save was not tried again").toEqual(chatSave);
+    expect(StoreToken.mock.calls[2], "the chat backend's save was tried again after it worked").toBeUndefined();
+  });
+
+  it("tries the market backend's save again when it fails", async () => {
+    userId = 7;
+    fetchData.mockResolvedValueOnce({ success: false, message: "Bad Gateway" });
+    const mod = await load();
+    await mod.requestFirebaseNotificationPermission();
+    await runTokenSaves();
+    expect(fetchData.mock.calls[1]?.[0]?.url, "the market backend's failed save was not tried again").toBe(
+      "/firebase_device_tokens",
     );
+    expect(localStorage.getItem("FBID"), "the market backend's record id was not kept after the second try").toBe("55");
+  });
+
+  it("waits before it tries again", async () => {
+    chatUser = { id: 657 };
+    StoreToken.mockResolvedValueOnce(false);
+    const mod = await load();
+    await mod.requestFirebaseNotificationPermission();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(StoreToken.mock.calls[1], "the save was tried again with no wait, so a short outage fails it twice").toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(StoreToken.mock.calls[1]?.[0], "the save was not tried again after the wait").toEqual(chatSave);
+  });
+
+  it("stops after three tries", async () => {
+    chatUser = { id: 657 };
+    StoreToken.mockResolvedValue(false);
+    const mod = await load();
+    await mod.requestFirebaseNotificationPermission();
+    await runTokenSaves();
+    expect(StoreToken.mock.calls[2]?.[0], "the third try did not happen").toEqual(chatSave);
+    expect(StoreToken.mock.calls[3], "the save was tried more than three times").toBeUndefined();
   });
 });
 
