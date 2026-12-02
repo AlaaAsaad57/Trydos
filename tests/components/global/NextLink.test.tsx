@@ -19,6 +19,7 @@ vi.mock("next/link", () => ({
   default: ({ href, onClick, onNavigate, prefetch, children, ...rest }: any) => (
     <a
       href={href}
+      data-prefetch={String(prefetch)}
       {...rest}
       onClick={(event) => {
         event.preventDefault();
@@ -43,9 +44,64 @@ vi.mock("components/ModalRoute/overlayScroll", async (importOriginal) => ({
 
 import NextLink from "components/global/NextLink";
 
+import { routerSpies } from "../../mocks/nextNavigation";
 import { fireEvent, renderWithProviders, screen } from "../../render";
 
 const theLink = () => document.querySelector('[data-pw="the-link"]');
+
+// Prefetching. Next 16 keeps one prefetch entry per address. When a product or
+// listing address WITH a query (`?color=Black`) has finished prefetching, the
+// tap on it runs two navigations and downloads the base page again (measured
+// 2026-12-02: three server requests, one of them the whole home payload). A
+// link whose address has no query sends one request. So an address with a
+// query is never auto-prefetched; the route it leads to is prefetched by its
+// bare path instead, which is what readies the page's code for the tap.
+describe.each([
+  { branch: "the normal link", ignoreConditionCase: false },
+  { branch: "the link that skips the navigation conditions", ignoreConditionCase: true },
+])("how $branch is prefetched", ({ ignoreConditionCase }) => {
+  it("does not auto-prefetch an address with a query, and prefetches its bare route instead", async () => {
+    await renderWithProviders(
+      <NextLink
+        href="/gb-en/products/shoe?color=red"
+        ignoreConditionCase={ignoreConditionCase}
+        data-pw="the-link"
+      >
+        Shoe
+      </NextLink>,
+    );
+
+    expect(
+      theLink()?.getAttribute("data-prefetch"),
+      "a finished prefetch of an address with a query makes the tap run twice and re-download the base page, so the link must not ask Next to prefetch it",
+    ).toBe("false");
+    expect(
+      routerSpies.prefetch,
+      "the route still needs its code ready before the tap, so the bare path (no query) must be prefetched instead",
+    ).toHaveBeenCalledWith("/gb-en/products/shoe");
+  });
+
+  it("keeps the automatic prefetch for an address with no query", async () => {
+    await renderWithProviders(
+      <NextLink
+        href="/gb-en/products/shoe"
+        ignoreConditionCase={ignoreConditionCase}
+        data-pw="the-link"
+      >
+        Shoe
+      </NextLink>,
+    );
+
+    expect(
+      theLink()?.getAttribute("data-prefetch"),
+      "an address with no query is safe to prefetch the normal way",
+    ).toBe("auto");
+    expect(
+      routerSpies.prefetch,
+      "no extra prefetch is needed when Next already prefetches the link itself",
+    ).not.toHaveBeenCalled();
+  });
+});
 
 describe("the app's internal link", () => {
   describe("when it is given a label", () => {
