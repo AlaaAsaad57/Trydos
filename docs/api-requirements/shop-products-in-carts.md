@@ -191,8 +191,8 @@ for both. Do not leave them out, and do not send `0`. `0` means "in no cart".
 | R3 filter | Product list: "All", "In customers' carts", "Old price in carts" | When the seller picks a filter |
 
 The front end is built against this document on the branch
-`ticket/product-carts-price-warning`. It waits for these endpoints before it is
-merged.
+`ticket/product-carts-price-warning`. The backend shipped R1–R3 (see "Backend
+answer" below).
 
 ## Not in this request
 
@@ -209,3 +209,52 @@ merged.
    it? (See R1. The front end uses it to work out the rate.)
 3. Which rule did you choose for luck lines, country extra prices and rounding?
 4. When can staging have R1–R3?
+
+## Backend answer
+
+The backend built R1 and R2 in inventory-backend PR #754, and R3 in PR #756.
+PR #756 builds on #754, so #754 is merged first. Neither PR needs a migration
+or a new setting.
+
+The shipped API is the API in this document. No field was removed or renamed.
+The front end needed no change.
+
+- **R1:** each line on `GET /products/{productId}/carts` and
+  `GET /carts/{cartGroupId}` has `is_old_price`, `current_unit_price` (USD) and
+  `current_offer_price` (USD, `0` with no offer). On
+  `GET /old-carts/{customerId}` the three fields are always `null`.
+- **R2:** `summary: { carts_count, old_price_carts_count }` next to `items` and
+  `meta`. It counts all pages.
+- **R3:** `carts_count` and `old_price_carts_count` on each product, both
+  `null` without the "read carts" permission. `in_cart=any|old_price` filters
+  before paging. Without "read carts" the filter answers 403; any other value
+  answers 422. `in_cart=old_price` can take about 1 second on a shop with
+  50,000 cart lines.
+
+Answers to the questions:
+
+1. **Saved values: yes.** A cart line keeps the price of the moment the
+   customer added it. A price change never changes a cart.
+2. **Shop rate:** not answered. The front end still works out the shop rate as
+   `unit_price_in_currency / unit_price`.
+3. **Rules:**
+   - The price that counts is the price the customer pays: the offer price, or
+     the normal price when there is no offer, of the same colour and size.
+   - A luck-price line is compared with the luck price now.
+   - A change to one country's extra price marks only the lines of that
+     country as old.
+   - Prices are compared in USD, rounded to 2 decimals (not to the shop's
+     decimal digits).
+4. **Staging:** after the two PRs are merged and deployed.
+
+Still open, for the backend:
+
+- Question 2 above.
+- A luck-price line at an old price: do `current_unit_price` and
+  `current_offer_price` carry the luck price now? If they carry the normal
+  prices, the "Now:" price in the product carts window is not the luck price.
+- A line with a country extra price: do the `current_*` prices include that
+  country's extra price, the same way the saved prices do?
+- The editor warning counts every open cart with the product. After a change to
+  one country's extra price, it still says all of them; only that country's
+  lines become old-price lines.
