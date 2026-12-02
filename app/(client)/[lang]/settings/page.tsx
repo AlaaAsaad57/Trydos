@@ -1,19 +1,13 @@
 import { lang as langParam } from "next/root-params";
 import NextLink from "components/global/NextLink";
 import BackBar from "components/setting/BackBar";
-import OrdersLinkCard from "components/setting/orders";
-import Profile from "components/setting/profile";
-import WalletLinkCard from "components/setting/WalletLinkCard";
-import GoToSellerDashBoard from "components/settings/GoToSellerDashBoard";
+import SettingsAccount from "components/setting/SettingsAccount";
+import SettingsAccountSkeleton from "components/skeleton/loaders/SettingsAccountSkeleton";
 import { Suspense } from "react";
-import Skeleton from "react-loading-skeleton";
 import { translateFunction } from "utils/server";
 import { getLocalizedCountryName } from "utils/countryData";
 import { buildAlternates } from "serverRequests/meta/buildAlternates";
 import RouterRefresh from "components/global/RouterRefresh";
-
-import { COOKIE_NAMES, UserData } from "utils/cookies/cookie-manager";
-import { getCookieServer } from "utils/cookies/server-cookie-manager";
 
 
 // TODO: Cache Components adoption. Refactor this route so this opt-out can be removed.
@@ -40,16 +34,12 @@ async function page() {
   const lang = await langParam();
   let [country, language] = lang?.split("-");
   const isRtl = language === "ar" || language === "ku";
-  // The orders count is fetched client-side by <OrdersLinkCard>, so the page
-  // itself only needs the cached profile cookie.
-  const SafeUserProfileRaw = await getCookieServer<UserData>(
-    COOKIE_NAMES.USER_DATA,
-  );
-  let SafeUserProfile = SafeUserProfileRaw || {
-    name: "",
-    phone: "",
-    is_phone_verified: 0,
-  };
+  // Nothing here reads the request. The one part that does — the profile card,
+  // the seller row and the orders / wallet pair, which read the User-Data
+  // cookie — is <SettingsAccount>, behind its own <Suspense>. So the rest of
+  // this page is static: it is prefetched (with its code) while the side menu
+  // is open, and a tap on "Settings" commits at once instead of waiting for
+  // the server.
   const options = [
     {
       name: "Settings",
@@ -122,44 +112,14 @@ async function page() {
         preivous_page={`/${lang}`}
       />
       <RouterRefresh />
-      <Suspense
-        fallback={
-          <Skeleton
-            className={`w-full h-[138px] rounded-[15px] bg-[#F8F8F8] p-[12px] ${
-              isRtl ? "flex-row-reverse" : "flex-row"
-            } justify-between cursor-pointer`}
-          />
-        }
-      >
-        {/* @ts-ignore */}
-        <Profile
-          local={lang}
-          isRtl={isRtl}
+      <Suspense fallback={<SettingsAccountSkeleton isRtl={isRtl} />}>
+        <SettingsAccount
+          lang={lang}
+          country={country}
           language={language}
-          SafeUserProfile={SafeUserProfile}
+          isRtl={isRtl}
         />
       </Suspense>
-      <GoToSellerDashBoard
-        language={language}
-        isAuthed={(SafeUserProfile?.phone?.length ?? 0) > 3}
-      />
-     
-      <div
-        className={`flex w-full ${
-          isRtl ? "flex-row-reverse" : "flex-row"
-        }  mt-[18px] gap-[12px]`}
-      >
-        {/* @ts-ignore */}
-        <OrdersLinkCard
-          isRtl={isRtl}
-          language={language}
-          local={lang}
-          user={SafeUserProfile}
-        />
-
-        {/* @ts-ignore */}
-        <WalletLinkCard country={country} isRtl={isRtl} language={language} />
-      </div>
       <div className="flex-col mt-[8px] flex w-full">
         {options.map((option) => (
           <SettingOption

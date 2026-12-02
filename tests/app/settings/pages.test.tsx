@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setRoute } from "../../mocks/nextNavigation";
 
 const spies = vi.hoisted(() => ({
+  getCookieServer: vi.fn(async (..._a: unknown[]) => spies.profile.current),
   lang: { current: "sy-en" },
   profile: { current: null as any },
   props: {} as Record<string, any>,
@@ -15,7 +16,7 @@ const spies = vi.hoisted(() => ({
 }));
 
 vi.mock("next/root-params", () => ({ lang: async () => spies.lang.current }));
-vi.mock("utils/cookies/server-cookie-manager", () => ({ getCookieServer: async () => spies.profile.current }));
+vi.mock("utils/cookies/server-cookie-manager", () => ({ getCookieServer: (...a: unknown[]) => spies.getCookieServer(...a) }));
 vi.mock("utils/server", () => ({
   translateFunction: (key: string, language: string) => `${language}:${key}`,
   GetImageUrl: (photo: string) => `https://img.test/${photo}`,
@@ -41,6 +42,7 @@ vi.mock("framer-motion", () => ({
 
 const stubbed = [
   "components/setting/BackBar",
+  "components/setting/SettingsAccount",
   "components/setting/orders",
   "components/setting/profile",
   "components/setting/WalletLinkCard",
@@ -99,17 +101,21 @@ describe("the settings home page", () => {
     });
   });
 
-  it("renders the menu, country and language links for a guest", async () => {
+  it("renders the menu, country and language links, and leaves the profile to the account block", async () => {
     const { default: Page } = await load("page");
 
     render(await Page());
 
-    expect(spies.props["components/setting/orders"].user, "a guest did not get an empty profile").toEqual({
-      name: "",
-      phone: "",
-      is_phone_verified: 0,
+    // The page itself reads nothing from the request. The profile cookie is
+    // read by <SettingsAccount> behind a Suspense boundary, so the rest of the
+    // page is static and is prefetched while the side menu is open.
+    expect(spies.getCookieServer, "the page read the profile cookie itself, which makes the whole route dynamic and leaves nothing to prefetch").not.toHaveBeenCalled();
+    expect(spies.props["components/setting/SettingsAccount"], "the account block was not rendered with the locale").toMatchObject({
+      lang: "sy-en",
+      country: "sy",
+      language: "en",
+      isRtl: false,
     });
-    expect(spies.props["components/settings/GoToSellerDashBoard"].isAuthed, "a guest was treated as signed in").toBe(false);
     expect(screen.getByText("en:My Checklist").closest("a")?.getAttribute("href"), "the checklist link is wrong").toBe(
       "/sy-en/settings/checklist",
     );
@@ -130,7 +136,7 @@ describe("the settings home page", () => {
 
     expect(screen.getByText(name), `the ${lang} language name is wrong`).toBeInTheDocument();
     expect(spies.props["components/setting/BackBar"].isRtl, `the ${lang} direction is wrong`).toBe(rtl);
-    expect(spies.props["components/settings/GoToSellerDashBoard"].isAuthed, "a signed-in shopper was treated as a guest").toBe(true);
+    expect(spies.props["components/setting/SettingsAccount"].isRtl, `the ${lang} direction did not reach the account block`).toBe(rtl);
   });
 
   it("shows no language name for a language it does not know", async () => {
@@ -144,6 +150,41 @@ describe("the settings home page", () => {
       container.querySelector('[data-pw="language-button"]')?.textContent,
       "an unknown language got a name",
     ).toBe("");
+  });
+});
+
+describe("the settings account block", () => {
+  const loadAccount = async () => {
+    // Not stubbed here: this is the unit under test.
+    vi.doUnmock("components/setting/SettingsAccount");
+    return (await import("components/setting/SettingsAccount")).default;
+  };
+  const args = { lang: "sy-en", country: "sy", language: "en", isRtl: false };
+
+  it("gives a guest an empty profile and no seller row", async () => {
+    const SettingsAccount = await loadAccount();
+
+    render(await SettingsAccount(args));
+
+    expect(spies.getCookieServer, "the account block did not read the profile cookie").toHaveBeenCalled();
+    expect(spies.props["components/setting/orders"].user, "a guest did not get an empty profile").toEqual({
+      name: "",
+      phone: "",
+      is_phone_verified: 0,
+    });
+    expect(spies.props["components/settings/GoToSellerDashBoard"].isAuthed, "a guest was treated as signed in").toBe(false);
+  });
+
+  it("treats a profile with a phone as signed in, and one without as a guest", async () => {
+    const SettingsAccount = await loadAccount();
+
+    spies.profile.current = { name: "Sara", phone: "963900000000", is_phone_verified: 1 };
+    render(await SettingsAccount(args));
+    expect(spies.props["components/settings/GoToSellerDashBoard"].isAuthed, "a signed-in shopper was treated as a guest").toBe(true);
+    expect(spies.props["components/setting/profile"].SafeUserProfile.name, "the profile card did not get the stored profile").toBe("Sara");
+
+    spies.profile.current = { name: "Sara" };
+    render(await SettingsAccount(args));
     expect(spies.props["components/settings/GoToSellerDashBoard"].isAuthed, "a profile with no phone was treated as signed in").toBe(false);
   });
 });
