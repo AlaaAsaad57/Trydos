@@ -709,6 +709,46 @@ describe("forwarding a request body", () => {
   });
 });
 
+describe("forwarding the wallet's idempotency key", () => {
+  const KEY = "3f1c2a9e-7b4d-4e8a-9c21-5d6f7a8b9c0d";
+
+  it("sends the caller's key to the backend as Idempotency-Key", async () => {
+    net.queueReply(jsonReply({ success: true }));
+    const { POST } = await loadRoute();
+
+    await POST(call("/customer/wallet/cash-in", { "x-idempotency-key": KEY }));
+
+    expect(
+      net.calls[0].headers["idempotency-key"],
+      "the core backend did not get the cash-in's idempotency key",
+    ).toBe(KEY);
+  });
+
+  it("drops a key that is not letters, digits and dashes", async () => {
+    net.queueReply(jsonReply({ success: true }));
+    const { POST } = await loadRoute();
+
+    await POST(call("/customer/wallet/cash-in", { "x-idempotency-key": "abc def	x: y" }));
+
+    expect(
+      net.calls[0].headers["idempotency-key"],
+      "a key with spaces and other signs was forwarded to the backend",
+    ).toBeUndefined();
+  });
+
+  it("sends no key when the caller gave none", async () => {
+    net.queueReply(jsonReply({ success: true }));
+    const { POST } = await loadRoute();
+
+    await POST(call("/customer/wallet"));
+
+    expect(
+      net.calls[0].headers["idempotency-key"],
+      "the proxy invented an idempotency key",
+    ).toBeUndefined();
+  });
+});
+
 describe("passing a non-JSON answer back", () => {
   it("forwards the bytes with their type", async () => {
     vi.stubGlobal(

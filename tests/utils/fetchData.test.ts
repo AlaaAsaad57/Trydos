@@ -877,6 +877,79 @@ describe("response status and message handling", () => {
   });
 });
 
+describe("the wallet's request options", () => {
+  it("sends the idempotency key to the proxy", async () => {
+    await setup();
+    const net = makeMockFetch([jsonReply({ data: {} }, 201)]);
+    vi.stubGlobal("fetch", net.fetch);
+    const { fetchData } = await loadFetchData();
+
+    await fetchData({
+      ...baseParams,
+      server: "market",
+      url: "/customer/wallet/cash-in",
+      method: "POST",
+      body: { amount: "25" },
+      idempotencyKey: "3f1c2a9e-7b4d-4e8a-9c21-5d6f7a8b9c0d",
+    });
+
+    expect(
+      net.calls[0].headers["x-idempotency-key"],
+      "the cash-in's idempotency key did not reach the proxy",
+    ).toBe("3f1c2a9e-7b4d-4e8a-9c21-5d6f7a8b9c0d");
+  });
+
+  it("hands a refusal with a reason back quietly: no toast, no report, no retry", async () => {
+    const { notifications, functions } = await setup();
+    const refusal = {
+      isSuccessful: false,
+      message: "The wallet is not available right now",
+      data: { reason: "wallet_disabled" },
+    };
+    const net = makeMockFetch([jsonReply(refusal, 503), jsonReply(refusal, 503)]);
+    vi.stubGlobal("fetch", net.fetch);
+    const { fetchData } = await loadFetchData();
+
+    const result: any = await fetchData({
+      ...baseParams,
+      server: "market",
+      url: "/customer/wallet",
+      quietRefusals: true,
+      noMessage: true,
+    });
+
+    expect(result.data?.reason, "the refusal's reason did not come back to the caller").toBe(
+      "wallet_disabled",
+    );
+    expect(result.httpStatus, "the refusal's HTTP status did not come back").toBe(503);
+    expect(net.calls.length > 1, "a GET with a planned refusal was sent again").toBe(false);
+    expect(
+      notifications.showErrorNotification,
+      "a planned wallet refusal showed an error toast",
+    ).not.toHaveBeenCalled();
+    expect(functions.LogError, "a planned wallet refusal was reported to Sentry").not.toHaveBeenCalled();
+  });
+
+  it("still reports a failure that names no reason", async () => {
+    const { functions } = await setup();
+    const net = makeMockFetch([jsonReply({ message: "Server down" }, 500)]);
+    vi.stubGlobal("fetch", net.fetch);
+    const { fetchData } = await loadFetchData();
+
+    const result: any = await fetchData({
+      ...baseParams,
+      server: "market",
+      url: "/customer/wallet",
+      method: "POST",
+      quietRefusals: true,
+      noMessage: true,
+    });
+
+    expect(result.success, "a broken answer was read as a success").toBe(false);
+    expect(functions.LogError, "a failure with no reason was not reported").toHaveBeenCalled();
+  });
+});
+
 describe("error handling and retries", () => {
   it("never sends a credential from the request body to the error reporter", async () => {
     const { functions } = await setup();
