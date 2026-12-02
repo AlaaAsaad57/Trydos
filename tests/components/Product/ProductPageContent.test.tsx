@@ -37,8 +37,26 @@ vi.mock("components/Server/product/ProductSizeReviews", () => ({ default: () => 
 vi.mock("components/Server/product/ProductFAQSection/ProductFaqSectionWrapper", () => ({ default: () => null }));
 vi.mock("components/Product/ProductFooter", () => ({ default: () => null }));
 vi.mock("components/Server/product/RelatedProductsSection", () => ({ default: () => null }));
+vi.mock("components/Product/ProductTapSkeleton", () => ({ default: () => null }));
 
+import NotFoundRedirect from "components/global/NotFoundRedirect";
 import ProductPageContent from "components/Product/ProductPageContent";
+import { navigationSpies } from "../../mocks/nextNavigation";
+
+/** The first element anywhere in the returned tree that the test is asked about. */
+function findElement(node: any, matches: (element: any) => boolean): any {
+  if (!node || typeof node !== "object") return undefined;
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = findElement(child, matches);
+      if (found) return found;
+    }
+    return undefined;
+  }
+  if (!node.props) return undefined;
+  if (matches(node)) return node;
+  return findElement(Object.values(node.props), matches);
+}
 
 /** The first value of a prop with this name anywhere in the returned tree. */
 function findProp(node: any, name: string): any {
@@ -87,5 +105,83 @@ describe("the product page body", () => {
       searchParams: undefined as any,
     });
     expect(findProp(tree, "color"), "no colour should be passed when none was chosen").toBeUndefined();
+  });
+
+  it("uses the reads the page already started instead of starting its own", async () => {
+    const globalPromise = Promise.resolve("page-global");
+    const qtyPromise = Promise.resolve("page-prices");
+
+    const tree = await ProductPageContent({
+      params: { lang: "sy-en", productId: "shoe" },
+      searchParams: {},
+      globalPromise,
+      qtyPromise,
+    });
+
+    expect(GetGlobalProduct, "the product was read a second time although the page had already started that read").not.toHaveBeenCalled();
+    expect(GetProductPriceQtyDetails, "the prices were read a second time although the page had already started that read").not.toHaveBeenCalled();
+    expect(findProp(tree, "globalPromise"), "the sections did not get the page's product read").toBe(globalPromise);
+    expect(findProp(tree, "qtyPromise"), "the sections did not get the page's price read").toBe(qtyPromise);
+  });
+});
+
+// With a running meta read handed in, the body goes out at once and a gate
+// behind a Suspense boundary decides, once the check has answered, whether to
+// draw the product or to send the shopper away. The URL can change before the
+// server has answered, and a missing product still never paints an empty shell.
+describe("the product page body with the product check still running", () => {
+  const props = (over: Record<string, unknown> = {}) => ({
+    params: { lang: "sy-en", productId: "shoe" },
+    searchParams: { color: "red" },
+    globalPromise: Promise.resolve("global"),
+    qtyPromise: Promise.resolve("prices"),
+    ...over,
+  });
+  const gateOf = (tree: any) => findElement(tree, (el) => "meta" in el.props);
+
+  beforeEach(() => {
+    GetStarttingSetting.mockReset().mockReturnValue("setting");
+    getCurrency.mockReset().mockReturnValue("currency");
+    navigationSpies.redirect.mockClear();
+  });
+
+  it("renders its frame without waiting for the check", async () => {
+    const tree: any = await Promise.race([
+      ProductPageContent(props({ meta: new Promise(() => {}), intercepted: true }) as any),
+      new Promise((resolve) => setTimeout(() => resolve("still waiting"), 300)),
+    ]);
+
+    expect(tree, "the body waited for the product check, so nothing of the page can go out before the server has answered").not.toBe("still waiting");
+    expect(gateOf(tree), "the body carries no gate that checks the product behind the frame").toBeDefined();
+  });
+
+  it("draws the product once the check says it exists", async () => {
+    const tree: any = await ProductPageContent(props({ meta: Promise.resolve({ title: "Shoe" }), intercepted: true }) as any);
+    const gate = gateOf(tree);
+
+    const decision: any = await gate.type(gate.props);
+
+    expect(decision?.type, "a product that exists was not drawn").not.toBe(NotFoundRedirect);
+    expect(decision?.props?.params?.productId, "the body did not get the product's route").toBe("shoe");
+    expect(decision?.props?.globalPromise, "the body did not get the page's product read").toBe(gate.props.globalPromise);
+  });
+
+  it("in the overlay, hands a missing product to the client-side redirect", async () => {
+    const tree: any = await ProductPageContent(props({ meta: Promise.resolve({ productNotFound: true }), intercepted: true }) as any);
+    const gate = gateOf(tree);
+
+    const decision: any = await gate.type(gate.props);
+
+    expect(decision?.type, "a missing product did not render the client redirect; the overlay slot cannot redirect from the server").toBe(NotFoundRedirect);
+    expect(decision?.props?.href, "the client redirect goes to the wrong place").toBe("/sy-en?message=product_not_found");
+    expect(navigationSpies.redirect, "a server redirect was tried inside the overlay slot, where it cannot move the browser").not.toHaveBeenCalled();
+  });
+
+  it("on the full page, redirects a missing product on the server", async () => {
+    const tree: any = await ProductPageContent(props({ meta: Promise.resolve({ productNotFound: true }) }) as any);
+    const gate = gateOf(tree);
+
+    await expect(gate.type(gate.props), "a missing product did not redirect; the redirect stand-in throws exactly as the real one does").rejects.toThrow();
+    expect(navigationSpies.redirect, "a missing product went to the wrong place").toHaveBeenCalledWith("/sy-en?message=product_not_found");
   });
 });

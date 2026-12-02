@@ -1,6 +1,10 @@
 import { lang as langParam } from "next/root-params";
 import { RedisSet } from "serverRequests/radis";
-import { GetProductMeta } from "serverRequests/product";
+import {
+  GetGlobalProduct,
+  GetProductMeta,
+  GetProductPriceQtyDetails,
+} from "serverRequests/product";
 import { redirect } from "next/navigation";
 import { LogServerError } from "utils/serverErrorReporter";
 import ProductPageContent from "components/Product/ProductPageContent";
@@ -62,6 +66,19 @@ export default async function Page({ params, searchParams }) {
   const lang = await langParam();
   const [country, language] = lang.split("-");
 
+  // Started before the meta check, so the three reads run side by side. They
+  // used to start only inside the content, after the meta read had answered.
+  const globalPromise = GetGlobalProduct({
+    slug: Params.productId,
+    language,
+    country,
+  });
+  const qtyPromise = GetProductPriceQtyDetails({
+    slug: Params.productId,
+    language,
+    country,
+  });
+
   // Awaited on purpose: the page component is the last point that still blocks
   // the response, so it is the only place a not-found redirect can produce a
   // real 307. Same URL as generateMetadata's call, so Next's request
@@ -82,6 +99,11 @@ export default async function Page({ params, searchParams }) {
 
   return (
     // @ts-ignore
-    <ProductPageContent params={Params} searchParams={SearchParams || {}} />
+    <ProductPageContent
+      params={Params}
+      searchParams={SearchParams || {}}
+      globalPromise={globalPromise}
+      qtyPromise={qtyPromise}
+    />
   );
 }

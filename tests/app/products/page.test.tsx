@@ -6,11 +6,17 @@ import { cacheSpies } from "../../mocks/serverRequests";
 
 const spies = vi.hoisted(() => ({
   GetProductMeta: vi.fn(),
+  GetGlobalProduct: vi.fn(),
+  GetProductPriceQtyDetails: vi.fn(),
   LogServerError: vi.fn(),
 }));
 
 vi.mock("next/root-params", () => ({ lang: async () => "sy-en" }));
-vi.mock("serverRequests/product", () => ({ GetProductMeta: (...a: unknown[]) => spies.GetProductMeta(...a) }));
+vi.mock("serverRequests/product", () => ({
+  GetProductMeta: (...a: unknown[]) => spies.GetProductMeta(...a),
+  GetGlobalProduct: (...a: unknown[]) => spies.GetGlobalProduct(...a),
+  GetProductPriceQtyDetails: (...a: unknown[]) => spies.GetProductPriceQtyDetails(...a),
+}));
 vi.mock("utils/serverErrorReporter", () => ({ LogServerError: (...a: unknown[]) => spies.LogServerError(...a) }));
 vi.mock("components/Product/ProductPageContent", () => ({ default: () => null }));
 
@@ -75,14 +81,40 @@ describe("the product page metadata", () => {
 });
 
 describe("the product page", () => {
+  beforeEach(() => {
+    spies.GetGlobalProduct.mockResolvedValue({ id: 1 });
+    spies.GetProductPriceQtyDetails.mockResolvedValue({ id: 1 });
+  });
+
   it("renders the product content with the route and query", async () => {
     const tree: any = await Page(args());
 
     expect(tree.type, "the page did not render the product content").toBe(ProductPageContent);
-    expect(tree.props, "the product content did not get the route and query").toEqual({
+    expect(tree.props, "the product content did not get the route and query").toMatchObject({
       params: { productId: "shoe" },
       searchParams: { color: "red" },
     });
+    expect(tree.props.meta, "the page checked the product itself, so the content must not be handed a second check").toBeUndefined();
+  });
+
+  // The product record and price reads used to start inside the content, after
+  // the meta check had answered: three server round trips in a row on every
+  // direct visit. The page now starts them before it awaits the check.
+  it("starts the product reads before the meta check has answered, and hands them on", async () => {
+    let answerMeta: (value: unknown) => void = () => {};
+    spies.GetProductMeta.mockReturnValue(new Promise((resolve) => { answerMeta = resolve; }));
+
+    const pending = Page(args());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const read = { slug: "shoe", language: "en", country: "sy" };
+    expect(spies.GetGlobalProduct, "the product record read waited for the meta check").toHaveBeenCalledWith(read);
+    expect(spies.GetProductPriceQtyDetails, "the price read waited for the meta check").toHaveBeenCalledWith(read);
+
+    answerMeta({ title: "Shoe" });
+    const tree: any = await pending;
+    await expect(tree.props.globalPromise, "the content was not handed the product record read").resolves.toEqual({ id: 1 });
+    await expect(tree.props.qtyPromise, "the content was not handed the price read").resolves.toEqual({ id: 1 });
   });
 
   it("still renders when the metadata read failed, with an empty query", async () => {

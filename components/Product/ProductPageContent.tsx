@@ -25,6 +25,9 @@ import ProductSizeReviews from "components/Server/product/ProductSizeReviews";
 import ProductFaqSectionWrapper from "components/Server/product/ProductFAQSection/ProductFaqSectionWrapper";
 
 import { Suspense } from "react";
+import { redirect } from "next/navigation";
+import NotFoundRedirect from "components/global/NotFoundRedirect";
+import ProductTapSkeleton from "./ProductTapSkeleton";
 import ProductNameAndBrandSkeleton from "components/skeleton/product/ProductNameAndBrandSkeleton";
 import Skeleton from "react-loading-skeleton";
 import ProductFooter from "./ProductFooter";
@@ -33,25 +36,72 @@ import RelatedProductsSection from "components/Server/product/RelatedProductsSec
 interface ProductPageContentProps {
   params: { lang: string; productId: string };
   searchParams: { color?: string; size?: string };
+  /**
+   * The meta read, already running. It says when the product does not exist.
+   * When it is given, the page frame goes out at once and the check streams
+   * in behind it; when it is not, the caller checked the product itself.
+   */
+  meta?: Promise<any>;
+  /**
+   * True when rendered from the `@modal/(.)products` slot, where a server
+   * redirect() cannot move the browser (see NotFoundRedirect).
+   */
+  intercepted?: boolean;
+  /** The product reads the page already started, so they run beside the meta read. */
+  globalPromise?: Promise<any>;
+  qtyPromise?: Promise<any>;
 }
 
-export default async function ProductPageContent({
+export default async function ProductPageContent(props: ProductPageContentProps) {
+  if (!props.meta) return ProductBody(props);
+  return (
+    <Suspense fallback={<ProductTapSkeleton />}>
+      <ProductGate {...props} />
+    </Suspense>
+  );
+}
+
+/**
+ * Holds the body back until the product is known to exist. A product that does
+ * not exist leaves through the client (overlay) or a streamed redirect (page),
+ * and never paints an empty shell (NaN prices, blank slider).
+ */
+async function ProductGate({ meta, intercepted, params, ...rest }: ProductPageContentProps) {
+  const metaData: any = await meta;
+  if (metaData?.productNotFound) {
+    const [country, language] = params.lang.split("-");
+    const target = `/${country}-${language}?message=product_not_found`;
+    if (intercepted) return <NotFoundRedirect href={target} />;
+    redirect(target);
+  }
+  return <ProductBody params={params} {...rest} />;
+}
+
+async function ProductBody({
   params,
   searchParams,
+  globalPromise,
+  qtyPromise,
 }: ProductPageContentProps) {
   const Params = params;
   const SearchParams = searchParams || {};
   const [country, language] = Params.lang.split("-");
-  const GlobalData = GetGlobalProduct({
-    slug: Params.productId,
-    language,
-    country,
-  });
-  const QtyPricesData = GetProductPriceQtyDetails({
-    slug: Params.productId,
-    language,
-    country,
-  });
+  // The page may have started these already, beside its meta read, so a tap
+  // does not pay for the three in a row.
+  const GlobalData =
+    globalPromise ??
+    GetGlobalProduct({
+      slug: Params.productId,
+      language,
+      country,
+    });
+  const QtyPricesData =
+    qtyPromise ??
+    GetProductPriceQtyDetails({
+      slug: Params.productId,
+      language,
+      country,
+    });
   const StarttingSettingPromise = GetStarttingSetting({ language, country });
   const currency = getCurrency(country, language);
   const color = SearchParams.color;

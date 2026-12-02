@@ -1,7 +1,10 @@
 import { lang as langParam } from "next/root-params";
 import ProductPageContent from "components/Product/ProductPageContent";
-import NotFoundRedirect from "components/global/NotFoundRedirect";
-import { GetProductMeta } from "serverRequests/product";
+import {
+  GetGlobalProduct,
+  GetProductMeta,
+  GetProductPriceQtyDetails,
+} from "serverRequests/product";
 
 
 // TODO: Cache Components adoption. Refactor this route so this opt-out can be removed.
@@ -14,30 +17,40 @@ export default async function InterceptedProductPage({ params, searchParams }) {
   const lang = await langParam();
   const [country, language] = lang.split("-");
 
-  // Awaited before anything renders so a missing product never paints the empty
-  // shell (NaN prices, blank slider) inside the modal. The full-page route does
-  // the same check and redirects on the server; this slot cannot — see
-  // NotFoundRedirect for why — so it hands the redirect to the client.
-  const metaData = await GetProductMeta({
+  // Nothing is awaited here. A tap used to wait for the meta read before any
+  // of this page existed, and only then start the product reads: three server
+  // round trips in a row before the URL could change. Now the three start
+  // together, the frame goes out at once, and the content checks the meta
+  // read before drawing, so a missing product still never paints the empty
+  // shell (NaN prices, blank slider). The full-page route does the same check
+  // and redirects on the server; this slot cannot — see NotFoundRedirect — so
+  // the content hands the redirect to the client.
+  const meta = GetProductMeta({
     country,
     language,
     slug: Params.productId,
     searchParams: SearchParams || {},
   });
-
-  // Only a definitive 404 redirects. A transient failure returns undefined and
-  // must still render the product, exactly as on the full page.
-  // @ts-ignore
-  if (metaData?.productNotFound) {
-    return (
-      <NotFoundRedirect
-        href={`/${country}-${language}?message=product_not_found`}
-      />
-    );
-  }
+  const globalPromise = GetGlobalProduct({
+    slug: Params.productId,
+    language,
+    country,
+  });
+  const qtyPromise = GetProductPriceQtyDetails({
+    slug: Params.productId,
+    language,
+    country,
+  });
 
   return (
     // @ts-ignore
-    <ProductPageContent params={Params} searchParams={SearchParams || {}} />
+    <ProductPageContent
+      params={Params}
+      searchParams={SearchParams || {}}
+      meta={meta}
+      globalPromise={globalPromise}
+      qtyPromise={qtyPromise}
+      intercepted
+    />
   );
 }
