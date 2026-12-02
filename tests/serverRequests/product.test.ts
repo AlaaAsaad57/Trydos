@@ -819,6 +819,48 @@ describe("GetSocialInfoForProduct", () => {
       "the interaction search did not ask for newest first, so 'most recent' is not proved",
     ).toEqual([{ interaction_date: { order: "desc" } }]);
   });
+
+  // The product slider and the product footer both await this. A failed
+  // comment count used to throw out of it, and the page showed its error
+  // screen. Seen on 2026-12-02: a search cluster with no comment index.
+  it("still answers when the comment count fails, with zero comments and the other counts kept", async () => {
+    esGetAnswers[product_interactions_index] = {
+      _source: { total_likes: 12, total_comments: 4 },
+    };
+    esSearchAnswers[share_index] = {
+      hits: { hits: [{ _source: { shared_count: 6 } }] },
+    };
+    esSearchAnswers[user_interactions_index] = { hits: { hits: [] } };
+    esCountAnswer = new Error("index_not_found_exception: no such index [comment index]");
+
+    const { GetSocialInfoForProduct } = await load();
+    const result = await GetSocialInfoForProduct({ productId: "1001", userId: undefined }).catch(
+      (error: Error) => ({ threw: error.message }),
+    );
+
+    expect(
+      (result as any).threw,
+      "the social info threw when the comment count failed, so the product page breaks",
+    ).toBeUndefined();
+    expect(
+      (result as any).total_comments,
+      "a failed comment count must show as zero comments",
+    ).toBe(0);
+    expect(
+      (result as any).total_likes,
+      "the like count was lost because the comment count failed",
+    ).toBe(12);
+    expect(
+      (result as any).total_shares,
+      "the share count was lost because the comment count failed",
+    ).toBe(6);
+    expect(
+      LogServerError,
+      "the failed comment count was not reported",
+    ).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "1001", scenario: expect.stringContaining("GetSocialInfoForProduct") }),
+    );
+  });
 });
 
 // ---------------------------------------------------------------------------
