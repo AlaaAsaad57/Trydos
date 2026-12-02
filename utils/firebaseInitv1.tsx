@@ -8,6 +8,7 @@ import { fetchData } from "./fetchData";
 import ChatService from "services/chat";
 import { getSubscribedTopics } from "./fcmTopicTracker";
 import { catchUpChatList } from "./chatResync";
+import { PUSH_SERVICE_WORKER_URL } from "./pushServiceWorker";
 
 const firebaseConfig = {
   apiKey: "AIzaSyC3YInmCP8IqflkPjnpB9X4QCOQTa2bD64",
@@ -94,7 +95,7 @@ const getActiveServiceWorkerRegistration = async () => {
   }
 
   const registration = await navigator.serviceWorker.register(
-    "/firebase-messaging-sw.js",
+    PUSH_SERVICE_WORKER_URL,
   );
 
   if (registration.active) return registration;

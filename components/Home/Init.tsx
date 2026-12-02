@@ -17,6 +17,7 @@ import StartCover from "components/DemoApp1/StartCover";
 import AppSignInAsk, { isNoStartPath } from "components/DemoApp1/AppSignInAsk";
 import type { DemoDictionary } from "components/DemoApp/demoKeys";
 import { installChatResync } from "utils/chatResync";
+import { preparePushServiceWorker } from "utils/pushServiceWorker";
 
 // Lazy: the start flow (the splash on every full load, Stage 7e part 2) and
 // the notification sheet are not part of the page's first code. Its loader
@@ -95,6 +96,23 @@ function Init({
     if (!sessionChecked) return;
     if (auth.UserID() && typeof Notification !== "undefined") initPageLoad();
   }, [sessionChecked, userId]);
+
+  // Anyone who has not answered the notification question yet (guests too:
+  // they can allow product alerts, or the chat after signing in): install the
+  // push service worker now, in idle time, so the "Allow" tap does not wait
+  // for it (1.9–9.5 s measured). The helper checks the permission and push
+  // support. After the session check, so its download does not compete with it.
+  useEffect(() => {
+    if (!sessionChecked) return;
+    if (typeof window.requestIdleCallback === "function") {
+      const id = window.requestIdleCallback(() => preparePushServiceWorker(), {
+        timeout: 3000,
+      });
+      return () => window.cancelIdleCallback?.(id);
+    }
+    const timer = setTimeout(() => preparePushServiceWorker(), 3000);
+    return () => clearTimeout(timer);
+  }, [sessionChecked]);
 
   const getCountries = async () => {
     setCountriesFailed(false);
