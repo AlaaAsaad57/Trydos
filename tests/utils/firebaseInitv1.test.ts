@@ -64,6 +64,9 @@ const fetchData = vi.fn(async (_r: any): Promise<any> => ({
 }));
 vi.mock("utils/fetchData", () => ({ fetchData: (r: any) => fetchData(r) }));
 
+const catchUpChatList = vi.fn();
+vi.mock("utils/chatResync", () => ({ catchUpChatList: () => catchUpChatList() }));
+
 let topics = new Set<string>();
 vi.mock("utils/fcmTopicTracker", () => ({
   getSubscribedTopics: () => topics,
@@ -333,6 +336,58 @@ describe("saving the token on the backends", () => {
     await runTokenSaves();
     expect(StoreToken.mock.calls[2]?.[0], "the third try did not happen").toEqual(chatSave);
     expect(StoreToken.mock.calls[3], "the save was tried more than three times").toBeUndefined();
+  });
+});
+
+// Until the chat backend holds this device's token, it cannot push to it. On
+// the first "Allow", and after every sign-out and sign-in (sign-out removes the
+// push subscription), the token is new, and a message sent before it is saved
+// gets no push. The chat is already open by then, so the list must catch up
+// once the token is saved.
+describe("catching up after a new token reaches the chat backend", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    installServiceWorker({ active: {} });
+    chatUser = { id: 657 };
+  });
+
+  it("reloads the chat list once the chat backend keeps a token that is new to it", async () => {
+    const mod = await load();
+    await mod.requestFirebaseNotificationPermission();
+    await runTokenSaves();
+    expect(
+      catchUpChatList,
+      "the chat backend kept a new token, but the chat list did not reload, so messages sent before the save stay hidden",
+    ).toHaveBeenCalled();
+  });
+
+  it("does not reload for a token the chat backend already has", async () => {
+    const mod = await load();
+    await mod.requestFirebaseNotificationPermission();
+    await runTokenSaves();
+    catchUpChatList.mockClear();
+    await mod.requestFirebaseNotificationPermission();
+    await runTokenSaves();
+    expect(catchUpChatList, "the chat list reloaded on every page load, not only for a new token").not.toHaveBeenCalled();
+  });
+
+  it("reloads again after a sign-out, because sign-out forgets the saved token", async () => {
+    const mod = await load();
+    await mod.requestFirebaseNotificationPermission();
+    await runTokenSaves();
+    catchUpChatList.mockClear();
+    localStorage.clear(); // what sign-out does (utils/tinyUtils.tsx, clearAllUserData)
+    await mod.requestFirebaseNotificationPermission();
+    await runTokenSaves();
+    expect(catchUpChatList, "after a sign-out the next token save did not catch the chat list up").toHaveBeenCalled();
+  });
+
+  it("does not reload when the chat backend did not keep the token", async () => {
+    StoreToken.mockResolvedValue(false);
+    const mod = await load();
+    await mod.requestFirebaseNotificationPermission();
+    await runTokenSaves();
+    expect(catchUpChatList, "the chat list reloaded although the chat backend refused the token").not.toHaveBeenCalled();
   });
 });
 

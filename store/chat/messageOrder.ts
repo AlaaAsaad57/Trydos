@@ -14,7 +14,7 @@ const idOf = (message: any): number | null => {
   return message?.id === "" || message?.id == null || Number.isNaN(id) ? null : id;
 };
 
-const compareMessages =(a: any, b: any): number => {
+export const compareMessages = (a: any, b: any): number => {
   const timeA = timeOf(a);
   const timeB = timeOf(b);
   if (timeA !== null && timeB !== null && timeA !== timeB) return timeA - timeB;

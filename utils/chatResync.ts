@@ -21,6 +21,33 @@ const reloadChatList = () => {
   chat.getChats(true);
 };
 
+/**
+ * Reloads the chat list after the chat backend has saved a push token that is
+ * new for this device (the first "Allow", or a sign-in after a sign-out).
+ *
+ * Until that save, the chat backend cannot push to this device, but the chat
+ * may already be open. Measured on 2026-12-02 with two test accounts on new
+ * browsers: the chat was open 4–14 s before the save, and messages sent in
+ * that time were missing from the open conversation.
+ *
+ * Unlike `reloadChatList`, this one does not skip a running load. That load
+ * may have started before the missed messages, so it waits for the load to
+ * end and then reloads.
+ */
+export const catchUpChatList = (): void => {
+  const { userChat, chat_loading } = useAppStore.getState();
+  if (!userChat?.id) return;
+  if (!chat_loading) {
+    chat.getChats(true);
+    return;
+  }
+  const stop = useAppStore.subscribe((state) => {
+    if (state.chat_loading) return;
+    stop();
+    chat.getChats(true);
+  });
+};
+
 /** Starts the catch-up listeners. Returns a function that removes them. */
 export const installChatResync = (): (() => void) => {
   let hiddenAt: number | null = null;
