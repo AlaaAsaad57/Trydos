@@ -44,6 +44,34 @@ describe("how each wallet call reaches the core backend", () => {
     );
   });
 
+  it("asks for the old wallet's history only when the shopper wants it", async () => {
+    await api.getStatement("USD", 1, 20, true);
+    expect(sent().url, "the old history was not asked for").toBe(
+      "/customer/wallet/transactions?currency_code=USD&limit=20&offset=1&include_legacy=1",
+    );
+
+    await api.getStatement("USD", 1, 20);
+    expect(sent().url, "the old history was asked for when it was off").not.toContain(
+      "include_legacy",
+    );
+  });
+
+  it("asks for a page of the cash-out history", async () => {
+    await api.getCashOuts({ page: 2 });
+
+    expect(sent().url, "the cash-out history page was not sent").toBe(
+      "/customer/wallet/cash-out?page=2",
+    );
+  });
+
+  it("asks for the ways to pay in one direction", async () => {
+    await api.getMethods("cash_out", "USD");
+
+    expect(sent().url, "the methods call lost its direction or currency").toBe(
+      "/customer/wallet/methods?direction=cash_out&currency_code=USD",
+    );
+  });
+
   it("sends a top-up from RDB with its key", async () => {
     await api.createCashIn(
       { amount: "25", currency: "USD", payMode: "code" },

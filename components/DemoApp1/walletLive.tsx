@@ -13,6 +13,7 @@ import {
 } from "services/wallet/core/types";
 import { useWalletData } from "./useWalletData";
 import { WalletLiveCtx, type WalletLive } from "./walletLiveContext";
+import { WalletTools, type WalletTool } from "./screens/WalletLiveTools";
 import {
   ApproveSheet,
   CashOutStatusSheet,
@@ -81,6 +82,7 @@ export function WalletLiveProvider({ children }: { children: React.ReactNode }) 
   const [cashIn, setCashIn] = useState<CashIn | null>(null);
   const [cashOut, setCashOut] = useState<CashOut | null>(null);
   const [linkOpen, setLinkOpen] = useState(false);
+  const [tool, setTool] = useState<WalletTool | null>(null);
   const [busy, setBusy] = useState(false);
   /** The last state of the open top-up and cash-out, to reload once when it ends. */
   const lastIn = useRef<string | null>(null);
@@ -192,6 +194,16 @@ export function WalletLiveProvider({ children }: { children: React.ReactNode }) 
     cashOut: cashOutTo,
     openLink: () => setLinkOpen(true),
     busy,
+    // The PIN change signs with this device: the setup comes first.
+    openTool: (next) =>
+      next === "pin" ? ready(() => setTool("pin")) : setTool(next),
+    ready,
+    setupName: () => setSetup({ needName: true, needDevice: false, then: () => undefined }),
+    showCashOut: (next) => {
+      setTool(null);
+      lastOut.current = next.status;
+      setCashOut(next);
+    },
   };
 
   return (
@@ -244,6 +256,7 @@ export function WalletLiveProvider({ children }: { children: React.ReactNode }) 
         }}
         onClose={() => setCashOut(null)}
       />
+      <WalletTools tool={tool} onClose={() => setTool(null)} />
       <MessageSheet
         open={message !== null}
         text={message ?? ""}

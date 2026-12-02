@@ -3,6 +3,8 @@
 import { createContext, useContext } from "react";
 import type { WalletCurrency } from "../DemoApp/demoWallet";
 import type { WalletData } from "./useWalletData";
+import type { CashOut } from "services/wallet/core/types";
+import type { WalletTool } from "./screens/WalletLiveTools";
 
 /**
  * The real wallet the wallet screens read (WalletLiveProvider in
@@ -18,6 +20,14 @@ export type WalletLive = WalletData & {
   openLink: () => void;
   /** A top-up or a cash-out is being sent. */
   busy: boolean;
+  /** Opens one of the wallet's own pages (WalletLiveTools.tsx). */
+  openTool: (tool: WalletTool) => void;
+  /** Runs `then` once the legal name and this device are there (the setup first). */
+  ready: (then: () => void) => void;
+  /** The setup's legal-name step on its own. */
+  setupName: () => void;
+  /** Opens the state of one cash-out (from the history). */
+  showCashOut: (cashOut: CashOut) => void;
 };
 
 export const WalletLiveCtx = createContext<WalletLive | null>(null);

@@ -24,6 +24,13 @@ vi.mock("components/DemoApp1/screens/WalletLiveSheets", () => {
   };
 });
 
+vi.mock("components/DemoApp1/screens/WalletLiveTools", () => ({
+  WalletTools: (p: any) => {
+    sheets.props.tools = p;
+    return null;
+  },
+}));
+
 vi.mock("services/wallet/core/deviceKey", () => ({
   readDeviceKey: vi.fn(async () => ({ deviceId: "dev-1" })),
 }));
@@ -278,5 +285,52 @@ describe("a wallet push while the wallet is open", () => {
         "a push did not make the open wallet read its balance again",
       ).toBeGreaterThan(before),
     );
+  });
+});
+
+describe("the wallet's own pages", () => {
+  it("opens a page from the menu", async () => {
+    await mount();
+
+    act(() => live!.openTool("methods"));
+
+    expect(sheets.props.tools?.tool, "the ways-to-pay page did not open").toBe("methods");
+  });
+
+  it("asks to trust this browser before the PIN change", async () => {
+    backendAnswers({ devices: [] });
+    await mount();
+
+    act(() => live!.openTool("pin"));
+
+    expect(sheets.props.setup?.open, "the PIN change opened on a browser that cannot sign").toBe(true);
+    expect(sheets.props.tools?.tool, "the PIN change opened before the setup").toBeNull();
+  });
+
+  it("opens the PIN change at once on a trusted browser", async () => {
+    await mount();
+
+    act(() => live!.openTool("pin"));
+
+    expect(sheets.props.tools?.tool, "the PIN change did not open").toBe("pin");
+  });
+
+  it("opens a cash-out of the history on its state screen", async () => {
+    await mount();
+    act(() => live!.openTool("history"));
+
+    act(() => live!.showCashOut({ reference: "CO-7", status: "paid" } as any));
+
+    expect(sheets.props.cashOut?.cashOut?.reference, "the chosen cash-out did not open").toBe("CO-7");
+    expect(sheets.props.tools?.tool, "the history stayed over the cash-out").toBeNull();
+  });
+
+  it("opens only the legal-name step for a name that is not set", async () => {
+    await mount();
+
+    act(() => live!.setupName());
+
+    expect(sheets.props.setup?.needName, "the legal-name step was not asked for").toBe(true);
+    expect(sheets.props.setup?.needDevice, "the device step came with the name step").toBe(false);
   });
 });

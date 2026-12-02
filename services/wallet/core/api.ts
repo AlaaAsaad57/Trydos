@@ -96,11 +96,24 @@ export const getBalance = (currency: string) =>
 /** Every currency the shopper has a wallet in. */
 export const getBalances = () => call<WalletBalance[]>("GET", "");
 
-/** The statement, newest first. `page` starts at 1 (the backend's `offset`). */
-export const getStatement = (currency: string, page = 1, limit = 20) =>
+/**
+ * The statement, newest first. `page` starts at 1 (the backend's `offset`).
+ * `legacy` adds the old wallet's history after the new lines.
+ */
+export const getStatement = (
+  currency: string,
+  page = 1,
+  limit = 20,
+  legacy = false,
+) =>
   call<WalletStatement>(
     "GET",
-    `/transactions${query({ currency_code: currency, limit, offset: page })}`,
+    `/transactions${query({
+      currency_code: currency,
+      limit,
+      offset: page,
+      include_legacy: legacy ? 1 : undefined,
+    })}`,
   );
 
 export const getMethods = (direction: MethodDirection, currency: string) =>

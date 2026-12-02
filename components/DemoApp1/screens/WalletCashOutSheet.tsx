@@ -88,6 +88,8 @@ const toNumber = (text: string) =>
 
 /** A sentence with the bank's name in it, which the file draws Bold. */
 export function WithBank({ text }: { text: string }) {
+  // A text with no {bank} in it is drawn as it is.
+  if (!text.includes("{bank}")) return <>{text}</>;
   const [before, after = ""] = text.split("{bank}");
   return (
     <>

@@ -124,7 +124,7 @@ function usePoll(step: () => Promise<boolean>, ms: number, on: boolean) {
 }
 
 /** One of the flows' sheets: the title row, the brand, and the part that scrolls. */
-function FlowSheet({
+export function FlowSheet({
   open,
   onClose,
   icon,
@@ -165,7 +165,7 @@ function FlowSheet({
 }
 
 /** A 14 px paragraph, 40 px from both edges. */
-function Para({
+export function Para({
   children,
   mt = 16,
   color = C.ink,
@@ -194,7 +194,7 @@ function Para({
 }
 
 /** A 30 px Bold title, as "verification !" on the withdrawal request. */
-function Heading({ children, mt = 32 }: { children: React.ReactNode; mt?: number }) {
+export function Heading({ children, mt = 32 }: { children: React.ReactNode; mt?: number }) {
   return (
     <Txt size={30} weight="bold" ml={40} mt={mt} as="h2">
       {children}
@@ -203,7 +203,7 @@ function Heading({ children, mt = 32 }: { children: React.ReactNode; mt?: number
 }
 
 /** The red line under the code boxes, for a refusal. */
-function Problem({ text }: { text: string | null }) {
+export function Problem({ text }: { text: string | null }) {
   if (!text) return null;
   return (
     <Para mt={12} color={C.red} testId="wallet-flow-problem">
@@ -213,7 +213,7 @@ function Problem({ text }: { text: string | null }) {
 }
 
 /** The six code boxes, centred as on the withdrawal request. */
-function Boxes({
+export function Boxes({
   id,
   value,
   onChange,
@@ -248,7 +248,7 @@ function Boxes({
 }
 
 /** The buttons at the end of a step, 35 px above the board's end. */
-function Actions({ children }: { children: React.ReactNode }) {
+export function Actions({ children }: { children: React.ReactNode }) {
   return (
     <div
       className="flex flex-col shrink-0 mt-auto"
@@ -260,7 +260,7 @@ function Actions({ children }: { children: React.ReactNode }) {
 }
 
 /** A grey field with a label and a value, as the recipient fields. */
-function InfoRow({
+export function InfoRow({
   label,
   children,
   mt = 8,
@@ -1385,7 +1385,7 @@ export function LinkSheet({
 
 // ---------- Cash-out to RDB (S5) ----------
 
-const CASH_OUT_WORDS: Record<string, DemoKey> = {
+export const CASH_OUT_WORDS: Record<string, DemoKey> = {
   pending_approval: "Waiting for approval",
   submitting: "Sending…",
   outcome_unknown: "Processing…",

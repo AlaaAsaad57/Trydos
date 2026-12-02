@@ -16,6 +16,7 @@ import WalletCashOutSheet from "./WalletCashOutSheet";
 import WalletInfoSheet from "./WalletInfoSheet";
 import WalletReceipt, { RECEIPT_GLASS } from "./WalletReceipt";
 import { useWalletLive } from "../walletLiveContext";
+import { WalletMenu } from "./WalletLiveTools";
 
 /**
  * Trydos Balance — XD `Home Page – 11` (every balance) and `– 17` (one
@@ -281,6 +282,8 @@ export default function WalletScreen() {
           </motion.div>
         ))}
       </AnimatePresence>
+      {/* The real wallet: more of the statement, and the wallet's own pages. */}
+      {live && <WalletMenu currency={currency} />}
     </ScreenPage>
   );
 }
