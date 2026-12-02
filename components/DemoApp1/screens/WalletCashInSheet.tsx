@@ -56,6 +56,9 @@ import {
 import { InfoField } from "./WalletInfoSheet";
 import PayWays from "./PayWays";
 import { PictureLayer } from "./WalletWithdrawalRequest";
+import { LiveBankRows, SoonLine } from "./WalletLiveSheets";
+import { useWalletLive } from "../walletLiveContext";
+import { isAmount } from "services/wallet/core/money";
 
 /**
  * Cash In — XD `Home Page – 22` (the ways to cash in), `– 26` and `– 32` (the
@@ -232,6 +235,8 @@ export default function WalletCashInSheet({
   const [safe, setSafe] = useState(false);
   /** The picture of a code lies over the sheet (`– 31`, `– 38`). */
   const [picture, setPicture] = useState<"deposit" | "crypto" | null>(null);
+  /** The real wallet (null on /demo): crypto is not open there yet. */
+  const live = useWalletLive();
 
   // The sheet opens on its first step every time. The step goes back once
   // the sheet has slid away, so it does not change while it is leaving.
@@ -287,7 +292,7 @@ export default function WalletCashInSheet({
               <Ways
                 mark={balance.mark}
                 onRdb={() => setStep("rdb")}
-                onCrypto={() => setStep("crypto")}
+                onCrypto={live ? undefined : () => setStep("crypto")}
               />
             )}
             {step === "rdb" && (
@@ -675,9 +680,13 @@ function Rdb({
   onKeypad: (open: boolean) => void;
 }) {
   const { t } = useDemoNav();
-  const [tab, setTab] = useState<"cash" | "bank">("cash");
+  const live = useWalletLive();
+  // The real wallet opens on "From My rdb": the cash deposit is not open yet.
+  const [tab, setTab] = useState<"cash" | "bank">(live ? "bank" : "cash");
   const [amount, setAmount] = useState("");
   const fromBank = tab === "bank";
+  /** The real top-up can be sent: an amount is typed and nothing is on its way. */
+  const canSend = !!live && isAmount(amount) && !live.busy;
 
   const act = (id: Action["id"]) => {
     if (id === "copy")
@@ -728,40 +737,46 @@ function Rdb({
       >
         {fromBank ? (
           <>
-            <Recipient
-              mt={245 - (213 + 28)}
-              label={<WithBank text={t("{bank} client ID")} />}
-              testId="demo-wallet-cash-in-bank-id"
-            >
-              {/* The number ends at x 81, the currency starts at 91. */}
-              <span className="font-medium">{WALLET_BANK_ACCOUNT.id}</span>
-              <span style={{ marginLeft: 91 - 81 }}>
-                {t(WALLET_BANK_ACCOUNT.currency[balance.currency])}
-              </span>
-            </Recipient>
-            <Recipient
-              mt={304 - (245 + 55)}
-              label={<WithBank text={t("{bank} client phone number")} />}
-              testId="demo-wallet-cash-in-bank-phone"
-            >
-              {/* "+" Bold at x 32, the number from x 44. */}
-              <span
-                className="font-bold inline-block"
-                style={{ minWidth: 44 - 32 }}
-              >
-                +
-              </span>
-              {WALLET_RECIPIENT.phone}
-            </Recipient>
-            <Recipient
-              mt={4}
-              label={
-                <WithBank text={t("{bank} client Full name (Exact ID)")} />
-              }
-              testId="demo-wallet-cash-in-bank-name"
-            >
-              {WALLET_RECIPIENT.name}
-            </Recipient>
+            {live ? (
+              <LiveBankRows testId="wallet-cash-in-bank" />
+            ) : (
+              <>
+                <Recipient
+                  mt={245 - (213 + 28)}
+                  label={<WithBank text={t("{bank} client ID")} />}
+                  testId="demo-wallet-cash-in-bank-id"
+                >
+                  {/* The number ends at x 81, the currency starts at 91. */}
+                  <span className="font-medium">{WALLET_BANK_ACCOUNT.id}</span>
+                  <span style={{ marginLeft: 91 - 81 }}>
+                    {t(WALLET_BANK_ACCOUNT.currency[balance.currency])}
+                  </span>
+                </Recipient>
+                <Recipient
+                  mt={304 - (245 + 55)}
+                  label={<WithBank text={t("{bank} client phone number")} />}
+                  testId="demo-wallet-cash-in-bank-phone"
+                >
+                  {/* "+" Bold at x 32, the number from x 44. */}
+                  <span
+                    className="font-bold inline-block"
+                    style={{ minWidth: 44 - 32 }}
+                  >
+                    +
+                  </span>
+                  {WALLET_RECIPIENT.phone}
+                </Recipient>
+                <Recipient
+                  mt={4}
+                  label={
+                    <WithBank text={t("{bank} client Full name (Exact ID)")} />
+                  }
+                  testId="demo-wallet-cash-in-bank-name"
+                >
+                  {WALLET_RECIPIENT.name}
+                </Recipient>
+              </>
+            )}
             <AmountField
               mt={422 - (363 + 55)}
               label={
@@ -780,11 +795,16 @@ function Rdb({
                 label={
                   <WithBank text={t("Connect & request from your {bank}")} />
                 }
-                fill={C.inkSoft}
+                fill={live && !canSend ? C.hint : C.inkSoft}
+                onClick={
+                  canSend ? () => live.topUp(amount, balance.currency) : undefined
+                }
                 testId="demo-wallet-cash-in-connect"
               />
             </div>
           </>
+        ) : live ? (
+          <SoonLine testId="wallet-cash-in-deposit-soon" />
         ) : (
           <>
             {/* The code keeps its size, centred as in the file. */}

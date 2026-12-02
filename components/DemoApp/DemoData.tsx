@@ -107,6 +107,11 @@ export function DemoDataProvider({ children }: { children: React.ReactNode }) {
   );
 }
 
+/** The demo's data, or null outside the demo (the real wallet screen). */
+export function useDemoDataMaybe(): DemoData | null {
+  return useContext(Ctx);
+}
+
 export function useDemoData(): DemoData {
   const value = useContext(Ctx);
   if (!value)

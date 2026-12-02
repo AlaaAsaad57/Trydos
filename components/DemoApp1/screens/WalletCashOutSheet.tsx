@@ -43,6 +43,8 @@ import {
   RequestReady,
   type WithdrawalRequest,
 } from "./WalletWithdrawalRequest";
+import { LiveCashOutForm } from "./WalletLiveSheets";
+import { useWalletLive } from "../walletLiveContext";
 
 /**
  * Cash Out — XD `Home Page – 21` (the ways to cash out), `– 19`, `– 20`,
@@ -195,6 +197,8 @@ export default function WalletCashOutSheet({
    */
   const [hold, setHold] = useState<number | null>(null);
   const held = step === "form" ? hold : null;
+  /** The real wallet (null on /demo) draws its own form: S5, to the linked RDB account. */
+  const live = useWalletLive();
 
   const request: WithdrawalRequest = {
     amount,
@@ -255,7 +259,8 @@ export default function WalletCashOutSheet({
             {step === "ways" && (
               <Ways mark={balance.mark} onPick={() => setStep("form")} />
             )}
-            {step === "form" && (
+            {step === "form" && live && <LiveCashOutForm balance={balance} />}
+            {step === "form" && !live && (
               <Form
                 balance={balance}
                 amount={amount}

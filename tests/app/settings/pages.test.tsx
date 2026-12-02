@@ -54,7 +54,7 @@ const stubbed = [
   "components/setting/orders/OrdersView",
   "components/setting/orders/OrderDetailsWrapper",
   "components/global/Setting",
-  "components/settings/WalletTransactions",
+  "components/DemoApp1/WalletPage",
   "components/settings/PersonalInfoAddress",
   "components/setting/profile/PersonalInfoForm",
   "components/settings/UploadProfilePhoto",
@@ -214,12 +214,43 @@ describe("the settings profile page", () => {
   });
 });
 
+describe("the wallet page", () => {
+  it("hands the new-design wallet its words in the page's language", async () => {
+    spies.lang.current = "iq-ar";
+    const { default: Page } = await load("wallet/page");
+
+    render(await Page());
+
+    const words = spies.props["components/DemoApp1/WalletPage"]?.dictionary;
+    expect(words, "the wallet page did not draw the new-design wallet").toBeTruthy();
+    expect(words["Cash Out"], "a wallet word was not looked up in Arabic").toBe("ar:Cash Out");
+    expect(
+      words["The wallet is not available right now"],
+      "a sentence of the real wallet's flows was not looked up in Arabic",
+    ).toBe("ar:The wallet is not available right now");
+  });
+
+  it("shows the English sentences of the wallet flows as written", async () => {
+    const { default: Page } = await load("wallet/page");
+
+    render(await Page());
+
+    const words = spies.props["components/DemoApp1/WalletPage"]?.dictionary;
+    expect(
+      words["The wallet is not available right now"],
+      "an English sentence of the wallet flows got the title-case rule",
+    ).toBe("The wallet is not available right now");
+    expect(words["Your legal name"], "an English label of the wallet flows was not looked up").toBe(
+      "en:Your legal name",
+    );
+  });
+});
+
 describe("the other settings pages", () => {
   it.each([
     ["checklist/page", "components/setting/checklist/ChecklistView", { isRtl: false, language: "en", local: "sy-en" }],
     ["countries/page", "components/settings/PersonalInfoCountries", { isRtl: false, local: "sy-en" }],
     ["prefferences/page", "components/global/Setting", { lang: "sy-en" }],
-    ["wallet/page", "components/settings/WalletTransactions", { isRtl: false, local: "sy-en" }],
     ["profile/info/page", "components/setting/profile/PersonalInfoForm", { initialData: { name: "", phone: "", is_phone_verified: 0 } }],
     ["profile/picture/page", "components/settings/UploadProfilePhoto", { userProfile: { name: "", phone: "", is_phone_verified: 0 } }],
     ["profile/size/page", "components/settings/ProfileSizeInfo", { initialData: { name: "", phone: "", is_phone_verified: 0 } }],
@@ -239,7 +270,6 @@ describe("the other settings pages", () => {
     ["checklist/page", "components/setting/checklist/ChecklistView"],
     ["countries/page", "components/settings/PersonalInfoCountries"],
     ["prefferences/page", "components/setting/BackBar"],
-    ["wallet/page", "components/settings/WalletTransactions"],
   ])("%s faces right-to-left in Arabic", async (path, component) => {
     spies.lang.current = "iq-ar";
     spies.profile.current = { name: "Sara" };

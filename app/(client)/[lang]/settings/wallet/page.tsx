@@ -1,32 +1,38 @@
 import { lang as langParam } from "next/root-params";
-import BackBar from "components/setting/BackBar";
-import WalletTransactions from "components/settings/WalletTransactions";
+import WalletPage from "components/DemoApp1/WalletPage";
+import { HIDE_SITE_CHROME } from "components/DemoApp1/demo1Layout";
+import {
+  DEMO_KEYS,
+  KEEP_CASE,
+  type DemoDictionary,
+} from "components/DemoApp/demoKeys";
 import { translateFunction } from "utils/server";
 
 // TODO: Cache Components adoption. Refactor this route so this opt-out can be removed.
 // See: https://nextjs.org/docs/app/guides/migrating-to-cache-components
 export const instant = false;
 
-async function Wallet({ searchParams }) {
-  const lang = await langParam();
-  let [country, language] = lang?.split("-");
-  const isRtl = language === "ar" || language === "ku";
-  const local = lang;
+/**
+ * The wallet: the new-design wallet screen with the shopper's wallet from the
+ * core backend (components/DemoApp1/WalletPage.tsx). The words are looked up
+ * here, on the server, as the /demo layout does it.
+ */
+export default async function Wallet() {
+  const language = (await langParam()).split("-")[1] || "en";
+  const dictionary: DemoDictionary = Object.fromEntries(
+    DEMO_KEYS.map((key) => [
+      key,
+      // English keeps the file's own case for these lines (see KEEP_CASE).
+      language === "en" && KEEP_CASE.has(key)
+        ? key
+        : translateFunction(key, language),
+    ]),
+  );
 
   return (
-    <div
-      className="flex-col w-full pt-[20px] px-[12px] flex setting-screen"
-      key="wallet-setting-page"
-    >
-      <BackBar
-        isRtl={isRtl}
-        local={local}
-        name={translateFunction("Wallet Transactions", language)}
-        preivous_page={`/${local}/settings`}
-      />
-      <WalletTransactions isRtl={isRtl} local={local} />
-    </div>
+    <>
+      <style>{HIDE_SITE_CHROME}</style>
+      <WalletPage dictionary={dictionary} />
+    </>
   );
 }
-
-export default Wallet;
