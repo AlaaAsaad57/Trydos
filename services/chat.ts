@@ -111,11 +111,13 @@ class ChatService {
       throw new Error(e);
     }
   }
+  // Answers whether the chat backend kept the token, so the caller can try
+  // again when it did not.
   async StoreToken(payload: {
     id?: string | number;
 
     token: string;
-  }) {
+  }): Promise<boolean> {
     try {
       const { setFirebaseToken } = useAppStore.getState();
       const response = await fetchData({
@@ -132,11 +134,13 @@ class ChatService {
       }
       setFirebaseToken(payload.token);
       localStorage.setItem("firebase_id", response.data.id);
+      return true;
     } catch (error) {
       LogServerError({
         error: error,
         scenario: "Error In StoreToken in services/chat",
       });
+      return false;
     }
   }
   async getChats(payload, limit = 10, messages_limit = 10, timestamp = null) {
