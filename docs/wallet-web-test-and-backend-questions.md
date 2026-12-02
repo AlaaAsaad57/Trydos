@@ -44,11 +44,15 @@ buttons answer `wallet_disabled`, `method_disabled` or `step_up_unavailable`.
 ### Where to find the wallet after login
 
 1. Sign in with your phone number and the WhatsApp code.
-2. Open the wallet page by its address: **`/sy-en/settings/wallet`**.
-   (Locally: `http://localhost:3000/sy-en/settings/wallet`.)
+2. Open **Settings** (`/sy-en/settings`) and tap the **"RDB Wallet"** card.
 
-> The "RDB Wallet" card on the Settings page does **not** open this page yet. It
-> still opens an "Under Development" sheet. Use the address above.
+The card opens the wallet page. Its address is **`/sy-en/settings/wallet`**
+(locally: `http://localhost:3000/sy-en/settings/wallet`), so you can also open it
+directly.
+
+> The small balance on the "RDB Wallet" card still comes from the old wallet
+> service (`WALLET_BACKEND_URL`), not from the new wallet. It may show "--" or a
+> different amount. The wallet page shows the real balance.
 
 ### What is on the wallet page
 
