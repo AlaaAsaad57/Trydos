@@ -11,7 +11,7 @@ The web app now uses the wallet endpoints of `trydos-wallet-app-integration.md`
 
 Part 1 says how to test each feature and where to find it. Part 2 lists the
 questions the backend team must answer. Questions 1 to 4 decide whether a browser can
-link RDB and cash out at all.
+link RDB and cash out at all. Part 3 compares the real wallet with the XD design.
 
 ---
 
@@ -251,3 +251,75 @@ old, with the same phone as an identity-verified RDB account that has a small US
 balance.
 
 **20.** Until the RDB app's link screen is ready, who approves our link in Postman?
+
+---
+
+## Part 3: the real wallet and the XD design
+
+This part compares the real wallet at `/settings/wallet` with the XD boards. The
+`/demo` wallet did not change: it still matches the design and uses the mock data.
+
+### 3.1 Built, but not in the design
+
+The XD file has no board for these. They are built from the wallet sheets' own
+parts:
+- the sheet from y 90 with 50 px corners;
+- the title row and the "try**dos** | **rdb**" brand;
+- the grey fields, the 60 px buttons and the code boxes.
+
+| What | Where it opens |
+|---|---|
+| **First-use setup:** legal name, "Trust this device", WhatsApp code, the device list at the limit of 2, "This device is trusted" | before a link, a cash-out or a PIN change |
+| **PIN approval:** "Enter your PIN", the WhatsApp code above 200 USD, "Create your PIN" twice, "Forgot your PIN?" reset | before each link and cash-out |
+| **Top-up code screen:** amount, state, 10-digit code, QR, "Open the rdb app", countdown, Cancel, then the end state | after "Connect & request from your rdb" |
+| **RDB link screen:** first why and how; then pending (QR, link code, 10-minute countdown, open the app); then linked (masked name, first cash-out date, Remove link) | the "rdb Account" row, and the "My rdb Account" menu row |
+| **Cash-out state screen:** Sending…, paid with the receipt number, refused, reference | after "Withdrawal To rdb", or from the history |
+| **Message sheet** with the backend's own words, and Close | every refusal |
+| **"Wallet Settings" menu** under the statement, with 6 rows | the wallet screen |
+| **"Load More"** and **"Show / Hide Old History"** buttons | under the statement |
+| **Ways To Pay, Cash-out History, My Devices, Change PIN, My Legal Name** sheets | the menu rows |
+| **A notice line** under "Your Total Balance", with the backend's words (for example "Verify your phone") | when the wallet cannot be used |
+| **A "Soon available" line** | the "Cash Deposit" and "Cash Withdrawal" tabs |
+
+### 3.2 In the design, but built differently
+
+| Board | Design | Real wallet now |
+|---|---|---|
+| **– 11 / – 17**, balance cards | a USD card and an SYP card | only the currencies the backend returns; today USD only |
+| **– 11 / – 17**, card amount | one amount | `available_for_spend`; what can be cashed out shows only in the cash-out form |
+| **– 11 / – 17**, statement lines | titles such as "Cash Deposit" and "Cash in request"; a note ("Jamilya Center Office 20019rf"); statuses Success, Blocked, Waiting | the title comes from `entry_type`; the note is only the order number (`#5120`); the only status is "Waiting Due in", for money still clearing, because the backend sends no status, note or reference (question 8) |
+| **– 26**, "From My rdb", first row | "rdb client ID: 100-708 American dollars" | "rdb Account" with the link state (masked name, "Waiting for approval" or "Not linked"); a tap opens the link screen |
+| **– 26**, phone and name rows | the phone and the full name | `phone_masked`, and the masked RDB or legal name |
+| **– 26**, the tab it opens on | "Cash Deposit" | "From My rdb" |
+| **– 35 / – 36**, "To My rdb" form | the app's own number keypad; "Available 1000 USD" in the field's label line; an "Edit" look when saved; the button shows only when the form is ready; an orange line and "Enter Amount" when the amount is too big (– 20) | a new form: the phone's own keyboard; "Available 100.50 USD" on a line under the field; no "Edit" look; the button is always there, grey until ready; "Your Balance Is Insufficient" in orange when the amount is too big |
+| **– 19 / – 21**, the cash-out form's first tab | "Cash Withdrawal" | "To My rdb" |
+| **– 23**, Wallet Info QR | a drawn QR picture | a real QR of the client number; the format is our choice (question 11) |
+| **– 23**, Wallet Info name, ID and phone | the demo client | `legal_name_masked`, `client_number_display`, `phone_masked` |
+| **All boards**, English words | Apple's title or sentence style | a capital on every word ("Waiting For Payment…"); the English style work is on `ui-migrations` only |
+| **All boards**, Arabic and Kurdish | right to left | left to right; the right-to-left work (Stage 5a) is on `ui-migrations` only |
+
+### 3.3 In the design, but not built in the real wallet
+
+| Board | What | Real wallet now |
+|---|---|---|
+| **– 26 / – 31**, Cash Deposit | counter deposit code, QR, client fields, copy / download / share, picture | "Soon available" (section 12 of the guide, "not now") |
+| **– 19 / – 20 / – 25 / – 27 / – 29**, Cash Withdrawal | recipient fields, authorized recipient, "Withdrawal Now", "Withdrawal Request" | "Soon available" (section 12) |
+| **– 30**, the code reader | "Withdrawal Now" at a center | not reachable |
+| **– 101 / – 28 / – 24**, a withdrawal request | WhatsApp code, request ready, picture | not reachable (a counter feature) |
+| **– 33 / – 34 / – 37 / – 38 / – 39**, crypto top-up | network, fee, code, safety rules | the crypto tile does nothing; there is no backend for it |
+| **– 22 / – 21**, Sham Cash, Syriatel Cash, Irsal tiles | tiles | drawn, but a tap does nothing (the same on `/demo`) |
+| **– 22 / – 21**, "Available branches" and "More Info" | buttons | drawn, but a tap does nothing (the same on `/demo`) |
+| **– 18**, the receipt | opens from a statement line | not reachable: a real line has no receipt; the cash-out receipt number shows on the cash-out state screen instead |
+| **– 23**, "request" and "download" | actions | do nothing; "copy" and "share" work, with the client number |
+| **– 11 / – 17**, the eye beside "Your Total Balance" | hides the balance | drawn, but does nothing (the same on `/demo`) |
+| **– 22**, the Visa / Mastercard tile | "Soon Available" | the same, still "Soon Available" |
+
+### 3.4 Two more points
+
+- **Loading, empty and error states have no boards.** While the wallet loads, the
+  cards and the lines are empty, as decided before (D-33). A refusal shows the
+  backend's words.
+- **The Cash In and Cash Out sheets do not use `wallet/methods` yet.** They still
+  draw the design's fixed tiles. The real answer, with `usable` and `coming_soon`,
+  shows only on the "Ways To Pay" page. Making the sheets follow it is a possible
+  next step.
