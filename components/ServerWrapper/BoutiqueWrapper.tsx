@@ -139,7 +139,7 @@ const CategoriesSlider = ({ categories, boutique, lang }) => {
               alt={category?.most_viewed_product_name}
               src={GetImageUrl(category.most_viewed_product_thumbnail).replace(
                 "/upload",
-                `/upload/h_200,w_200,c_fit/f_auto/q_auto:good/fl_lossy/so_0`,
+                `/upload/h_200,w_200,c_limit/f_auto/q_auto:good/fl_lossy/so_0`,
               )}
               width={300}
               loading="lazy"

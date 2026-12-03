@@ -83,7 +83,7 @@ describe("a boutique on the home page", () => {
     expect(
       container.querySelector('img[alt="Red Shoe"]')?.getAttribute("src"),
       "the product thumbnail should be resized for the tile",
-    ).toContain("/upload/h_200,w_200,c_fit");
+    ).toContain("/upload/h_200,w_200,c_limit");
   });
 
   it("marks the category strip RTL in Arabic", async () => {

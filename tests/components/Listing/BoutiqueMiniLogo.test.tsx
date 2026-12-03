@@ -79,7 +79,7 @@ describe("the small boutique logo in the sticky listing bar", () => {
     expect(
       theLogo()?.getAttribute("src"),
       "a 25 px logo must ask for a resized copy; the original can be several megabytes",
-    ).toContain("/upload/w_50,h_50,c_fit");
+    ).toContain("/upload/w_50,h_50,c_limit");
   });
 
   it("draws nothing for a listing that is not a boutique", async () => {

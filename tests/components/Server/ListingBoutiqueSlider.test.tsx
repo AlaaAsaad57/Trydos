@@ -57,7 +57,7 @@ describe("the boutique header on its listing", () => {
     expect(
       container.querySelector('img[alt="Marvel Shop"]')?.getAttribute("src"),
       "a logo drawn 20px high must ask for a resized copy; the original can be several megabytes",
-    ).toContain("/upload/w_260,h_40,c_fit");
+    ).toContain("/upload/w_260,h_40,c_limit");
   });
 
   it("draws no header for a boutique without banners", async () => {

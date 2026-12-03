@@ -20,10 +20,12 @@ export const getConfiguredImage = ({
   if (typeof src !== "string" && !path.includes("media_server")) {
     return path || src || "";
   }
+  // c_lpad, not c_pad: the media server keeps the box shape but never makes a
+  // small photo bigger, so the file holds no made-up pixels.
   return path.replace(
     "/upload",
     `/upload/h_${height}${width ? `,w_${width}` : ""},${
-      c_pad ? "w_800,c_pad" : "c_pad,b_auto"
+      c_pad ? "w_800,c_lpad" : "c_lpad,b_auto"
     }/f_auto/q_${q}/fl_lossy/so_0`,
   );
 };
@@ -61,9 +63,11 @@ export const GetImageUrl = (url) => {
 export const configureImageForBoutique = (src) => {
   if(!src) return "";
 
+  // No upscaling (c_lpad) and good quality: banners were 74% of the home
+  // page's image bytes, and many originals are far narrower than 1356 px.
   return src.replace(
     "/upload",
-    `/upload/w_1356,c_pad,b_auto/f_auto/q_auto:best/fl_lossy/so_0`,
+    `/upload/w_1356,c_lpad,b_auto/f_auto/q_auto:good/fl_lossy/so_0`,
   );
 };
 
@@ -72,6 +76,7 @@ export const buildOgImageUrl = (rawUrl: string | null | undefined): string | nul
   if (!rawUrl || typeof rawUrl !== "string") return null;
   const normalizedUrl = rawUrl?.replace("media_server.ramaaz.dev", "media.ramaaz.dev");
   if (!normalizedUrl?.includes("/upload/")) return normalizedUrl;
+  // Keeps c_pad on purpose: social sites expect exactly 1200x630.
   return normalizedUrl.replace(
     "/upload/",
     "/upload/w_1200,h_630,c_pad/f_jpg/q_90/",
@@ -89,7 +94,8 @@ export const getBrandIconImageUrl = (
   if (!baseUrl?.includes("/upload/")) return baseUrl;
   const width = options?.width ?? 60;
   const height = options?.height ?? 30;
-  const transform = `w_${width},h_${height},c_fit,f_auto,q_auto:good`;
+  // c_limit: fit in the box, never bigger than the original (SVG may grow).
+  const transform = `w_${width},h_${height},c_limit,f_auto,q_auto:good`;
   return baseUrl.replace("/upload/", `/upload/${transform}/`);
 };
 
