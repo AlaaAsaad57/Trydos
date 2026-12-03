@@ -628,7 +628,7 @@ describe("StoryService helpers for the story viewer", () => {
       "https://x/v.mp4?target=snapshot",
     );
     expect(StoryServiceClass.getThumb("https://x/upload/i.png", false), "the picture thumb is wrong").toBe(
-      "https://x/upload/h_194/f_webp/q_100/i.png",
+      "https://x/upload/h_194/f_webp/q_auto:good/i.png",
     );
     expect(StoryServiceClass.getThumb("", false), "an empty address got a thumb").toBeUndefined();
   });

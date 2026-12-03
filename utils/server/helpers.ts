@@ -640,8 +640,8 @@ export function stripHtml(html: string) {
 export function getThumb(url, isVideo) {
   if (url) {
     if (isVideo) {
-      return url.replace("/upload", "/upload/h_194/f_webp/q_100");
-    } else return url.replace("/upload", "/upload/h_194/f_webp/q_100");
+      return url.replace("/upload", "/upload/h_194/f_webp/q_auto:good");
+    } else return url.replace("/upload", "/upload/h_194/f_webp/q_auto:good");
   }
 }
 

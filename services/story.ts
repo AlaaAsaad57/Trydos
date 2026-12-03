@@ -304,7 +304,7 @@ class StoryService {
     if (url) {
       if (isVideo) {
         return url + "?target=snapshot";
-      } else return url.replace("/upload", "/upload/h_194/f_webp/q_100");
+      } else return url.replace("/upload", "/upload/h_194/f_webp/q_auto:good");
     }
   }
   async getStoriesForProducts({ id, page }) {

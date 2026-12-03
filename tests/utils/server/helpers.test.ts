@@ -684,8 +684,11 @@ describe("tidying text for display (stripHtml, getThumb, convertTextToXFormat)",
   });
 
   it("asks the media server for a small thumbnail", () => {
-    expect(getThumb("https://media.example.com/image/upload/v1/a.jpg", false)).toBe(
-      "https://media.example.com/image/upload/h_194/f_webp/q_100/v1/a.jpg",
+    expect(
+      getThumb("https://media.example.com/image/upload/v1/a.jpg", false),
+      "a story thumbnail should ask for good quality, not 100 (23 KB vs 7 KB in a 100x150 box)",
+    ).toBe(
+      "https://media.example.com/image/upload/h_194/f_webp/q_auto:good/v1/a.jpg",
     );
   });
 
@@ -718,6 +721,6 @@ describe("addresses that will not decode", () => {
     expect(
       getThumb("https://media.example.com/video/upload/v1/a.mp4", true),
       "the video thumb is wrong",
-    ).toBe("https://media.example.com/video/upload/h_194/f_webp/q_100/v1/a.mp4");
+    ).toBe("https://media.example.com/video/upload/h_194/f_webp/q_auto:good/v1/a.mp4");
   });
 });
