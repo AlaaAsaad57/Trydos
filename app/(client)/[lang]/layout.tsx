@@ -1,6 +1,7 @@
 import "styles/globals.css";
 import { Suspense } from "react";
 import "styles/home.css";
+import { getMediaServerBaseUrl } from "utils/mediaUrl";
 
 import localFont from "next/font/local";
 import { notFound } from "next/navigation";
@@ -145,6 +146,16 @@ export default async function RootLayout({ children, modal }) {
   // segment is an unbounded number of entries a stranger can create.
   if (!isSupportedLocaleSegment(lang)) notFound();
 
+  // Open the media server connection while the page is still loading. Photos
+  // start about 1.5 s after page start, and from Syria the first one paid
+  // DNS + TCP + TLS (about 3 round trips to Cloudflare London) before any byte.
+  // A <link> element, not ReactDOM.preconnect(): from this layout the call only
+  // put a hint in the page data, which the browser reads after the JS loads.
+  // React moves this <link> into <head>, so it is in the first HTML bytes.
+  // No crossOrigin: <img> requests are not CORS requests, so a CORS connection
+  // would not be used for them.
+  const mediaServer = getMediaServerBaseUrl();
+
   const [country, language] = lang.split("-");
   return (
     <html
@@ -183,6 +194,7 @@ export default async function RootLayout({ children, modal }) {
           id="image-fallback"
           dangerouslySetInnerHTML={{ __html: IMAGE_FALLBACK_SCRIPT }}
         />
+        {mediaServer && <link rel="preconnect" href={mediaServer} />}
         {/* Also inline, also near the top of <body>, and for the same reason.
             The product grids are rendered inside a cached scope shared by every
             shopper, so a luck badge in the markup says only that the PRODUCT has
