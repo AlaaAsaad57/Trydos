@@ -170,10 +170,9 @@ function ProductCard({
                   height={35}
                   // logic for isActive is optional here as the parent handles visual focus
                   isActive={i === initialIndex}
-                  image={getConfiguredImage({
-                    src: GetImageUrl(img.images[0]?.file_path),
-                    height: 60,
-                  })}
+                  // The plain address: ImageAvatar adds the dot's size itself.
+                  // Sizing here too put two size groups in one URL.
+                  image={GetImageUrl(img.images[0]?.file_path)}
                   name={i === initialIndex ? "#FF5F61" : "#1D1D1D"}
                   alt={name}
                 />
