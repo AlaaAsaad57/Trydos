@@ -58,6 +58,9 @@ vi.mock("components/DemoApp1/AppStartFlow", () => ({
 }));
 vi.mock("components/DemoApp1/AppSignInAsk", () => ({
   default: (p: any) => <div data-testid="sign-in-ask" data-words={JSON.stringify(p.words)} />,
+  // No splash on load here, so the start flow shows only when a country is
+  // needed. The splash on every load is tested in AppStartFlow.test.tsx.
+  isNoStartPath: () => true,
 }));
 vi.mock("components/global/NotificationWidget", () => ({
   default: ({ onAllow, onDismiss }: any) => (
@@ -242,10 +245,13 @@ describe("Init", () => {
     vi.stubGlobal("Notification", { permission: "granted" });
     vi.stubGlobal("requestIdleCallback", () => 1);
     Object.defineProperty(document, "readyState", { value: "loading", configurable: true });
+    // On this branch Init calls posthogInit at once (the wait for the page
+    // load is inside utils/posthog). A PostHog start that never ends shows
+    // that push does not wait for it.
+    posthog.posthogInit.mockReturnValue(new Promise(() => {}));
     try {
       await renderWithProviders(<Init />, { country: "sy" });
       await flush();
-      expect(posthog.posthogInit, "test set-up: PostHog started before the page loaded").not.toHaveBeenCalled();
       expect(
         home.AllowNotifications,
         "push waited for page load, an idle moment and PostHog; pushes to the visible tab were dropped meanwhile",
