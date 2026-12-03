@@ -703,8 +703,12 @@ export const config = {
     {
       source:
         "/((?!api|ingest|noposter|sentry-test|fcm-dashboard|testBoutique|simulateUser|navigation|firebase-messaging-sw.js|google210329fcef4fbcff.html|robots.txt|robots.txt|robots|opengraph-image.png|default.mp3|wa.mp3|backend-compare|sitemap|manifest.json|error.png|assets|icons|fonts|translations|reports|images|styles|endCall|sitemap.xml|call_direct|error.png|static|.\\..|_next|revalidate|callInProg|selectCountry|favicon.ico).*)",
+      // No `purpose: prefetch` entry here. Browsers send that header when they
+      // load a page early (Chrome does it while you type an address). Skipping
+      // the proxy for it left "/" with no redirect, so the browser showed the
+      // logo page at app/(landing). The App Router marks its own prefetches
+      // with `next-router-prefetch`.
       missing: [
-        { type: "header", key: "purpose", value: "prefetch" },
         { type: "header", key: "next-router-prefetch" },
         { type: "header", key: "next-action" },
         { type: "header", key: "next-router-state-tree" },

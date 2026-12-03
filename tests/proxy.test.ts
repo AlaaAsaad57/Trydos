@@ -1103,34 +1103,55 @@ describe("the paths the proxy runs on (AC-11)", () => {
     ).toBe(false);
   });
 
-  it("skips a request the router made in the background", async () => {
+  async function shippedMissingKeys() {
     const { config } = await loadProxy();
     const shippedEntry = config.matcher[0] as
       | string
       | { missing?: { key: string }[] };
+    return typeof shippedEntry === "string"
+      ? undefined
+      : (shippedEntry.missing ?? []).map((e) => e.key);
+  }
 
-    if (typeof shippedEntry === "string") {
-      // The staging-gate matcher carries no `missing:` clause, on purpose: a
-      // prefetch and a server action have to reach the gate like anything else.
-      // That clause letting them past was the second half of the leak.
-      expect(
-        (shippedEntry as unknown as { missing?: unknown }).missing,
-        "the staging-gate matcher must let nothing skip the proxy, so it carries no `missing:` clause",
-      ).toBeUndefined();
-      return;
-    }
-
-    // The proxy only runs when these headers are missing, so a prefetch or a
-    // server action never triggers a locale redirect.
+  it("the staging-gate matcher lets nothing skip the proxy", async () => {
+    const keys = await shippedMissingKeys();
+    if (expected !== STAGING_GATE) return;
+    // The staging-gate matcher carries no `missing:` clause, on purpose: a
+    // prefetch and a server action have to reach the gate like anything else.
+    // That clause letting them past was the second half of the leak.
     expect(
-      shippedEntry.missing?.map((e) => e.key),
-      "the storefront matcher no longer lets prefetches and server actions past the proxy",
-    ).toEqual([
-      "purpose",
-      "next-router-prefetch",
-      "next-action",
-      "next-router-state-tree",
-    ]);
+      keys,
+      "the staging-gate matcher must let nothing skip the proxy, so it carries no `missing:` clause",
+    ).toBeUndefined();
+  });
+
+  // The App Router marks its own background requests with these headers. The
+  // proxy skips them, so a prefetch or a server action never triggers a locale
+  // redirect.
+  it.each(["next-router-prefetch", "next-action", "next-router-state-tree"])(
+    "skips a router request that carries %s",
+    async (header) => {
+      const keys = await shippedMissingKeys();
+      if (expected !== STOREFRONT) return;
+      expect(
+        keys,
+        `the storefront matcher no longer lets a request with the ${header} header skip the proxy`,
+      ).toContain(header);
+    },
+  );
+
+  // A browser sends `Purpose: prefetch` when it loads a page early (Chrome does
+  // it while you type an address). Skipping the proxy for that request meant
+  // nothing redirected "/", so Next served the logo page at app/(landing) with a
+  // 200, and the browser showed it. Only the old Pages Router sent this header
+  // for its own prefetches (`/_next/data`, which the matcher already skips).
+  it("runs on a page the browser loads early (Purpose: prefetch)", async () => {
+    const keys = await shippedMissingKeys();
+    if (expected !== STOREFRONT) return;
+    expect(
+      keys,
+      "the storefront matcher skips the proxy for `Purpose: prefetch`, so a browser that loads \"/\" early gets the logo page instead of a redirect to the store",
+    ).not.toContain("purpose");
   });
 });
 
