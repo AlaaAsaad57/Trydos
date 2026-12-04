@@ -586,10 +586,10 @@ describe("StoryService helpers for the story viewer", () => {
       "https://example.com/v/1.mp4",
     );
     expect(out.stories[1].url, "the picture was not resized").toBe(
-      "https://cdn.example.com/upload/w_720,c_pad/f_auto/q_auto:good/i.png",
+      "https://cdn.example.com/upload/w_720,c_lpad/f_auto/q_auto:good/i.png",
     );
     expect(out.stories[2].url, "a leading-slash picture path is wrong").toBe(
-      "https://example.com/upload/w_720,c_pad/f_auto/q_auto:good/j.png",
+      "https://example.com/upload/w_720,c_lpad/f_auto/q_auto:good/j.png",
     );
     expect(out.stories[3].url, "a full video address was changed").toBe("https://cdn.example.com/v.mp4");
     expect(out.stories[0].header.heading, "the author name is missing").toBe("Shop");
@@ -629,7 +629,7 @@ describe("StoryService helpers for the story viewer", () => {
       "https://x/v.mp4?target=snapshot",
     );
     expect(StoryServiceClass.getThumb("https://x/upload/i.png", false), "the picture thumb is wrong").toBe(
-      "https://x/upload/h_194/f_webp/q_100/i.png",
+      "https://x/upload/h_194/f_webp/q_auto:good/i.png",
     );
     expect(StoryServiceClass.getThumb("", false), "an empty address got a thumb").toBeUndefined();
   });

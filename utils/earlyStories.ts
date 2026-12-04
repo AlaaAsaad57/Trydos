@@ -45,7 +45,7 @@ function readStoriesEarly(url: string, photos: number) {
       if (typeof path !== "string" || !path) continue;
       new Image().src = video
         ? path + "?target=snapshot"
-        : path.replace("/upload", "/upload/h_194/f_webp/q_100");
+        : path.replace("/upload", "/upload/h_194/f_webp/q_auto:good");
     }
   });
 }

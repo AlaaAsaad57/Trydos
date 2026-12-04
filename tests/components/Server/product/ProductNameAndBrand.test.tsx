@@ -32,7 +32,7 @@ describe("the product name and brand", () => {
     expect(
       container.querySelector('img[alt="Nike"]')?.getAttribute("src"),
       "the logo draws 18px high, so the page must ask for a resized copy (an original logo can be several MB)",
-    ).toContain("/upload/w_360,h_54,c_fit");
+    ).toContain("/upload/w_360,h_54,c_limit");
   });
 
   it("leaves out a colour it does not know, and draws RTL without brand extras", async () => {

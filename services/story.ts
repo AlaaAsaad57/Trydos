@@ -270,7 +270,7 @@ class StoryService {
         const sourceImage = withMediaBase(storyItem.photo_path);
         let img = sourceImage.replace(
           "/upload",
-          "/upload/w_720,c_pad/f_auto/q_auto:good",
+          "/upload/w_720,c_lpad/f_auto/q_auto:good",
         );
         returnedData.push({
           url: img,
@@ -304,7 +304,7 @@ class StoryService {
     if (url) {
       if (isVideo) {
         return url + "?target=snapshot";
-      } else return url.replace("/upload", "/upload/h_194/f_webp/q_100");
+      } else return url.replace("/upload", "/upload/h_194/f_webp/q_auto:good");
     }
   }
   async getStoriesForProducts({ id, page }) {

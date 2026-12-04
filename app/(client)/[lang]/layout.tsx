@@ -1,6 +1,6 @@
 import "styles/globals.css";
 import { Suspense } from "react";
-import { preconnect, preload } from "react-dom";
+import { preload } from "react-dom";
 import "styles/home.css";
 // Every new screen needs it (`.font-quicksand`: real font files per weight, line
 // height 1.25), not only the login, so it loads with the layout.
@@ -168,12 +168,23 @@ export default async function RootLayout({ children, modal }) {
   if (!isSupportedLocaleSegment(lang)) notFound();
 
   const [country, language] = lang.split("-");
-  // Opens the media connections early: each new one costs about 0.25 s, and a
-  // late photo must not wait for that. Products use both hosts.
-  // One media origin since bfae3eb6e (utils/mediaUrl.ts).
+  // Opens the media connections while the page is still loading: each new one
+  // costs about 0.25 s, and from Syria the first photo paid DNS + TCP + TLS
+  // (about 3 round trips to Cloudflare London) before any byte. Products use
+  // both hosts. One media origin since bfae3eb6e (utils/mediaUrl.ts).
+  // <link> elements, not ReactDOM.preconnect(): on development the call from
+  // this layout only put a hint in the page data, which the browser reads after
+  // the JS loads (f912c2b35). React moves the <link>s into <head>, so they are
+  // in the first HTML bytes. No crossOrigin: <img> requests are not CORS
+  // requests, so a CORS connection would not be used for them.
   const mediaBase = getMediaServerBaseUrl();
-  if (mediaBase) preconnect(new URL(mediaBase).origin);
-  preconnect("https://media_server.ramaaz.dev");
+  const mediaOrigins = [
+    ...new Set(
+      [mediaBase && new URL(mediaBase).origin, "https://media_server.ramaaz.dev"].filter(
+        Boolean,
+      ),
+    ),
+  ] as string[];
   // The bar mounts after hydration, so its icons used to start only then, and on
   // a slow line it stood empty. Low priority: they must not pass the page's JS.
   for (const icon of BAR_ICONS) {
@@ -242,6 +253,9 @@ export default async function RootLayout({ children, modal }) {
           id="image-fallback"
           dangerouslySetInnerHTML={{ __html: IMAGE_FALLBACK_SCRIPT }}
         />
+        {mediaOrigins.map((origin) => (
+          <link key={origin} rel="preconnect" href={origin} />
+        ))}
         {/* Near the top for the same reason: see utils/lateBlur.ts. */}
         <script
           id="late-blur"

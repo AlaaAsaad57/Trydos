@@ -53,8 +53,9 @@ describe("preparing a picture for a slot (getConfiguredImage)", () => {
         src: "https://media.example.com/image/upload/v1/a.jpg",
         height: 194,
       }),
+      "the slot should ask for c_lpad, so the media server never upscales a small photo",
     ).toBe(
-      "https://media.example.com/image/upload/h_194,c_pad,b_auto/f_auto/q_auto:good/fl_lossy/so_0/v1/a.jpg",
+      "https://media.example.com/image/upload/h_194,c_lpad,b_auto/f_auto/q_auto:good/fl_lossy/so_0/v1/a.jpg",
     );
   });
 
@@ -65,7 +66,8 @@ describe("preparing a picture for a slot (getConfiguredImage)", () => {
         height: 194,
         width: 300,
       }),
-    ).toContain("h_194,w_300,c_pad,b_auto");
+      "a slot with a width should ask for both sides with c_lpad",
+    ).toContain("h_194,w_300,c_lpad,b_auto");
   });
 
   it("pads to a fixed width when the slot asks to be padded", () => {
@@ -75,7 +77,8 @@ describe("preparing a picture for a slot (getConfiguredImage)", () => {
         height: 194,
         c_pad: true,
       }),
-    ).toContain("h_194,w_800,c_pad/");
+      "a padded slot should ask for w_800 with c_lpad",
+    ).toContain("h_194,w_800,c_lpad/");
   });
 
   it("keeps the slash before the version for an upload record too", () => {
@@ -85,18 +88,20 @@ describe("preparing a picture for a slot (getConfiguredImage)", () => {
     // both, and the same picture gives the same address whichever shape it
     // arrives in.
     const expected =
-      "https://media_server.example.com/image/upload/h_100,c_pad,b_auto/f_auto/q_auto:good/fl_lossy/so_0/v1/a.jpg";
+      "https://media_server.example.com/image/upload/h_100,c_lpad,b_auto/f_auto/q_auto:good/fl_lossy/so_0/v1/a.jpg";
     expect(
       getConfiguredImage({
         src: { file_path: "https://media_server.example.com/image/upload/v1/a.jpg" },
         height: 100,
       }),
+      "an upload record gave a different address from the same picture as text",
     ).toBe(expected);
     expect(
       getConfiguredImage({
         src: "https://media_server.example.com/image/upload/v1/a.jpg",
         height: 100,
       }),
+      "a picture as text gave a different address from the same upload record",
     ).toBe(expected);
   });
 
@@ -157,8 +162,9 @@ describe("preparing the wide pictures (configureImageForBoutique, buildOgImageUr
   it("asks for the boutique banner at its own width", () => {
     expect(
       configureImageForBoutique("https://media.example.com/image/upload/v1/a.jpg"),
+      "the banner should ask for c_lpad (no upscaling) at good quality, not best",
     ).toBe(
-      "https://media.example.com/image/upload/w_1356,c_pad,b_auto/f_auto/q_auto:best/fl_lossy/so_0/v1/a.jpg",
+      "https://media.example.com/image/upload/w_1356,c_lpad,b_auto/f_auto/q_auto:good/fl_lossy/so_0/v1/a.jpg",
     );
   });
 
@@ -198,8 +204,9 @@ describe("building a brand logo address (getBrandIconImageUrl)", () => {
       getBrandIconImageUrl({
         file_path: "https://media_server.example.com/image/upload/v1/i.png",
       }),
+      "the logo should ask for c_limit, so the media server never upscales a small logo",
     ).toBe(
-      "https://media_server.example.com/image/upload/w_60,h_30,c_fit,f_auto,q_auto:good/v1/i.png",
+      "https://media_server.example.com/image/upload/w_60,h_30,c_limit,f_auto,q_auto:good/v1/i.png",
     );
   });
 
@@ -209,7 +216,8 @@ describe("building a brand logo address (getBrandIconImageUrl)", () => {
         { file_path: "https://media_server.example.com/image/upload/v1/i.png" },
         { width: 120, height: 90 },
       ),
-    ).toContain("w_120,h_90,c_fit");
+      "the logo should use the caller's box with c_limit",
+    ).toContain("w_120,h_90,c_limit");
   });
 
   // The Docker staging server's media host has no "media_server" in its name.
@@ -219,7 +227,7 @@ describe("building a brand logo address (getBrandIconImageUrl)", () => {
       getBrandIconImageUrl("https://new-mediav3.ramaaz.dev/image/upload/brand/x.svg"),
       "a logo on the new media host must be resized too",
     ).toBe(
-      "https://new-mediav3.ramaaz.dev/image/upload/w_60,h_30,c_fit,f_auto,q_auto:good/brand/x.svg",
+      "https://new-mediav3.ramaaz.dev/image/upload/w_60,h_30,c_limit,f_auto,q_auto:good/brand/x.svg",
     );
   });
 
@@ -676,8 +684,11 @@ describe("tidying text for display (stripHtml, getThumb, convertTextToXFormat)",
   });
 
   it("asks the media server for a small thumbnail", () => {
-    expect(getThumb("https://media.example.com/image/upload/v1/a.jpg", false)).toBe(
-      "https://media.example.com/image/upload/h_194/f_webp/q_100/v1/a.jpg",
+    expect(
+      getThumb("https://media.example.com/image/upload/v1/a.jpg", false),
+      "a story thumbnail should ask for good quality, not 100 (23 KB vs 7 KB in a 100x150 box)",
+    ).toBe(
+      "https://media.example.com/image/upload/h_194/f_webp/q_auto:good/v1/a.jpg",
     );
   });
 
@@ -710,6 +721,6 @@ describe("addresses that will not decode", () => {
     expect(
       getThumb("https://media.example.com/video/upload/v1/a.mp4", true),
       "the video thumb is wrong",
-    ).toBe("https://media.example.com/video/upload/h_194/f_webp/q_100/v1/a.mp4");
+    ).toBe("https://media.example.com/video/upload/h_194/f_webp/q_auto:good/v1/a.mp4");
   });
 });

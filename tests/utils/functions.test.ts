@@ -486,14 +486,14 @@ describe("getConfiguredImage", () => {
   it("builds the address from a plain text source", async () => {
     const { getConfiguredImage } = await loadFunctions();
     expect(getConfiguredImage({ src: CLOUD, height: 100 })).toBe(
-      "https://res.cloudinary.com/demo/image/upload/h_100,c_pad,b_auto/f_auto/q_auto:good/fl_lossy/so_0/v1/sample.jpg",
+      "https://res.cloudinary.com/demo/image/upload/h_100,c_lpad,b_auto/f_auto/q_auto:good/fl_lossy/so_0/v1/sample.jpg",
     );
   });
 
   it("includes the width when one is given", async () => {
     const { getConfiguredImage } = await loadFunctions();
     expect(getConfiguredImage({ src: CLOUD, height: 100, width: 200 })).toContain(
-      "/upload/h_100,w_200,c_pad,b_auto/",
+      "/upload/h_100,w_200,c_lpad,b_auto/",
     );
   });
 
@@ -501,7 +501,7 @@ describe("getConfiguredImage", () => {
     const { getConfiguredImage } = await loadFunctions();
     expect(
       getConfiguredImage({ src: CLOUD, height: 100, width: 200, c_pad: true }),
-    ).toContain("/upload/h_100,w_200,w_800,c_pad/");
+    ).toContain("/upload/h_100,w_200,w_800,c_lpad/");
   });
 
   it("builds the same address from an object source as from text", async () => {
@@ -514,7 +514,7 @@ describe("getConfiguredImage", () => {
         height: 100,
       }),
     ).toBe(
-      "https://media_server.example/upload/h_100,c_pad,b_auto/f_auto/q_auto:good/fl_lossy/so_0/v1/b.jpg",
+      "https://media_server.example/upload/h_100,c_lpad,b_auto/f_auto/q_auto:good/fl_lossy/so_0/v1/b.jpg",
     );
   });
 
@@ -530,7 +530,7 @@ describe("getConfiguredImage", () => {
         c_pad: true,
       }),
     ).toBe(
-      "https://media_server.example/upload/h_100,w_200,w_800,c_pad/f_auto/q_auto:good/fl_lossy/so_0/v1/b.jpg",
+      "https://media_server.example/upload/h_100,w_200,w_800,c_lpad/f_auto/q_auto:good/fl_lossy/so_0/v1/b.jpg",
     );
   });
 

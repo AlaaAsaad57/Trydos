@@ -111,11 +111,12 @@ export const _isStoreLastJson = () => {
 };
 
 export const getConfiguredImage = ({ src, width, height, q, c_pad }: any) => {
+  // c_lpad: the media server keeps the box shape but never upscales.
   if (typeof src === "string") {
     return src.replace(
       "/upload",
       `/upload/h_${height}${width ? `,w_${width}` : ""},${
-        c_pad ? "w_800,c_pad" : "c_pad,b_auto"
+        c_pad ? "w_800,c_lpad" : "c_lpad,b_auto"
       }/f_auto/q_auto:good/fl_lossy/so_0`,
     );
   }
@@ -126,7 +127,7 @@ export const getConfiguredImage = ({ src, width, height, q, c_pad }: any) => {
     return src.file_path.replace(
       "/upload",
       `/upload/h_${height}${width ? `,w_${width}` : ""},${
-        c_pad ? "w_800,c_pad" : "c_pad,b_auto"
+        c_pad ? "w_800,c_lpad" : "c_lpad,b_auto"
       }/f_auto/q_auto:good/fl_lossy/so_0`,
     );
   }

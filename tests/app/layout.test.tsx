@@ -15,15 +15,9 @@ const spies = vi.hoisted(() => ({
   AppShell: function AppShell() {
     return null;
   },
-  preconnect: vi.fn(),
 }));
 
 vi.mock("next/root-params", () => ({ lang: async () => spies.lang.current }));
-// The early connections the layout opens (react-dom resource hints).
-vi.mock("react-dom", async (importOriginal) => ({
-  ...((await importOriginal()) as Record<string, unknown>),
-  preconnect: (...a: unknown[]) => spies.preconnect(...a),
-}));
 vi.mock("next/font/local", () => ({
   default: (opts: { variable: string }) => ({ variable: opts.variable, className: "font" }),
 }));
@@ -158,13 +152,30 @@ describe("the locale root layout", () => {
 });
 
 describe("the locale root layout — media and words (Stage 7e part 1)", () => {
+  // <link> elements in the HTML, not ReactDOM.preconnect(): from this layout
+  // the call only put a hint in the page data, read after the JS loads.
+  const preconnectLinks = (tree: any) =>
+    findAll(tree, (n) => n.type === "link" && n.props?.rel === "preconnect").map(
+      (n) => n.props.href,
+    );
+
   it("opens an early connection to the single media origin", async () => {
     const { default: RootLayout } = await loadLayout();
-    await RootLayout({ children: null, modal: null });
+    const tree: any = await RootLayout({ children: null, modal: null });
     // vitest.config.mts sets NEXT_PUBLIC_MEDIA_SERVER_BASE_URL to https://example.com.
-    expect(spies.preconnect, "the layout did not open an early connection to the media origin (utils/mediaUrl.ts)").toHaveBeenCalledWith(
-      "https://example.com",
-    );
+    expect(
+      preconnectLinks(tree),
+      "the layout has no <link rel=\"preconnect\"> to the media origin (utils/mediaUrl.ts), so the first photo pays DNS + TCP + TLS",
+    ).toContain("https://example.com");
+  });
+
+  it("opens an early connection to the old media host too", async () => {
+    const { default: RootLayout } = await loadLayout();
+    const tree: any = await RootLayout({ children: null, modal: null });
+    expect(
+      preconnectLinks(tree),
+      "the layout has no <link rel=\"preconnect\"> to media_server.ramaaz.dev, which product photos still use",
+    ).toContain("https://media_server.ramaaz.dev");
   });
 
   it("the real layout skips the preview-only words", async () => {
