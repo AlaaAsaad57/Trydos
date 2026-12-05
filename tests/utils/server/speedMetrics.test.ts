@@ -1,11 +1,16 @@
 import { Readable } from "node:stream";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getMetricsRegistry } from "utils/server/httpObservability.mjs";
 import {
+  SPEED_METRICS_BURST,
   SPEED_METRICS_MAX_BODY_BYTES,
   SPEED_METRICS_MAX_POINTS,
+  SPEED_METRICS_RATE_PER_SECOND,
+  createSpeedRateLimiter,
+  handleSpeedMetricsRequest,
   readLimitedBody,
   recordSpeedBatch,
+  resolveSpeedClientIp,
 } from "utils/server/speedMetrics.mjs";
 
 const MOBILE_UA =
@@ -244,5 +249,123 @@ describe("speed metrics handler — reading the body", () => {
       ),
       "a body that announces 999999 bytes should be refused before reading",
     ).toBeNull();
+  });
+});
+
+// A Cloudflare edge address (inside 172.64.0.0/13) and two visitor addresses.
+const CLOUDFLARE_EDGE = "172.68.10.20";
+const CLOUDFLARE_EDGE_V6 = "2606:4700:10::6816:1";
+const VISITOR = "5.155.10.1";
+const OTHER_VISITOR = "31.9.44.2";
+
+describe("speed metrics handler — who is the visitor", () => {
+  it("uses CF-Connecting-IP when nginx says the request came from Cloudflare", () => {
+    expect(
+      resolveSpeedClientIp({ "x-real-ip": CLOUDFLARE_EDGE, "cf-connecting-ip": VISITOR }),
+      "a call through Cloudflare should be counted under the visitor's IP, not the edge's",
+    ).toBe(VISITOR);
+    expect(
+      resolveSpeedClientIp({ "x-real-ip": CLOUDFLARE_EDGE_V6, "cf-connecting-ip": VISITOR }),
+      "an IPv6 Cloudflare edge should be recognised too",
+    ).toBe(VISITOR);
+  });
+
+  it("ignores CF-Connecting-IP from a caller that skipped Cloudflare", () => {
+    expect(
+      resolveSpeedClientIp({ "x-real-ip": VISITOR, "cf-connecting-ip": OTHER_VISITOR }),
+      "a direct caller can fake CF-Connecting-IP, so the address nginx saw must win",
+    ).toBe(VISITOR);
+  });
+
+  it("falls back to the edge address when CF-Connecting-IP is not an IP", () => {
+    expect(
+      resolveSpeedClientIp({ "x-real-ip": CLOUDFLARE_EDGE, "cf-connecting-ip": "not-an-ip" }),
+      "a broken CF-Connecting-IP must not become a rate-limit key",
+    ).toBe(CLOUDFLARE_EDGE);
+  });
+
+  it("uses the socket address when nginx is not in front (local run)", () => {
+    expect(
+      resolveSpeedClientIp({ "cf-connecting-ip": OTHER_VISITOR }, "::ffff:127.0.0.1"),
+      "with no X-Real-IP, the socket address is the only address that cannot be faked",
+    ).toBe("127.0.0.1");
+  });
+});
+
+describe("speed metrics handler — rate limit per visitor", () => {
+  it(`allows a burst of ${SPEED_METRICS_BURST}, then refuses, then refills at ${SPEED_METRICS_RATE_PER_SECOND} a second`, () => {
+    const limiter = createSpeedRateLimiter();
+    const start = 1_000_000;
+    for (let i = 1; i <= SPEED_METRICS_BURST; i++) {
+      expect(limiter.allow(VISITOR, start), `call ${i} of the burst should pass`).toBe(true);
+    }
+    expect(
+      limiter.allow(VISITOR, start),
+      "the call right after a full burst should be refused",
+    ).toBe(false);
+    expect(
+      limiter.allow(OTHER_VISITOR, start),
+      "another visitor has their own limit and should pass",
+    ).toBe(true);
+    expect(
+      limiter.allow(VISITOR, start + 1000 / SPEED_METRICS_RATE_PER_SECOND),
+      "one refill step later the visitor should get one call again",
+    ).toBe(true);
+  });
+
+  it("never keeps more visitors in memory than its maximum", () => {
+    const limiter = createSpeedRateLimiter({ maxTracked: 2 });
+    limiter.allow("1.1.1.1", 0);
+    limiter.allow("2.2.2.2", 0);
+    limiter.allow("3.3.3.3", 0);
+    expect(
+      limiter.size,
+      "a flood of new addresses must not grow the table past maxTracked",
+    ).toBeLessThanOrEqual(2);
+  });
+
+  it("answers 204 to a call over the limit and records nothing from it", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(5_000_000);
+    try {
+      const call = async (metric: string) => {
+        const body = JSON.stringify({ path: "/sy-en", metrics: [{ name: metric, value: 120 }] });
+        const req = Object.assign(Readable.from([Buffer.from(body)]), {
+          headers: {
+            "user-agent": MOBILE_UA,
+            "cf-ipcountry": "SY",
+            "x-real-ip": CLOUDFLARE_EDGE,
+            "cf-connecting-ip": "5.155.99.99",
+          },
+          socket: { remoteAddress: "127.0.0.1" },
+        });
+        const res = {
+          statusCode: 200,
+          writableEnded: false,
+          destroyed: false,
+          writeHead(code: number) {
+            this.statusCode = code;
+          },
+          end() {
+            this.writableEnded = true;
+          },
+        };
+        await handleSpeedMetricsRequest(req as any, res as any);
+        return res.statusCode;
+      };
+
+      for (let i = 0; i < SPEED_METRICS_BURST; i++) await call("TTFB");
+      expect(await call("INP"), "a call over the limit should still answer 204").toBe(204);
+      expect(
+        await metricText("web_vital_inp_seconds"),
+        "the INP point sent over the limit should not be recorded",
+      ).not.toContain('web_vital_inp_seconds_count{country="SY",device="mobile"}');
+      expect(
+        await rejected("rate_limited"),
+        "the refused call should be counted as rate_limited",
+      ).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -16,11 +16,54 @@
 // Anyone on the internet can call /vitals, so every value is checked, and no
 // label value ever comes straight from the client.
 
+import { BlockList, isIP } from "node:net";
 import client from "prom-client";
 import { normalizeRoute } from "./httpObservability.mjs";
 
 export const SPEED_METRICS_MAX_BODY_BYTES = 16384;
 export const SPEED_METRICS_MAX_POINTS = 20;
+
+// Rate limit per visitor IP. A page view sends about 2 batches, so a real
+// visitor stays far below it. It is higher than a usual API limit because many
+// mobile users in Syria share one carrier IP.
+export const SPEED_METRICS_RATE_PER_SECOND = 20;
+export const SPEED_METRICS_BURST = 40;
+const MAX_TRACKED_VISITORS = 10000;
+
+// Cloudflare's edge ranges, from https://www.cloudflare.com/ips-v4 and
+// https://www.cloudflare.com/ips-v6 (checked 2026-12-05). Cloudflare changes
+// them rarely. A stale list only means a Cloudflare call is counted under the
+// edge IP: more visitors share one limit. Nothing breaks.
+const CLOUDFLARE_RANGES = [
+  "173.245.48.0/20",
+  "103.21.244.0/22",
+  "103.22.200.0/22",
+  "103.31.4.0/22",
+  "141.101.64.0/18",
+  "108.162.192.0/18",
+  "190.93.240.0/20",
+  "188.114.96.0/20",
+  "197.234.240.0/22",
+  "198.41.128.0/17",
+  "162.158.0.0/15",
+  "104.16.0.0/13",
+  "104.24.0.0/14",
+  "172.64.0.0/13",
+  "131.0.72.0/22",
+  "2400:cb00::/32",
+  "2606:4700::/32",
+  "2803:f800::/32",
+  "2405:b500::/32",
+  "2405:8100::/32",
+  "2a06:98c0::/29",
+  "2c0f:f248::/32",
+];
+
+const cloudflareEdges = new BlockList();
+for (const range of CLOUDFLARE_RANGES) {
+  const [address, prefix] = range.split("/");
+  cloudflareEdges.addSubnet(address, Number(prefix), isIP(address) === 6 ? "ipv6" : "ipv4");
+}
 
 const MAX_PATH_LENGTH = 512;
 const MAX_TIME_MS = 60000;
@@ -190,6 +233,79 @@ export function recordSpeedBatch({ body, headers }) {
   }
 }
 
+// "::ffff:1.2.3.4" is how Node shows an IPv4 socket on a dual-stack port.
+function plainIp(value) {
+  const ip = String(value ?? "").trim().replace(/^::ffff:/i, "");
+  return isIP(ip) ? ip : null;
+}
+
+function isCloudflareEdge(ip) {
+  return cloudflareEdges.check(ip, isIP(ip) === 6 ? "ipv6" : "ipv4");
+}
+
+/**
+ * The visitor's IP, for the rate limit. The request path is
+ * visitor -> Cloudflare -> nginx -> this server.
+ *   - nginx writes X-Real-IP itself, so a client cannot fake it.
+ *   - Our server also answers callers that skip Cloudflare. Those callers can
+ *     send any CF-Connecting-IP. So that header counts only when X-Real-IP is
+ *     a Cloudflare edge.
+ *   - With no nginx in front (a local run), the socket address is used.
+ */
+export function resolveSpeedClientIp(headers, socketAddress) {
+  const nginxPeer = plainIp(headerValue(headers, "x-real-ip"));
+  if (!nginxPeer) return plainIp(socketAddress) ?? "unknown";
+  if (!isCloudflareEdge(nginxPeer)) return nginxPeer;
+  return plainIp(headerValue(headers, "cf-connecting-ip")) ?? nginxPeer;
+}
+
+/**
+ * Token bucket per IP: up to `burst` calls at once, refilled at
+ * `ratePerSecond`. Memory stays bounded: past `maxTracked` IPs, idle IPs are
+ * dropped first, and if that is not enough the table starts again.
+ */
+export function createSpeedRateLimiter({
+  ratePerSecond = SPEED_METRICS_RATE_PER_SECOND,
+  burst = SPEED_METRICS_BURST,
+  maxTracked = MAX_TRACKED_VISITORS,
+} = {}) {
+  const buckets = new Map();
+
+  const refill = (bucket, now) => {
+    const elapsedSeconds = Math.max(0, now - bucket.at) / 1000;
+    bucket.tokens = Math.min(burst, bucket.tokens + elapsedSeconds * ratePerSecond);
+    bucket.at = now;
+  };
+
+  const makeRoom = (now) => {
+    for (const [ip, bucket] of buckets) {
+      refill(bucket, now);
+      if (bucket.tokens >= burst) buckets.delete(ip);
+    }
+    if (buckets.size >= maxTracked) buckets.clear();
+  };
+
+  return {
+    allow(ip, now = Date.now()) {
+      let bucket = buckets.get(ip);
+      if (!bucket) {
+        if (buckets.size >= maxTracked) makeRoom(now);
+        bucket = { tokens: burst, at: now };
+        buckets.set(ip, bucket);
+      }
+      refill(bucket, now);
+      if (bucket.tokens < 1) return false;
+      bucket.tokens -= 1;
+      return true;
+    },
+    get size() {
+      return buckets.size;
+    },
+  };
+}
+
+const speedRateLimiter = createSpeedRateLimiter();
+
 /**
  * Read the request body as text, up to maxBytes. Resolves null when the body
  * is larger, and stops reading it.
@@ -232,11 +348,12 @@ export function readLimitedBody(req, maxBytes) {
  */
 export async function handleSpeedMetricsRequest(req, res) {
   try {
-    const body = await readLimitedBody(req, SPEED_METRICS_MAX_BODY_BYTES);
-    if (body === null) {
-      getSpeedMetrics().rejected.inc({ reason: "body_too_large" });
+    const ip = resolveSpeedClientIp(req.headers, req.socket?.remoteAddress);
+    if (!speedRateLimiter.allow(ip)) {
+      getSpeedMetrics().rejected.inc({ reason: "rate_limited" });
+      req.resume(); // throw the body away unread
     } else {
-      recordSpeedBatch({ body, headers: req.headers });
+      await recordFromBody(req);
     }
   } catch {
     // Never let a bad beacon break the server.
@@ -245,5 +362,14 @@ export async function handleSpeedMetricsRequest(req, res) {
   if (!res.writableEnded && !res.destroyed) {
     res.writeHead(204, { "Cache-Control": "no-store" });
     res.end();
+  }
+}
+
+async function recordFromBody(req) {
+  const body = await readLimitedBody(req, SPEED_METRICS_MAX_BODY_BYTES);
+  if (body === null) {
+    getSpeedMetrics().rejected.inc({ reason: "body_too_large" });
+  } else {
+    recordSpeedBatch({ body, headers: req.headers });
   }
 }
