@@ -90,7 +90,8 @@ const server = http.createServer(async (req, res) => {
   }
 
   // Prometheus scrape endpoint — bypasses proxy.ts and cacheComponents.
-  // Protected from public internet access by Nginx (`location = /metrics { deny all; }`).
+  // This file does not limit who can read it. nginx must block it from the
+  // internet (`location = /metrics { deny all; }`); see docs/server-deploy.md.
   if (method === "GET" && pathOnly === "/metrics") {
     try {
       const register = getMetricsRegistry();
