@@ -218,6 +218,13 @@ by `MediaServing` (Vercel deployments ignore `Dockerfile` and `server.mjs`):
   metrics) with normalized `route` templates. Copy
   `observability/prometheus/targets/trydos-storefront.json` into the server's
   Prometheus targets folder (`/var/www/opt/observability/prometheus/targets/`).
+- **Backend calls:** `/metrics` also counts every call `/api/proxy` makes to a
+  backend: `backend_requests_total{target_service, backend, method, path, status}`
+  and `backend_request_duration_seconds` (same labels, no `status`). `path` is a
+  template (ids become `:id`), with at most 300 different values. `status` is
+  `error` when the backend never answered. Code:
+  `utils/server/backendCallMetrics.mjs`. Dashboard to import into Grafana:
+  `observability/grafana/backend-requests.json`.
 - **Health check:** `GET http://127.0.0.1:3000/health` returns `200 {"status":"ok"}`.
 - **Logs:** `docker-compose.yml` keeps `driver: json-file` (`20m` x 5) and
   carries container labels (`service`, `stack`, `env`, `role`) for the host log

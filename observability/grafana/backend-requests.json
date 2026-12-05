@@ -1,0 +1,371 @@
+{
+  "uid": "trydos-backend-requests",
+  "title": "Trydos — Backend requests",
+  "description": "Every call the storefront proxy (/api/proxy) makes to a backend: which calls fail, how slow they are, and what the client got back. Metrics: backend_requests_total and backend_request_duration_seconds (utils/server/backendCallMetrics.mjs). Logs: the reqLogger JSON lines in Loki (LOG_FORMAT=json, REQ_LOG=1). Status 'error' means the backend never answered (network error or timeout). A 401 is often normal: the access token lives 60 seconds and the app refreshes it.",
+  "tags": ["trydos", "storefront", "backend"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "graphTooltip": 1,
+  "refresh": "1m",
+  "time": { "from": "now-6h", "to": "now" },
+  "timepicker": {},
+  "templating": {
+    "list": [
+      {
+        "name": "datasource",
+        "label": "Metrics source",
+        "type": "datasource",
+        "query": "prometheus",
+        "current": {},
+        "hide": 0
+      },
+      {
+        "name": "logs",
+        "label": "Logs source",
+        "type": "datasource",
+        "query": "loki",
+        "current": {},
+        "hide": 0
+      },
+      {
+        "name": "service",
+        "label": "Service",
+        "type": "query",
+        "datasource": { "type": "prometheus", "uid": "${datasource}" },
+        "query": {
+          "query": "label_values(backend_requests_total, target_service)",
+          "refId": "service-var"
+        },
+        "definition": "label_values(backend_requests_total, target_service)",
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": { "text": "All", "value": "$__all" },
+        "refresh": 2,
+        "sort": 1
+      },
+      {
+        "name": "backend",
+        "label": "Backend",
+        "type": "query",
+        "datasource": { "type": "prometheus", "uid": "${datasource}" },
+        "query": {
+          "query": "label_values(backend_requests_total{target_service=~\"$service\"}, backend)",
+          "refId": "backend-var"
+        },
+        "definition": "label_values(backend_requests_total{target_service=~\"$service\"}, backend)",
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": { "text": "All", "value": "$__all" },
+        "refresh": 2,
+        "sort": 1
+      },
+      {
+        "name": "path",
+        "label": "Endpoint",
+        "type": "query",
+        "datasource": { "type": "prometheus", "uid": "${datasource}" },
+        "query": {
+          "query": "label_values(backend_requests_total{target_service=~\"$service\", backend=~\"$backend\"}, path)",
+          "refId": "path-var"
+        },
+        "definition": "label_values(backend_requests_total{target_service=~\"$service\", backend=~\"$backend\"}, path)",
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": { "text": "All", "value": "$__all" },
+        "refresh": 2,
+        "sort": 1
+      },
+      {
+        "name": "user_id",
+        "label": "User id (logs)",
+        "description": "A shopper's user id, or .* for everybody. '-' is a guest.",
+        "type": "textbox",
+        "query": ".*",
+        "current": { "text": ".*", "value": ".*" },
+        "hide": 0
+      },
+      {
+        "name": "request_id",
+        "label": "Request id (logs)",
+        "description": "The X-Request-ID header a client got back. Empty shows every request.",
+        "type": "textbox",
+        "query": "",
+        "current": { "text": "", "value": "" },
+        "hide": 0
+      }
+    ]
+  },
+  "annotations": { "list": [] },
+  "panels": [
+    {
+      "type": "row",
+      "id": 1,
+      "title": "Overview",
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 0 },
+      "panels": []
+    },
+    {
+      "type": "stat",
+      "id": 2,
+      "title": "Calls per second",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 5, "w": 6, "x": 0, "y": 1 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(backend_requests_total{target_service=~\"$service\", backend=~\"$backend\", path=~\"$path\"}[$__rate_interval]))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "reqps", "decimals": 2 },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "none" }
+    },
+    {
+      "type": "stat",
+      "id": 3,
+      "title": "Server errors (5xx + no answer)",
+      "description": "Share of calls where the backend answered 5xx or never answered.",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 5, "w": 6, "x": 6, "y": 1 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(backend_requests_total{target_service=~\"$service\", backend=~\"$backend\", path=~\"$path\", status=~\"5..|error\"}[$__rate_interval])) / sum(rate(backend_requests_total{target_service=~\"$service\", backend=~\"$backend\", path=~\"$path\"}[$__rate_interval]))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 2,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 0.01 },
+              { "color": "red", "value": 0.05 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "background" }
+    },
+    {
+      "type": "stat",
+      "id": 4,
+      "title": "Client errors (4xx, without 401)",
+      "description": "Share of calls the backend refused with 4xx. 401 is left out, because an expired 60-second access token gives a normal 401 before the app refreshes it.",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 5, "w": 6, "x": 12, "y": 1 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(backend_requests_total{target_service=~\"$service\", backend=~\"$backend\", path=~\"$path\", status=~\"4..\", status!=\"401\"}[$__rate_interval])) / sum(rate(backend_requests_total{target_service=~\"$service\", backend=~\"$backend\", path=~\"$path\"}[$__rate_interval]))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 2,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 0.05 },
+              { "color": "red", "value": 0.15 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "background" }
+    },
+    {
+      "type": "stat",
+      "id": 5,
+      "title": "p95 time until the backend answered",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 5, "w": 6, "x": 18, "y": 1 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(backend_request_duration_seconds_bucket{target_service=~\"$service\", backend=~\"$backend\", path=~\"$path\"}[$__rate_interval])))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "decimals": 2,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 1 },
+              { "color": "red", "value": 3 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "background" }
+    },
+    {
+      "type": "row",
+      "id": 6,
+      "title": "By backend",
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 6 },
+      "panels": []
+    },
+    {
+      "type": "timeseries",
+      "id": 7,
+      "title": "Server error rate by service and backend",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 7 },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "{{target_service}} {{backend}}",
+          "expr": "sum by (target_service, backend) (rate(backend_requests_total{target_service=~\"$service\", backend=~\"$backend\", path=~\"$path\", status=~\"5..|error\"}[$__rate_interval])) / sum by (target_service, backend) (rate(backend_requests_total{target_service=~\"$service\", backend=~\"$backend\", path=~\"$path\"}[$__rate_interval]))"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "percentunit" }, "overrides": [] },
+      "options": { "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["mean", "max"] } }
+    },
+    {
+      "type": "timeseries",
+      "id": 8,
+      "title": "p95 time until the backend answered, by service and backend",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 7 },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "{{target_service}} {{backend}}",
+          "expr": "histogram_quantile(0.95, sum by (le, target_service, backend) (rate(backend_request_duration_seconds_bucket{target_service=~\"$service\", backend=~\"$backend\", path=~\"$path\"}[$__rate_interval])))"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "options": { "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["mean", "max"] } }
+    },
+    {
+      "type": "timeseries",
+      "id": 9,
+      "title": "Calls per second by status",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 15 },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "{{status}}",
+          "expr": "sum by (status) (rate(backend_requests_total{target_service=~\"$service\", backend=~\"$backend\", path=~\"$path\"}[$__rate_interval]))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "reqps", "custom": { "stacking": { "mode": "normal" }, "fillOpacity": 30 } },
+        "overrides": []
+      },
+      "options": { "legend": { "displayMode": "table", "placement": "right", "calcs": ["sum"] } }
+    },
+    {
+      "type": "row",
+      "id": 10,
+      "title": "By endpoint (for the selected time range)",
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 23 },
+      "panels": []
+    },
+    {
+      "type": "table",
+      "id": 11,
+      "title": "Endpoints that fail most",
+      "description": "Calls with status 4xx, 5xx or no answer, in the selected time range. ':id' stands for any id or slug in the path.",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 10, "w": 12, "x": 0, "y": 24 },
+      "targets": [
+        {
+          "refId": "A",
+          "instant": true,
+          "format": "table",
+          "expr": "topk(25, sum by (target_service, backend, method, path, status) (increase(backend_requests_total{target_service=~\"$service\", backend=~\"$backend\", path=~\"$path\", status=~\"4..|5..|error\"}[$__range])) > 0)"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": { "Time": true },
+            "renameByName": { "target_service": "Service", "backend": "Backend", "method": "Method", "path": "Endpoint", "status": "Status", "Value": "Failed calls" }
+          }
+        },
+        { "id": "sortBy", "options": { "sort": [{ "field": "Failed calls", "desc": true }] } }
+      ],
+      "fieldConfig": { "defaults": { "decimals": 0 }, "overrides": [] }
+    },
+    {
+      "type": "table",
+      "id": 12,
+      "title": "Slowest endpoints (p95)",
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 10, "w": 12, "x": 12, "y": 24 },
+      "targets": [
+        {
+          "refId": "A",
+          "instant": true,
+          "format": "table",
+          "expr": "topk(25, histogram_quantile(0.95, sum by (le, target_service, backend, method, path) (rate(backend_request_duration_seconds_bucket{target_service=~\"$service\", backend=~\"$backend\", path=~\"$path\"}[$__range]))))"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": { "Time": true },
+            "renameByName": { "target_service": "Service", "backend": "Backend", "method": "Method", "path": "Endpoint", "Value": "p95" }
+          }
+        },
+        { "id": "sortBy", "options": { "sort": [{ "field": "p95", "desc": true }] } }
+      ],
+      "fieldConfig": { "defaults": { "unit": "s", "decimals": 2 }, "overrides": [] }
+    },
+    {
+      "type": "row",
+      "id": 13,
+      "title": "Failed calls: what the client sent and got back (Loki)",
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 34 },
+      "panels": []
+    },
+    {
+      "type": "logs",
+      "id": 14,
+      "title": "Failed backend calls",
+      "description": "One line per failed call, with the request and response bodies. Secrets are already [redacted]. Filter by the 'User id' and 'Request id' boxes at the top.",
+      "datasource": { "type": "loki", "uid": "${logs}" },
+      "gridPos": { "h": 14, "w": 24, "x": 0, "y": 35 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "{service=\"trydos-storefront\"} |= \"$request_id\" | json | message=\"backend request completed\" | status_code >= 400 or status_code = 0 | target_service=~\"$service\" | user_id=~\"$user_id\""
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "prettifyLogMessage": true,
+        "enableLogDetails": true,
+        "sortOrder": "Descending",
+        "dedupStrategy": "none"
+      }
+    }
+  ]
+}

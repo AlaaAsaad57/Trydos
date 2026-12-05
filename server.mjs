@@ -7,6 +7,7 @@
 //   - GET /health  -> 200 {"status":"ok"} (fast liveness probe)
 //   - GET /metrics -> Prometheus text exposition format (HTTP + Node runtime)
 //   - POST /vitals -> 204; real-user speed metrics from the browser
+//   - backend_requests_total: each /api/proxy call to a backend (backendCallMetrics.mjs)
 //   - X-Request-ID propagation via AsyncLocalStorage -> reqLogger & ServerFetch
 //   - One structured JSON log line per completed request on stdout/stderr
 
@@ -22,6 +23,7 @@ import {
   writeStructuredLog,
 } from "./utils/server/httpObservability.mjs";
 import { handleSpeedMetricsRequest } from "./utils/server/speedMetrics.mjs";
+import { installBackendCallRecorder } from "./utils/server/backendCallMetrics.mjs";
 
 const dev = process.env.NODE_ENV !== "production";
 const hostname = process.env.HOSTNAME || "0.0.0.0";
@@ -33,6 +35,8 @@ const requestContext = new AsyncLocalStorage();
 globalThis.__trydosRequestContext = requestContext;
 
 initMetrics();
+// Lets /api/proxy count each backend call on /metrics. See the module header.
+installBackendCallRecorder();
 
 // Next sometimes forwards a Server Action to its own server. Without this value
 // it builds that address from `X-Forwarded-Proto`, which nginx sets to https,
