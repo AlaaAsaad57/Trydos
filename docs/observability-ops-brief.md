@@ -65,9 +65,14 @@ Cloudflare ──► nginx ──► storefront container (server.mjs)
   - It accepts only the 5 known metrics and sane values.
   - It limits the body to 16 KB and 20 points.
   - It ignores bots.
+  - It limits each visitor IP to 40 calls at once, refilled at 20 a second.
+    Over the limit it still answers `204` and records nothing. The visitor IP
+    is `CF-Connecting-IP` only when nginx got the call from a Cloudflare edge.
   - It adds the **country** from the `cf-ipcountry` header and the **device**
     (mobile / desktop) from the User-Agent.
-  - It stores **no personal data**: no IP, no cookie, no user id, no URL.
+  - It stores **no personal data**: no IP, no cookie, no user id, no URL. The
+    rate limit keeps recent IPs in memory only (at most 10,000), never in a
+    metric or a log.
 - **New histograms on the existing `/metrics`:**
   - `web_vital_*{country, device}`: for the score by country and device
   - `web_vital_route_*{route, device}`: for the score by page
@@ -111,8 +116,10 @@ host, so it needs your agreement.
 **Ops task C: nginx settings for `/vitals`.**
 
 - Pass `POST /vitals` to the storefront, like every other path.
-- Add a `limit_req` rule for `/vitals` per client IP. Anyone on the internet
-  can call this address. Example: 10 requests per second per IP, burst 20.
+- No `limit_req` is needed: the app limits `/vitals` per visitor IP itself
+  (`utils/server/speedMetrics.mjs`). A `limit_req` on `$binary_remote_addr`
+  would be wrong here: behind Cloudflare that is the edge IP, so many real
+  visitors would share one limit.
 - Keep `/metrics` blocked from the internet (`deny all`), as in
   `docs/server-deploy.md`.
 
@@ -306,7 +313,7 @@ sum by (target_service, path, status_code) (
 |---|---|---|---|
 | A | 1 and 2 | Prometheus reads the storefront's `/metrics` (Alloy remote write, or a private port) | ops |
 | B | 1 | Prometheus retention 31 days | ops (shared setting) |
-| C | 1 | nginx: pass `/vitals`, add `limit_req`, keep `/metrics` blocked | ops |
+| C | 1 | nginx: pass `/vitals`, keep `/metrics` blocked (the app rate limits `/vitals`) | ops |
 | D | 1 and 2 | Grafana folder and access for the 2 dashboards | ops + frontend |
 | E | 2 | Alloy ships the `frontenddev` rootless Docker logs to Loki | ops |
 | F | 2 | nginx: JSON access log + `X-Request-ID $request_id` | ops |

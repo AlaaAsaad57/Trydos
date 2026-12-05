@@ -247,8 +247,8 @@ by `MediaServing` (Vercel deployments ignore `Dockerfile` and `server.mjs`):
 | Item | State |
 |---|---|
 | nginx blocks `/metrics` | **No.** `/etc/nginx/conf.d/new-trydos.conf` has only `location /`, so `https://new-trydosv3.ramaaz.dev/metrics` is public. |
-| nginx `limit_req` for `/vitals` | No |
 | Prometheus reads `/metrics` | No. The port listens on `127.0.0.1` only. |
 | Alloy ships our logs to Loki | No. Alloy follows the `host`, `inventory` and `social` runtimes, not `frontenddev`. |
+| Only Cloudflare can reach nginx | No. A call straight to `212.68.36.107` with the storefront host name gets `200`, so a caller can skip Cloudflare and fake `CF-Connecting-IP`. |
 
-All four need the admin. The full list is in `docs/observability-ops-brief.md`.
+All of these need the admin. The `/vitals` rate limit is in the app (`utils/server/speedMetrics.mjs`), so nginx needs no `limit_req`. The full list is in `docs/observability-ops-brief.md`.
