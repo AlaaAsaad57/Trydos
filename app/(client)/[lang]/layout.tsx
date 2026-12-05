@@ -7,6 +7,7 @@ import localFont from "next/font/local";
 import { notFound } from "next/navigation";
 import { lang as langParam } from "next/root-params";
 import { SpeedInsights } from "@vercel/speed-insights/next";
+import SpeedMetricsReporter from "components/SpeedMetricsReporter";
 import Script from "next/script";
 import { GA_MEASUREMENT_ID } from "utils/gtag";
 import { IMAGE_FALLBACK_SCRIPT } from "utils/imageFallback";
@@ -222,7 +223,12 @@ export default async function RootLayout({ children, modal }) {
             `,
           }}
         />
-        <SpeedInsights />
+        {/* Our own server sends speed metrics to /vitals. Vercel keeps Speed Insights. */}
+        {process.env.NEXT_PUBLIC_SPEED_METRICS_ENDPOINT ? (
+          <SpeedMetricsReporter />
+        ) : (
+          <SpeedInsights />
+        )}
         <div className="site-container items-center">
           <div className="home-navbar z-999999996 duration-1000 max-w-[1365px] min-h-[98px]  px-[20px] pt-[52px] bg-white flex-row items-start w-full justify-start">
             <a href={`/`} aria-label="TryDos Home" data-pw="NavLogo">

@@ -6,6 +6,7 @@
 // `instrumentation.ts`) or affecting Vercel deployments:
 //   - GET /health  -> 200 {"status":"ok"} (fast liveness probe)
 //   - GET /metrics -> Prometheus text exposition format (HTTP + Node runtime)
+//   - POST /vitals -> 204; real-user speed metrics from the browser
 //   - X-Request-ID propagation via AsyncLocalStorage -> reqLogger & ServerFetch
 //   - One structured JSON log line per completed request on stdout/stderr
 
@@ -20,6 +21,7 @@ import {
   recordHttpMetric,
   writeStructuredLog,
 } from "./utils/server/httpObservability.mjs";
+import { handleSpeedMetricsRequest } from "./utils/server/speedMetrics.mjs";
 
 const dev = process.env.NODE_ENV !== "production";
 const hostname = process.env.HOSTNAME || "0.0.0.0";
@@ -103,6 +105,30 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(500, { "Content-Type": "text/plain; charset=utf-8" });
       res.end("Internal server error");
     }
+    return;
+  }
+
+  // Real-user speed metric beacons from the browser (web vitals). Handled
+  // before Next.js so the values reach the same registry as /metrics.
+  // Always answers 204.
+  if (method === "POST" && pathOnly === "/vitals") {
+    await handleSpeedMetricsRequest(req, res);
+    const durationNs = process.hrtime.bigint() - startNs;
+    const route = recordHttpMetric({
+      method,
+      url,
+      statusCode: res.statusCode,
+      durationSeconds: Number(durationNs) / 1e9,
+    });
+    logHttpResponse({
+      requestId,
+      method,
+      url,
+      route,
+      statusCode: res.statusCode,
+      durationMs: Number(durationNs) / 1e6,
+      userAgent: req.headers["user-agent"],
+    });
     return;
   }
 
