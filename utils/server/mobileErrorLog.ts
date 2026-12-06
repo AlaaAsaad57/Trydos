@@ -18,7 +18,12 @@ export async function postServerErrorLog(error: unknown) {
     const safeError = serializeUnknownForErrorLog(error ?? {});
     await fetch(process.env.GO_BACKEND_URL + "/mobile_error_log/store", {
       method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      // The body is JSON. Under a form content type the gateway finds no
+      // error_description and refuses the record with 422.
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
       body: JSON.stringify({
         error_description: JSON.stringify({
           platform: "\u{1F6D1}WEB\u{1F6D1}",
