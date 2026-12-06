@@ -16,7 +16,8 @@
 //   uid=422 st=500   that shopper's failures
 //
 // Anything with status >= 400 goes out through console.error, so Vercel marks
-// the row red and the "Level: Error" filter finds it too.
+// the row red and the "Level: Error" filter finds it too. A 200 whose body says
+// `isSuccessful: false` counts as a failure as well.
 //
 // OFF BY DEFAULT
 //   REQ_LOG=1       turn logging on
@@ -222,7 +223,12 @@ export async function logRequest(entry: ReqLogEntry): Promise<void> {
     } = entry;
 
     // status 0 is "the call never landed" (network error, abort, timeout).
-    const failed = status === 0 || status >= 400 || Boolean(error);
+    // Some services refuse inside an HTTP 200 ({ isSuccessful: false, message }).
+    // Count that as a failure too, so the line keeps the backend's message.
+    const refusedIn200 =
+      status < 400 && (responseBody as any)?.isSuccessful === false;
+    const failed =
+      status === 0 || status >= 400 || Boolean(error) || refusedIn200;
     const withBodies = failed || LOG_BODY_ON_SUCCESS;
 
     let id = userId != null ? String(userId) : "";
@@ -245,7 +251,7 @@ export async function logRequest(entry: ReqLogEntry): Promise<void> {
       const level =
         status === 0 || status >= 500 || Boolean(error)
           ? "error"
-          : status >= 400
+          : status >= 400 || refusedIn200
             ? "warn"
             : "info";
 

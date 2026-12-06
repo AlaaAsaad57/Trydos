@@ -107,3 +107,87 @@ describe("reqLogger structured JSON mode (LOG_FORMAT=json)", () => {
     }
   });
 });
+
+// Some services refuse inside an HTTP 200: `{ isSuccessful: false, message }`.
+// The stories service did this at sign-in on 2026-12-06 ("Table
+// 'story_db.otp_verifications' doesn't exist"). The line said only "200", with
+// no body, so the refusal could not be seen in the log.
+describe("reqLogger treats a 200 that says isSuccessful:false as a failure", () => {
+  const REFUSAL = {
+    isSuccessful: false,
+    code: 400,
+    message: "Table 'story_db.otp_verifications' doesn't exist",
+    data: null,
+  };
+
+  it("JSON mode: logs the refusal at warn level with the backend's message", async () => {
+    vi.stubEnv("LOG_FORMAT", "json");
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { logRequest } = await import("reqLogger");
+    await logRequest({
+      server: "stories",
+      url: "http://stories.test/api/v1/users/login",
+      method: "POST",
+      status: 200,
+      responseBody: REFUSAL,
+      userId: "1",
+    });
+
+    const line = String(logSpy.mock.calls[0]?.[0] ?? "");
+    expect(line, "the stories sign-in line was not written").not.toBe("");
+    const parsed = JSON.parse(line);
+    expect(
+      parsed.level,
+      "a stories 200 with isSuccessful:false was logged as a success",
+    ).toBe("warn");
+    expect(
+      parsed.response_body?.message,
+      "the stories refusal was logged without the backend's message",
+    ).toBe(REFUSAL.message);
+  });
+
+  it("text mode: writes the refusal to stderr with the backend's message", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { logRequest } = await import("reqLogger");
+    await logRequest({
+      server: "stories",
+      url: "http://stories.test/api/v1/users/login",
+      method: "POST",
+      status: 200,
+      responseBody: REFUSAL,
+      userId: "1",
+    });
+
+    const line = String(errorSpy.mock.calls[0]?.[0] ?? "");
+    expect(
+      line,
+      "a stories 200 with isSuccessful:false was not written as a failure (stderr)",
+    ).toContain("srv=stories");
+    expect(line, "the stories refusal line has no backend message").toContain(
+      "story_db.otp_verifications",
+    );
+  });
+
+  it("a real success still logs at info level and without its body", async () => {
+    vi.stubEnv("LOG_FORMAT", "json");
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const { logRequest } = await import("reqLogger");
+    await logRequest({
+      server: "stories",
+      url: "http://stories.test/api/v1/users/login",
+      method: "POST",
+      status: 200,
+      responseBody: { isSuccessful: true, data: { id: 7 } },
+      userId: "1",
+    });
+
+    const parsed = JSON.parse(String(logSpy.mock.calls[0]?.[0] ?? "{}"));
+    expect(parsed.level, "a stories success was not logged at info level").toBe("info");
+    expect(
+      parsed.response_body,
+      "a stories success logged its body while REQ_LOG_BODY is off",
+    ).toBeUndefined();
+  });
+});
