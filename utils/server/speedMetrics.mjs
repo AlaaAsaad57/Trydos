@@ -161,7 +161,13 @@ function headerValue(headers, name) {
   return Array.isArray(value) ? value[0] : value;
 }
 
+// CF-IPCountry is Cloudflare's own header only when the request came through
+// Cloudflare. A caller that skips Cloudflare can send any value, and every new
+// two-letter code would add series to /metrics. So the header counts only when
+// nginx's X-Real-IP is a Cloudflare edge (same rule as resolveSpeedClientIp).
 function resolveCountry(headers) {
+  const nginxPeer = plainIp(headerValue(headers, "x-real-ip"));
+  if (!nginxPeer || !isCloudflareEdge(nginxPeer)) return UNKNOWN_COUNTRY;
   const raw = String(headerValue(headers, "cf-ipcountry") ?? "").toUpperCase();
   return COUNTRY_RE.test(raw) && raw !== UNKNOWN_COUNTRY ? raw : UNKNOWN_COUNTRY;
 }

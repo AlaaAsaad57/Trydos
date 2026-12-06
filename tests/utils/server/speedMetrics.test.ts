@@ -42,7 +42,14 @@ function send(
 ) {
   recordSpeedBatch({
     body: typeof payload === "string" ? payload : JSON.stringify(payload),
-    headers: { "user-agent": MOBILE_UA, "cf-ipcountry": "SY", ...headers },
+    // The normal path: the visitor came through Cloudflare, so nginx's
+    // X-Real-IP is a Cloudflare edge and CF-IPCountry is Cloudflare's own.
+    headers: {
+      "user-agent": MOBILE_UA,
+      "x-real-ip": CLOUDFLARE_EDGE,
+      "cf-ipcountry": "SY",
+      ...headers,
+    },
   });
 }
 
@@ -147,6 +154,36 @@ describe("speed metrics handler — recording", () => {
         `country header ${JSON.stringify(country)} should be stored as XX`,
       ).toContain('web_vital_lcp_seconds_count{country="XX",device="mobile"} 1');
     }
+  });
+
+  it("ignores CF-IPCountry from a caller that skipped Cloudflare", async () => {
+    // The server's own IP answers without Cloudflare. There a caller can send
+    // any CF-IPCountry, and 676 fake two-letter codes would add about 100,000
+    // series to /metrics.
+    send(
+      { path: "/sy-en", metrics: [{ name: "LCP", value: 2000 }] },
+      { "x-real-ip": VISITOR, "cf-ipcountry": "QZ" },
+    );
+    const text = await metricText("web_vital_lcp_seconds");
+    expect(
+      text,
+      "a country header from a caller that skipped Cloudflare became a label",
+    ).not.toContain('country="QZ"');
+    expect(
+      text,
+      "a caller that skipped Cloudflare should be counted under country XX",
+    ).toContain('web_vital_lcp_seconds_count{country="XX",device="mobile"} 1');
+  });
+
+  it("ignores CF-IPCountry when nginx is not in front (local run)", async () => {
+    send(
+      { path: "/sy-en", metrics: [{ name: "LCP", value: 2000 }] },
+      { "x-real-ip": undefined, "cf-ipcountry": "QZ" },
+    );
+    expect(
+      await metricText("web_vital_lcp_seconds"),
+      "with no nginx in front, the country header should not be trusted",
+    ).toContain('web_vital_lcp_seconds_count{country="XX",device="mobile"} 1');
   });
 
   it("device is desktop unless the user agent looks like a phone", async () => {
