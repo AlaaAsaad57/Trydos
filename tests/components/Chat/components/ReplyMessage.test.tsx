@@ -42,6 +42,15 @@ describe("ReplyMessage", () => {
     expect(content.className, `a ${type} reply was not laid out inline`).toContain("inline-flex");
   });
 
+  // AC-16 (_specs/media-paths-without-host).
+  it("AC-16: shows a replied photo saved as a path from the media base", async () => {
+    await mount({ message_type: { name: "ImageMessage" }, message_files: [{ file_path: "/chat/file/p.png" }] });
+    expect(
+      decodeURIComponent(screen.getByAltText("Image").getAttribute("src") ?? ""),
+      "the reply preview of a photo saved as a path did not load from the media base",
+    ).toContain("https://example.com/chat/file/p.png");
+  });
+
   it("shows nothing for a type it does not know", async () => {
     const { content } = await mount({ message_type: { name: "Sticker" } });
     expect(content.textContent, "an unknown type showed text").toBe("");

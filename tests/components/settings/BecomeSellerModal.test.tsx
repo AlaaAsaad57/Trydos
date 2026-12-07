@@ -386,7 +386,6 @@ describe("documents", () => {
     [{ success: true, data: { url: "https://example.com/c", key: "p3" } }, "p3"],
     [{ success: true, data: { url: "https://example.com/d" }, file_path: "p4" }, "p4"],
     [{ success: true, data: { url: "https://example.com/e" }, key: "p5" }, "p5"],
-    [{ success: true, data: { url: "https://example.com/f?sig=2" } }, "https://example.com/f"],
   ])("reads the stored path from every answer shape (%o)", async (reply, path) => {
     presignReplies = [reply];
     await openForm();
@@ -410,6 +409,26 @@ describe("documents", () => {
       expect(notifications.showErrorNotification, `the failed presign did not say "${message}"`).toHaveBeenCalledWith(message),
     );
     expect(screen.getByText("No Documents Uploaded"), "a failed upload still listed a document").toBeInTheDocument();
+  });
+
+  // AC-7 (_specs/media-paths-without-host): the presigned storage URL is never
+  // saved as the document path. It used to be the last fallback, so a reply with
+  // no path field saved "https://example.com/f" (the URL without its query).
+  it("AC-7: a presign reply with no path shows an error and adds no document", async () => {
+    presignReplies = [{ success: true, data: { url: "https://example.com/f?sig=2" } }];
+    await openForm();
+    await uploadOneDocument(userEvent.setup());
+    await waitFor(() =>
+      expect(
+        notifications.showErrorNotification,
+        "a presign reply with no path did not tell the user the upload failed",
+      ).toHaveBeenCalledWith("Failed To Upload Document"),
+    );
+    expect(
+      screen.queryByText("https://example.com/f"),
+      "the presigned storage URL was saved as the document path",
+    ).not.toBeInTheDocument();
+    expect(screen.getByText("No Documents Uploaded"), "a reply with no path still added a document").toBeInTheDocument();
   });
 
   it("reports a refused file PUT and a PUT that throws", async () => {

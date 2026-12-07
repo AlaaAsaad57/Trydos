@@ -73,6 +73,16 @@ describe("FileMessage", () => {
     expect(p.setOpen, "leaving did not close the menu").toHaveBeenLastCalledWith(false);
   });
 
+  // AC-15 / AC-17 (_specs/media-paths-without-host).
+  it("AC-15: links a document saved as a path to the media base, then asks for a download", async () => {
+    await mount({ message_files: [{ file_path: "/chat/file/f.pdf" }] });
+    const link = document.querySelector("a.file-msg") as HTMLAnchorElement;
+    expect(
+      link.getAttribute("href"),
+      "the download link of a document saved as a path must be media base + path + download=1",
+    ).toBe("https://example.com/chat/file/f.pdf?download=1");
+  });
+
   it("shows a spinner while the file is still uploading", async () => {
     await mount({ mid: "m1" });
     expect(document.querySelector('img[src="/icons/chat/down.svg"]'), "an uploading file showed the download arrow").toBeNull();

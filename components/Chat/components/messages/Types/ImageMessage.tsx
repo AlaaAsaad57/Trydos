@@ -7,6 +7,7 @@ import OptionsMenu from "../../OptionsMenu";
 import MessageMarks from "../MessageMarks";
 import CancelUploadButton from "../CancelUploadButton";
 import AutoSaveVeil from "../AutoSaveVeil";
+import { toMediaUrl } from "utils/mediaUrl";
 
 function ImageMessage({
   setOpen,
@@ -35,6 +36,9 @@ function ImageMessage({
 }) {
   const user = getUserChat();
   const { setForwardMessage, setReplyMessage, activeChat } = useAppStore();
+  // A file saved as a path loads from the media base; the stored value (which a
+  // forward copies) stays as it is (_specs/media-paths-without-host).
+  const fileUrl = toMediaUrl(message_files?.[0]?.file_path);
   const showTextAvatar = React.useMemo(() => {
     if (!activeChat) return false;
     const member = activeChat.channel_members.find(
@@ -105,11 +109,11 @@ function ImageMessage({
         <CancelUploadButton mid={mid} className="play-vid-icon" />
         <img
           alt="user"
-          onClick={() => setImg(message_files?.[0]?.file_path)}
+          onClick={() => setImg(fileUrl)}
           className="message-img"
-          src={message_files?.[0]?.file_path}
+          src={fileUrl}
         />
-        <AutoSaveVeil filePath={message_files?.[0]?.file_path} />
+        <AutoSaveVeil filePath={fileUrl} />
 
         {is_from_sender ? (
           <div className="message-date">
@@ -143,7 +147,7 @@ function ImageMessage({
         DeleteModal={DeleteModal}
         isSender={true}
         setImg={() => {
-          setImg(message_files[0]?.file_path);
+          setImg(fileUrl);
         }}
         setDelete={(e) => setDelete(e)}
         deleteMessage={(e) => DeleteMessage(channel_id, id, e)}

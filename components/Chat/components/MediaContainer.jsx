@@ -4,6 +4,7 @@ import { translateFunction } from "utils/functions";
 import filePng from "../../../public/images/filePng.png";
 import Image from "next/image";
 import { downloadFile } from "components/Chat/downloadFile";
+import { toMediaUrl } from "utils/mediaUrl";
 // A tap on a photo or a video opens the same full-screen viewer the chat uses
 // (`onOpenImage` / `onOpenVideo`). A tap on a file saves it on the user's
 // machine, the same as the file bubble in the chat.
@@ -53,17 +54,17 @@ function MediaContainer({ id, mediaFiles, onOpenImage, onOpenVideo }) {
         {media === "ImageMessage" &&
           mediaFiles?.image_messages?.map((image, index) => (
             <a
-              href={image.message_files[0]?.file_path}
+              href={toMediaUrl(image.message_files[0]?.file_path)}
               key={index}
               data-pw="media-image"
               onClick={(e) => {
                 e.preventDefault();
-                onOpenImage?.(image.message_files[0]?.file_path);
+                onOpenImage?.(toMediaUrl(image.message_files[0]?.file_path));
               }}
             >
               <Image
                 className="max-h-full"
-                src={image.message_files[0]?.file_path}
+                src={toMediaUrl(image.message_files[0]?.file_path)}
                 width={100}
                 height={130}
                 alt="Image"
@@ -74,17 +75,17 @@ function MediaContainer({ id, mediaFiles, onOpenImage, onOpenVideo }) {
           mediaFiles?.video_messages?.map((image, index) => (
             <a
               key={index}
-              href={image.message_files[0]?.file_path}
+              href={toMediaUrl(image.message_files[0]?.file_path)}
               data-pw="media-video"
               onClick={(e) => {
                 e.preventDefault();
-                onOpenVideo?.(image.message_files[0]?.file_path);
+                onOpenVideo?.(toMediaUrl(image.message_files[0]?.file_path));
               }}
             >
               <video
                 className="max-h-full"
                 autoPlay={false}
-                src={image.message_files[0]?.file_path}
+                src={toMediaUrl(image.message_files[0]?.file_path)}
                 width={100}
                 height={130}
               ></video>
@@ -94,12 +95,12 @@ function MediaContainer({ id, mediaFiles, onOpenImage, onOpenVideo }) {
           mediaFiles?.file_messages?.map((image, index) => (
             <a
               key={index}
-              href={image.message_files[0]?.file_path}
+              href={toMediaUrl(image.message_files[0]?.file_path)}
               download
               data-pw="media-file"
               onClick={(e) => {
                 e.preventDefault();
-                downloadFile(image.message_files[0]?.file_path);
+                downloadFile(toMediaUrl(image.message_files[0]?.file_path));
               }}
             >
               <Image

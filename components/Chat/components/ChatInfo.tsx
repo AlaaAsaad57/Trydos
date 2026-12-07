@@ -30,6 +30,7 @@ import { LogError, translateFunction } from "utils/functions";
 import { deleteChat as DeleteChatAction } from "store/chat/actions";
 import { fetchData } from "utils/fetchData";
 import { REQUESTS_DATA } from "utils/Requests";
+import { toMediaUrl } from "utils/mediaUrl";
 function ChatInfo({
   activeChat,
   cancel,
@@ -330,14 +331,14 @@ function ChatInfo({
                   key={index}
                   data-pw="chat-info-gallery-image"
                   onClick={() =>
-                    setPreviewImg(image.message_files[0]?.file_path ?? null)
+                    setPreviewImg(toMediaUrl(image.message_files[0]?.file_path) ?? null)
                   }
                 >
                   {/* A native image drag would stop the mouse drag of the row. */}
                   <Image
                     className="max-h-[140px]"
                     width={100}
-                    src={image.message_files[0]?.file_path}
+                    src={toMediaUrl(image.message_files[0]?.file_path)}
                     height={130}
                     objectFit="cover"
                     objectPosition="center"

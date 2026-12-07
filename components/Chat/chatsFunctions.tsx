@@ -3,6 +3,7 @@ import { useAppStore } from "store";
 import { SendMessage } from "store/chat/actions";
 import { getUserChat, LogError, translateFunction } from "utils/functions";
 import { GetTicket } from "utils/UploadUtils";
+import { toMediaPath } from "utils/mediaUrl";
 
 export const getUser: any = () => {
   return useAppStore.getState().userChat;
@@ -700,8 +701,13 @@ export const upload = async (file, signal?: AbortSignal) => {
     file,
     signal,
   );
-  if (response && response.code === 200 && response.data?.file_path) {
-    a = response.data.file_path;
+  // The chat backend gets a path with no host (_specs/media-paths-without-host):
+  // the media server's `path`, or the path of `file_path` on a known media host.
+  // A file_path on any other host is not sent at all.
+  const storedPath =
+    toMediaPath(response?.data?.path) ?? toMediaPath(response?.data?.file_path);
+  if (response && response.code === 200 && storedPath) {
+    a = storedPath;
     b = currentFile.name;
     return { path: a, name: b };
   } else {

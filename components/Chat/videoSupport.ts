@@ -1,3 +1,5 @@
+import { toMediaUrl } from "utils/mediaUrl";
+
 // Which chat attachments the app accepts, and how a sent file becomes a message
 // type.
 //
@@ -124,5 +126,8 @@ export function pickMessageType(file: File): ChatMessageType {
  */
 export function toDownloadUrl(url: string): string {
   if (!url) return url;
-  return `${url}${url.includes("?") ? "&" : "?"}download=1`;
+  // A file saved as a path gets the media base first, then download=1
+  // (_specs/media-paths-without-host, FR-10). A full URL is not changed.
+  const full = String(toMediaUrl(url));
+  return `${full}${full.includes("?") ? "&" : "?"}download=1`;
 }

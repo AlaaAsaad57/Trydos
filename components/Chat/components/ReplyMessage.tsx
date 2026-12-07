@@ -1,6 +1,7 @@
 import { getConfiguredImage, translateFunction } from "utils/functions";
 import Image from "next/image";
 import { GetImageUrl } from "utils/tinyUtils";
+import { toMediaUrl } from "utils/mediaUrl";
 function ReplyMessage({ message, cancel }) {
   const showContent = () => {
     if (message.message_type.name === "ShareProduct") {
@@ -31,7 +32,7 @@ function ReplyMessage({ message, cancel }) {
       return (
         <>
           <Image
-            src={message?.message_files[0]?.file_path}
+            src={toMediaUrl(message?.message_files[0]?.file_path)}
             width={26}
             height={20}
             alt="Image"

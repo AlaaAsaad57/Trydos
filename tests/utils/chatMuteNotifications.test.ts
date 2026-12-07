@@ -956,7 +956,23 @@ describe("foreground handler — chat message pushes", () => {
     );
     const call = showChatNotification.mock.calls[0];
     expect(call?.[1], "the preview text is wrong").toBe(preview);
-    expect(call?.[5], "the file picture is missing").toBe("f.png");
+    // A file value with no host is shown from the media base (_specs/media-paths-without-host, FR-6).
+    expect(call?.[5], "the file picture is missing or not on the media base").toBe("https://example.com/f.png");
+  });
+
+  // AC-21 (_specs/media-paths-without-host): the notification for a chat photo
+  // saved as a path shows the picture from the media base.
+  it("AC-21: a chat push with a path file shows the image from the media base", async () => {
+    seedSpyStore({ data: [knownChat] });
+    await handle(
+      message({ message_type: { name: "ImageMessage" }, message_files: [{ file_path: "/chat/file/n.jpg" }] }),
+    );
+    const call = showChatNotification.mock.calls[0];
+    expect(call, "a chat photo raised no notification toast").toBeTruthy();
+    expect(
+      call?.[5],
+      "the notification of a chat photo saved as a path did not show the picture from the media base",
+    ).toBe("https://example.com/chat/file/n.jpg");
   });
 
   it("shows 'Shared a product' for a shared product, and cuts long text", async () => {
@@ -1343,4 +1359,3 @@ describe("foreground handler — service worker messages", () => {
     delete (navigator as any).serviceWorker;
   });
 });
-

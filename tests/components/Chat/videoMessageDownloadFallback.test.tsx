@@ -214,6 +214,24 @@ describe("the rest of a chat video bubble", () => {
     return { p, spies };
   }
 
+  // AC-15 (_specs/media-paths-without-host): a video saved as a path loads from
+  // the media base, the viewer gets the full address, and the menu too.
+  it("AC-15: plays a video saved as a path from the media base", async () => {
+    const { p } = await mountBubble({ message_files: [{ file_path: "/chat/file/6f2a-clip.mp4" }] });
+    expect(
+      document.querySelector("video")?.getAttribute("src"),
+      "a chat video saved as a path did not load from the media base",
+    ).toBe("https://example.com/chat/file/6f2a-clip.mp4");
+    fireEvent.click(playButton()!);
+    expect(p.setVid, "the play button did not open the full address of a path video").toHaveBeenCalledWith(
+      "https://example.com/chat/file/6f2a-clip.mp4",
+    );
+    bubble.menu.setImg();
+    expect(p.setVid, "the menu's eye did not open the full address of a path video").toHaveBeenLastCalledWith(
+      "https://example.com/chat/file/6f2a-clip.mp4",
+    );
+  });
+
   it("plays on the play button, opens the menu on a tap, and shows the forward mark", async () => {
     const { p } = await mountBubble();
     fireEvent.click(playButton()!);

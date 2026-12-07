@@ -73,6 +73,29 @@ describe("ImageMessage", () => {
     expect(p.setOpen, "leaving did not close the menu").toHaveBeenLastCalledWith(false);
   });
 
+  // AC-15 (_specs/media-paths-without-host): a photo saved as a path loads from
+  // the media base; the forward still carries the stored path.
+  it("AC-15: loads a photo saved as a path from the media base", async () => {
+    const { p, spies } = await mount({ message_files: [{ file_path: "/chat/file/p.png" }] });
+    expect(
+      screen.getByAltText("user").getAttribute("src"),
+      "a chat photo saved as a path did not load from the media base",
+    ).toBe("https://example.com/chat/file/p.png");
+    fireEvent.click(screen.getByAltText("user"));
+    expect(p.setImg, "the viewer did not get the full address of a path photo").toHaveBeenCalledWith(
+      "https://example.com/chat/file/p.png",
+    );
+    h.menu.setImg();
+    expect(p.setImg, "the menu's eye did not open the full address of a path photo").toHaveBeenLastCalledWith(
+      "https://example.com/chat/file/p.png",
+    );
+    h.menu.forward();
+    expect(
+      spies.setForwardMessage.mock.calls[0][0].message_files,
+      "a forward must copy the stored path, not a full address",
+    ).toEqual([{ file_path: "/chat/file/p.png" }]);
+  });
+
   it("shows the receive time on someone else's photo and no avatar mid-run", async () => {
     await mount({ is_from_sender: false, type: "middle-chat", openMenu: false }, null);
     expect(document.querySelector(".other-date")?.textContent, "the time was not shown").toBe("08:05");

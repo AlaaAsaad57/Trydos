@@ -185,6 +185,42 @@ describe("upload — when the media server refuses", () => {
   });
 });
 
+// Media paths without the host (_specs/media-paths-without-host). The chat
+// backend must get a path such as "/chat/file/9f2c.jpg", never a host.
+describe("upload — the path it returns for the chat backend", () => {
+  const answer = (data: Record<string, unknown>) =>
+    server.use(http.post(UPLOAD_URL, () => HttpResponse.json({ isSuccessful: true, code: 200, data })));
+
+  it("AC-3: returns data.path when the media server sends it", async () => {
+    answer({ path: "/chat/file/9f2c.jpg", file_path: "https://new-media.ramaaz.dev/chat/file/9f2c.jpg" });
+    const { upload } = await import("components/Chat/chatsFunctions");
+    const result = await upload(fileOfSize(10, "a.jpg"));
+    expect(result.path, "the chat message did not get the media server's data.path").toBe("/chat/file/9f2c.jpg");
+  });
+
+  it("AC-4: strips a known media host from file_path and keeps the query", async () => {
+    answer({ file_path: "https://new-media.ramaaz.dev/chat/file/9f2c.jpg?v=2" });
+    const { upload } = await import("components/Chat/chatsFunctions");
+    const first = await upload(fileOfSize(10, "a.jpg"));
+    expect(first.path, "the host of a known media URL was not removed, or the query was lost").toBe(
+      "/chat/file/9f2c.jpg?v=2",
+    );
+
+    answer({ file_path: "http://media_server.ramaaz.dev:8080/chat/file/old.mp4" });
+    const second = await upload(fileOfSize(10, "b.mp4"));
+    expect(second.path, "an old media host with http and a port was not removed").toBe("/chat/file/old.mp4");
+  });
+
+  it("AC-5: fails for a file_path on an unknown host, so no message is sent with it", async () => {
+    answer({ file_path: "https://evil.example/chat/file/9f2c.jpg" });
+    const { upload } = await import("components/Chat/chatsFunctions");
+    await expect(
+      upload(fileOfSize(10, "a.jpg")),
+      "a chat file on another site was accepted for the chat backend",
+    ).rejects.toThrow("Failed to Upload file");
+  });
+});
+
 describe("upload — when the sender cancels", () => {
   it("stops the request to the media server and does not report it as an error", async () => {
     // The media server holds the request open, like a large file on a slow
