@@ -92,6 +92,9 @@ class ChatService {
       if (!res.success) {
         throw new Error(res.message);
       }
+      // Count the chat share the same way the app shares count it
+      // (ShareOptions.tsx). The count call does not block the share.
+      this.countChatShare(product?.product_id);
       await this.getChats("share");
       trackPosthog(CHAT_EVENTS.CHAT_PRODUCT_SHARED, {
         product_id: product?.id,
@@ -109,6 +112,31 @@ class ChatService {
       });
       showErrorNotification(translate("Product Share error", language));
       throw new Error(e);
+    }
+  }
+  // Adds one share to the product's share count, however many people got
+  // the product. A failure is logged only: the product message is already sent.
+  async countChatShare(productId) {
+    try {
+      const res = await fetchData({
+        url: "/api/v1/elasticsearch/share_product_on_apps",
+        reqTitle: REQUESTS_DATA.SHARE_SOCIAL,
+        method: "POST",
+        server: "chat",
+        body: JSON.stringify({
+          app_name: "chat",
+          product_id: productId,
+          shared_count: 1,
+        }),
+      });
+      if (!res.success) {
+        throw new Error(res.message);
+      }
+    } catch (e) {
+      LogServerError({
+        error: e,
+        scenario: "Error In countChatShare in services/chat",
+      });
     }
   }
   // Answers whether the chat backend kept the token, so the caller can try

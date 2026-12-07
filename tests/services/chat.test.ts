@@ -195,11 +195,53 @@ describe("ShareProduct", () => {
     expect(callback, "the caller was not called back").toHaveBeenCalled();
   });
 
+  it("a chat share adds to the product's share count, like an app share", async () => {
+    seed();
+    fetchData.mockImplementation(async (p: any) =>
+      p.url.includes("share_product") ? { success: true } : { success: true, data: { channels: [], pinned_channels: [] } },
+    );
+    await chat.ShareProduct({ userId: [THEM, 30], product: { product_id: 1, slug: "s" }, callback: vi.fn() });
+    const countCall = fetchData.mock.calls.find(([p]) => p.url === "/api/v1/elasticsearch/share_product_on_apps")?.[0];
+    expect(countCall, "the chat share did not call share_product_on_apps on the chat backend").toBeDefined();
+    expect(countCall.server, "the share count did not go to the chat backend").toBe("chat");
+    expect(JSON.parse(countCall.body), "the share count body is wrong (want app chat, product 1, one share for 2 receivers)").toEqual({
+      app_name: "chat",
+      product_id: 1,
+      shared_count: 1,
+    });
+  });
+
+  it("a failed share count is logged but the share still succeeds", async () => {
+    seed();
+    fetchData.mockImplementation(async (p: any) =>
+      p.url.includes("share_product_on_apps")
+        ? { success: false, message: "count down" }
+        : p.url.includes("share_product")
+          ? { success: true }
+          : { success: true, data: { channels: [], pinned_channels: [] } },
+    );
+    const callback = vi.fn();
+    await chat.ShareProduct({ userId: [THEM], product: { product_id: 1 }, callback });
+    expect(showSuccess, "a failed share count hid the share success").toHaveBeenCalledWith("Product is Shared Successfully");
+    expect(callback, "a failed share count stopped the caller callback").toHaveBeenCalled();
+    expect(showError, "a failed share count showed an error to the shopper").not.toHaveBeenCalled();
+    await vi.waitFor(() =>
+      expect(
+        logServerError.mock.calls.some(([a]) => a?.error?.message === "count down"),
+        "the failed share count was not logged",
+      ).toBe(true),
+    );
+  });
+
   it("a refused share tells the shopper and throws", async () => {
     seed();
     fetchData.mockResolvedValue({ success: false, message: "no share" });
     await expect(chat.ShareProduct({ userId: [1], product: {}, callback: vi.fn() }), "a refused share did not throw").rejects.toThrow();
     expect(showError, "the shopper was not told the share failed").toHaveBeenCalledWith("Product Share error");
+    expect(
+      fetchData.mock.calls.some(([p]) => p.url.includes("share_product_on_apps")),
+      "a refused chat share still added to the share count",
+    ).toBe(false);
   });
 });
 

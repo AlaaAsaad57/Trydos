@@ -42,6 +42,7 @@ Any shopper who wants to send a product to someone.
 |------|-------|
 | External share log | `POST /api/v1/elasticsearch/share_product_on_apps` (`{ app_name, product_id, shared_count: 1 }`, `server: "chat"`) |
 | In-app send | `chat.ShareProduct({ userId: <selected>, product: {…} })` (`services/chat.ts`) |
+| In-app share count | After a successful in-app send, `chat.countChatShare` posts `share_product_on_apps` with `{ app_name: "chat", product_id, shared_count: 1 }` (one per share, however many receivers) |
 | Contacts + chats | `getContactsForSharing` (merges contacts with active chat channels) |
 | Analytics | GA `SHARE_CONTENT` (external) / internal chat-share event |
 
