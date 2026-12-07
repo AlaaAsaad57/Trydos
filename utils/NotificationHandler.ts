@@ -19,6 +19,7 @@ import { isChannelMutedForMe } from "./chatMute";
 import { autoSaveIncomingMedia } from "components/Chat/autoDownload";
 
 import auth from "services/auth";
+import { toMediaUrl } from "utils/mediaUrl";
 import {
   MARKET_NOTIFICATION_RECEIVED_EVENT,
   OPEN_DELIVERY_CHAT_EVENT,
@@ -759,7 +760,9 @@ class ForegroundNotificationHandler {
     const messageType = messageData?.message_type?.name;
 
     if (messageFiles.length > 0) {
-      messageImage = messageFiles[0]?.file_path || messageFiles[0]?.url;
+      // A file saved as a path is shown from the media base
+      // (_specs/media-paths-without-host).
+      messageImage = toMediaUrl(messageFiles[0]?.file_path || messageFiles[0]?.url);
       messagePreview = getMessageNotificationPreview(messageType);
     } else if (messageData?.message_content?.content) {
       if (messageType?.includes("ShareProduct")) {

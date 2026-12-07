@@ -9,6 +9,7 @@ import { downloadFile } from "components/Chat/downloadFile";
 import MessageMarks from "../MessageMarks";
 import CancelUploadButton from "../CancelUploadButton";
 import AutoSaveVeil from "../AutoSaveVeil";
+import { toMediaUrl } from "utils/mediaUrl";
 function VideoMessage({
   setOpen,
   setDelete,
@@ -41,7 +42,8 @@ function VideoMessage({
   // Chrome and Firefox cannot decode HEVC on Windows or Android. So we wait for
   // the decoder to refuse the file and then offer the file itself instead.
   const [cannotPlay, setCannotPlay] = React.useState(false);
-  const filePath = message_files?.[0]?.file_path;
+  // A file saved as a path loads from the media base (_specs/media-paths-without-host).
+  const filePath = toMediaUrl(message_files?.[0]?.file_path);
   const showTextAvatar = React.useMemo(() => {
     if (!activeChat) return false;
     const member = activeChat.channel_members.find(
@@ -177,7 +179,7 @@ function VideoMessage({
         isSender={true}
         isPrivate={isPrivate}
         setImg={() => {
-          setVid(message_files[0]?.file_path);
+          setVid(filePath);
         }}
         message={{
           sender_user_id,

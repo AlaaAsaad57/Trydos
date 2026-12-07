@@ -77,6 +77,23 @@ beforeEach(() => {
 });
 
 describe("AudioMessage", () => {
+  // AC-15 (_specs/media-paths-without-host).
+  it("AC-15: plays a voice note saved as a path from the media base", async () => {
+    const { audio } = await mount({ message_files: [{ file_path: "/chat/file/v.mp3" }] });
+    expect(audio.getAttribute("src"), "a voice note saved as a path did not load from the media base").toBe(
+      "https://example.com/chat/file/v.mp3",
+    );
+    expect(
+      audio.querySelector("source")?.getAttribute("src"),
+      "the <source> of a voice note saved as a path did not load from the media base",
+    ).toBe("https://example.com/chat/file/v.mp3");
+  });
+
+  it("AC-15: shows no player for the voice marker 'false'", async () => {
+    const { audio } = await mount({ message_files: [{ file_path: "false" }] });
+    expect(audio, "the 'false' marker was turned into an audio address").toBeNull();
+  });
+
   it("shows a spinner until the length is known, then the length", async () => {
     const { audio } = await mount();
     expect(document.querySelector(".player-time")?.textContent, "a time was shown before the audio loaded").toBe("");

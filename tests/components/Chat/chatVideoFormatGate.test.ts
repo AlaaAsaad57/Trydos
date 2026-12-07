@@ -205,6 +205,14 @@ describe("asking the media server for a download", () => {
       "the existing query was overwritten instead of extended",
     ).toBe("https://media.example.com/chat/file/abc.mov?v=2&download=1");
   });
+
+  // AC-17 (_specs/media-paths-without-host).
+  it("AC-17: puts the media base before a path, then download=1", () => {
+    expect(
+      toDownloadUrl("/chat/file/abc.mov"),
+      "a file saved as a path must be downloaded as media base + path + download=1, never a bare path",
+    ).toBe("https://example.com/chat/file/abc.mov?download=1");
+  });
 });
 
 describe("choosing the refusal wording for a video the chat cannot show", () => {

@@ -1,7 +1,7 @@
 // Pure helpers shared by server and client code. This file must stay free of
 // the statically-imported translation tables (utils/server/index.tsx) — client
 // components import from here so anything added below ships in client bundles.
-import { getMediaImageBaseUrl, getMediaVideoBaseUrl } from "utils/mediaUrl";
+import { getMediaImageBaseUrl, getMediaVideoBaseUrl, toMediaUrl } from "utils/mediaUrl";
 
 export const getConfiguredImage = ({
   src,
@@ -639,6 +639,8 @@ export function stripHtml(html: string) {
 
 export function getThumb(url, isVideo) {
   if (url) {
+    // A story saved as a path loads from the media base (_specs/media-paths-without-host).
+    url = toMediaUrl(url);
     if (isVideo) {
       return url.replace("/upload", "/upload/h_194/f_webp/q_auto:good");
     } else return url.replace("/upload", "/upload/h_194/f_webp/q_auto:good");

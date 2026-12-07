@@ -1,4 +1,5 @@
 import { toDownloadUrl } from "components/Chat/videoSupport";
+import { toMediaUrl } from "utils/mediaUrl";
 
 // Saves a chat attachment on the user's machine, without opening a tab.
 //
@@ -65,6 +66,9 @@ export async function downloadFile(
   fileName?: string,
 ): Promise<DownloadResult> {
   if (!url || typeof document === "undefined") return "none";
+  // A file saved as a path is fetched from the media base
+  // (_specs/media-paths-without-host). A full URL is not changed.
+  url = String(toMediaUrl(url));
   const name = fileName || fileNameFromUrl(url);
   try {
     const response = await fetch(url);

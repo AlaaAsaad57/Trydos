@@ -646,6 +646,53 @@ describe("Stories section — viewing a story", () => {
   });
 });
 
+// AC-14: stories saved as a path (no host) load from the media base, in the list
+// and in the preview; an old full URL is shown as it is stored.
+describe("Stories section — stories saved as a path", () => {
+  it("AC-14: the story list and the preview load a path story from the media base", async () => {
+    getSellerStories.mockResolvedValue(
+      listAnswer([
+        story({ id: 1, photo_path: "/image/upload/stories/one.webp" }),
+        story({ id: 2, is_video: 1, photo_path: null, full_video_path: "/video/upload/stories/two.mp4" }),
+      ]),
+    );
+    await mount();
+    const thumb = await screen.findByAltText("Story thumbnail");
+    expect(thumb.getAttribute("src"), "the picture thumbnail of a path story did not load from the media base").toBe(
+      "https://example.com/image/upload/stories/one.webp",
+    );
+    const cards = document.querySelectorAll('[data-pw="seller-story-card"] > button');
+    expect(
+      cards[1].querySelector("video")?.getAttribute("src"),
+      "the video thumbnail of a path story did not load from the media base",
+    ).toBe("https://example.com/video/upload/stories/two.mp4");
+
+    await userEvent.click(cards[0] as HTMLElement);
+    expect(
+      screen.getByAltText("Story").getAttribute("src"),
+      "the picture preview of a path story did not load from the media base",
+    ).toBe("https://example.com/image/upload/stories/one.webp");
+    await userEvent.click(screen.getByRole("button", { name: "Close" }));
+
+    await userEvent.click(cards[1] as HTMLElement);
+    expect(
+      document.body.querySelector("video[autoplay]")?.getAttribute("src"),
+      "the video preview of a path story did not load from the media base",
+    ).toBe("https://example.com/video/upload/stories/two.mp4");
+  });
+
+  it("AC-14: an old story saved with a full URL is shown as it is stored", async () => {
+    getSellerStories.mockResolvedValue(
+      listAnswer([story({ id: 1, photo_path: "https://old-media.example.org/stories/one.webp" })]),
+    );
+    await mount();
+    expect(
+      (await screen.findByAltText("Story thumbnail")).getAttribute("src"),
+      "the host of an old full-URL story was changed",
+    ).toBe("https://old-media.example.org/stories/one.webp");
+  });
+});
+
 describe("Stories section — Previous page", () => {
   it("asks for the page before after moving forward", async () => {
     getSellerStories.mockResolvedValue(listAnswer([story()], { current_page: 1, last_page: 2, total: 30 }));
@@ -865,7 +912,8 @@ describe("Stories section — adding a story", () => {
       SELLER_ID,
       USER_ID,
       {
-        file_path: "https://example.com/stories/new.png",
+        // AC-2: the media server's path, with no host.
+        file_path: "/stories/new.png",
         is_video: 0,
         link: "https://shop.example.com",
         product_id: 1,
@@ -875,6 +923,55 @@ describe("Stories section — adding a story", () => {
     ]);
     expect(getSellerStories.mock.calls.length, "the list should be loaded again").toBeGreaterThan(callsBefore);
     expect(document.querySelector('[data-pw="seller-story-upload"]'), "the upload window should close").toBeNull();
+  });
+
+  it("AC-2: sharing a video story saves the media server path, with no host", async () => {
+    const created: HTMLVideoElement[] = [];
+    const realCreate = document.createElement.bind(document);
+    vi.spyOn(document, "createElement").mockImplementation(((tag: string, opts?: any) => {
+      const el = realCreate(tag, opts);
+      if (tag === "video") created.push(el as HTMLVideoElement);
+      return el;
+    }) as any);
+    uploadStoryToMediaServer.mockResolvedValue({ url: "/video/upload/stories/new.mp4", durationSeconds: 20 });
+    saveSellerStory.mockResolvedValue({ success: true });
+
+    const input = await openUpload();
+    pick(input, new File(["v"], "short.mp4", { type: "video/mp4" }));
+    const clip = created.at(-1)!;
+    Object.defineProperty(clip, "duration", { value: 20 });
+    clip.onloadedmetadata!(new Event("loadedmetadata"));
+    await waitFor(() =>
+      expect(
+        document.querySelector('[data-pw="seller-story-upload"] video[controls]'),
+        "the short video was not previewed, so Share Story cannot be pressed",
+      ).toBeTruthy(),
+    );
+    await userEvent.click(screen.getByRole("button", { name: /Share Story/ }));
+
+    await waitFor(() => expect(saveSellerStory, "the video story was not saved on the stories backend").toHaveBeenCalled());
+    const saved = saveSellerStory.mock.calls[0][2];
+    expect(saved.file_path, "the video story was saved with something other than the media server path").toBe(
+      "/video/upload/stories/new.mp4",
+    );
+    expect(saved.file_path, "the video story was saved with a host").not.toContain("://");
+  });
+
+  it("refuses to save a story whose media address is on an unknown host", async () => {
+    uploadStoryToMediaServer.mockResolvedValue({ url: "https://evil.example/stories/new.png" });
+    saveSellerStory.mockResolvedValue({ success: true });
+    const input = await openUpload();
+    pick(input, png());
+    await userEvent.click(await screen.findByRole("button", { name: "crop-save" }));
+    await screen.findByAltText("Preview");
+    await userEvent.click(screen.getByRole("button", { name: /Share Story/ }));
+
+    await waitFor(() =>
+      expect(notificationMessages(), "a story on another site should be reported as a failed upload").toContain(
+        "Upload Failed Try Again",
+      ),
+    );
+    expect(saveSellerStory, "a story on another site was sent to the stories backend").not.toHaveBeenCalled();
   });
 
   it("keeps the window open and reports a refused save", async () => {

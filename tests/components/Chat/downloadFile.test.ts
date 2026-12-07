@@ -52,6 +52,22 @@ describe("downloadFile", () => {
     );
   });
 
+  // AC-17 (_specs/media-paths-without-host).
+  it("AC-17: fetches a file saved as a path from the media base, and falls back to media base + path", async () => {
+    const clicked = spyOnClicks();
+    const fetchSpy = vi.fn().mockRejectedValue(new TypeError("blocked by CORS"));
+    vi.stubGlobal("fetch", fetchSpy);
+
+    await downloadFile("/chat/file/a.pdf");
+
+    expect(fetchSpy, "a file saved as a path was not fetched from the media base").toHaveBeenCalledWith(
+      "https://example.com/chat/file/a.pdf",
+    );
+    expect(clicked[0]?.href, "the fallback link of a path file did not use the media base").toBe(
+      "https://example.com/chat/file/a.pdf?download=1",
+    );
+  });
+
   it("lets the browser save a very big file by link, without reading it into memory", async () => {
     const clicked = spyOnClicks();
     const blob = vi.fn(async () => new Blob(["x"]));

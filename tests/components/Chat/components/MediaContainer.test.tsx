@@ -77,3 +77,57 @@ describe("MediaContainer — a tap on an item", () => {
     expect(media.downloadFile, "a tap on a file did not download it").toHaveBeenCalledWith("https://example.com/f.pdf");
   });
 });
+
+// AC-16 (_specs/media-paths-without-host): files saved as a path load from the
+// media base in every tab, and a tap hands on the full address.
+describe("MediaContainer — files saved as a path", () => {
+  const pathLists = {
+    image_messages_count: 1,
+    video_messages_count: 1,
+    file_messages_count: 1,
+    image_messages: [{ message_files: [{ file_path: "/chat/file/i.png" }] }],
+    video_messages: [{ message_files: [{ file_path: "/chat/file/v.mp4" }] }],
+    file_messages: [{ message_files: [{ file_path: "/chat/file/f.pdf" }] }],
+  };
+
+  it("AC-16: photos, videos and files use the media base", async () => {
+    const onOpenImage = vi.fn();
+    const onOpenVideo = vi.fn();
+    media.downloadFile.mockClear();
+    await renderWithProviders(
+      <MediaContainer id={7} mediaFiles={pathLists} onOpenImage={onOpenImage} onOpenVideo={onOpenVideo} />,
+    );
+
+    const photo = document.querySelector('[data-pw="media-image"]') as HTMLAnchorElement;
+    expect(photo.getAttribute("href"), "a photo saved as a path did not link to the media base").toBe(
+      "https://example.com/chat/file/i.png",
+    );
+    expect(decodeURIComponent(photo.querySelector("img")?.getAttribute("src") ?? ""), "a photo saved as a path did not load from the media base").toContain(
+      "https://example.com/chat/file/i.png",
+    );
+    await userEvent.click(photo);
+    expect(onOpenImage, "the viewer did not get the full address of a path photo").toHaveBeenCalledWith(
+      "https://example.com/chat/file/i.png",
+    );
+
+    await userEvent.click(screen.getByText("Video"));
+    const clip = document.querySelector('[data-pw="media-video"]') as HTMLAnchorElement;
+    expect(clip.querySelector("video")?.getAttribute("src"), "a video saved as a path did not load from the media base").toBe(
+      "https://example.com/chat/file/v.mp4",
+    );
+    await userEvent.click(clip);
+    expect(onOpenVideo, "the viewer did not get the full address of a path video").toHaveBeenCalledWith(
+      "https://example.com/chat/file/v.mp4",
+    );
+
+    await userEvent.click(screen.getByText("File"));
+    const doc = document.querySelector('[data-pw="media-file"]') as HTMLAnchorElement;
+    expect(doc.getAttribute("href"), "a file saved as a path did not link to the media base").toBe(
+      "https://example.com/chat/file/f.pdf",
+    );
+    await userEvent.click(doc);
+    expect(media.downloadFile, "a file saved as a path was not downloaded from the media base").toHaveBeenCalledWith(
+      "https://example.com/chat/file/f.pdf",
+    );
+  });
+});

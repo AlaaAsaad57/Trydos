@@ -584,8 +584,14 @@ export default function BecomeSellerModal({ onClose }) {
         presignedRes?.data?.key ||
         presignedRes?.path ||
         presignedRes?.file_path ||
-        presignedRes?.key ||
-        uploadUrl.split("?")[0];
+        presignedRes?.key;
+
+      // The presigned storage URL is never saved as the path: it carries the
+      // storage host (_specs/media-paths-without-host, FR-5).
+      if (!uploadedPath) {
+        showErrorNotification(t("Failed to upload document"));
+        return;
+      }
 
       const doc = {
         type: newDocType,

@@ -7,6 +7,7 @@ import { DeleteMessage, getMessageStatus, getMessageTime } from "store/chat/chat
 import OptionsMenu from "../../OptionsMenu";
 import MessageMarks from "../MessageMarks";
 import CancelUploadButton from "../CancelUploadButton";
+import { toMediaUrl } from "utils/mediaUrl";
 
 // 1. Move helper outside to prevent re-declaration on every render
 const formatAudioTime = (seconds) => {
@@ -129,7 +130,7 @@ function AudioMessage({
               reminder={reminder}
             />
             <audio
-              key={message_files[0]?.file_path}
+              key={toMediaUrl(message_files[0]?.file_path)}
               onEnded={() => {
                 setPlay(false);
                 if (AudioRef.current) AudioRef.current.currentTime = 0;
@@ -138,9 +139,9 @@ function AudioMessage({
               onTimeUpdate={onTimeUpdate}
               controls={false}
               ref={AudioRef}
-              src={message_files[0]?.file_path}
+              src={toMediaUrl(message_files[0]?.file_path)}
             >
-              <source src={message_files[0]?.file_path} />
+              <source src={toMediaUrl(message_files[0]?.file_path)} />
             </audio>
             {(type === "first-chat" || type === "lonely") && (
               <div

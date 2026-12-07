@@ -483,14 +483,51 @@ describe("StoryService upload to the media server", () => {
       "https://trydos.com/p/1",
     );
     const body = JSON.parse((freshFetchData as any).mock.calls[0][0].body);
+    // AC-1: the stories backend gets the media server's path, with no host.
     expect(body, "the story sent to the stories backend is wrong").toEqual({
-      file_path: `${MEDIA}/v/1.mp4`,
+      file_path: "/v/1.mp4",
       video_duration_in_second: 9,
       is_video: 1,
       link: "https://trydos.com/p/1",
     });
     expect(endUpload, "the upload was not closed").toHaveBeenCalled();
     expect(out, "the new story was not returned").toEqual({ id: 44 });
+  });
+
+  it("AC-1: upload sends the stories backend the path the media server returned, with no host", async () => {
+    const service = await loadFresh();
+    const { fetchData: freshFetchData } = await import("utils/fetchData");
+    (freshFetchData as any).mockResolvedValue({ success: true, data: { id: 45 } });
+
+    fetchSpy.mockResolvedValueOnce({ ok: true, json: async () => ({ url: "/image/upload/stories/1.jpg" }) });
+    await service.upload(new File(["x"], "a.jpg", { type: "image/jpeg" }), () => {}, 0, () => {}, "");
+    const imageBody = JSON.parse((freshFetchData as any).mock.calls[0][0].body);
+    expect(imageBody.file_path, "a picture story was saved with something other than the media server path").toBe(
+      "/image/upload/stories/1.jpg",
+    );
+    expect(imageBody.file_path, "a picture story was saved with a host").not.toContain("://");
+
+    fetchSpy.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ url: "/video/upload/stories/1.mp4", durationSeconds: 5 }),
+    });
+    await service.upload(new File(["x"], "a.mp4", { type: "video/mp4" }), () => {}, 1, () => {}, "");
+    const videoBody = JSON.parse((freshFetchData as any).mock.calls[1][0].body);
+    expect(videoBody.file_path, "a video story was saved with something other than the media server path").toBe(
+      "/video/upload/stories/1.mp4",
+    );
+    expect(videoBody.file_path, "a video story was saved with a host").not.toContain("://");
+  });
+
+  it("upload refuses to save a story whose media address is on an unknown host", async () => {
+    const service = await loadFresh();
+    const { fetchData: freshFetchData } = await import("utils/fetchData");
+    fetchSpy.mockResolvedValueOnce({ ok: true, json: async () => ({ url: "https://evil.example/stories/1.jpg" }) });
+    await expect(
+      service.upload(new File(["x"], "a.jpg", { type: "image/jpeg" }), () => {}, 0, () => {}, ""),
+      "a story with a media address on another site did not fail",
+    ).rejects.toThrow("Media server upload failed");
+    expect(freshFetchData, "a story on another site was sent to the stories backend").not.toHaveBeenCalled();
   });
 
   it("reports and throws when the stories backend refuses the story, or returns nothing", async () => {
@@ -631,5 +668,41 @@ describe("StoryService helpers for the story viewer", () => {
       "https://x/upload/h_194/f_webp/q_auto:good/i.png",
     );
     expect(StoryServiceClass.getThumb("", false), "an empty address got a thumb").toBeUndefined();
+  });
+
+  // AC-11 / AC-13: the story ring, the story viewer and the chat story row show
+  // a story saved as a path from the plain media base.
+  it("AC-11: configureStory builds image and video slides from a path", () => {
+    const out = StoryServiceClass.configureStory({
+      name: "Shop",
+      stories: [
+        { id: 1, full_video_path: "/video/upload/stories/1.mp4" },
+        { id: 2, photo_path: "/image/upload/stories/2.jpg" },
+      ],
+    });
+    expect(out.stories[0].url, "a video story path did not load from the media base").toBe(
+      "https://example.com/video/upload/stories/1.mp4",
+    );
+    expect(out.stories[1].url, "a picture story path did not load from the media base").toBe(
+      "https://example.com/image/upload/w_720,c_lpad/f_auto/q_auto:good/stories/2.jpg",
+    );
+    expect(out.stories[1].url, "a picture story got /image/upload twice").not.toContain(
+      "/image/upload/image/upload",
+    );
+  });
+
+  it("AC-11 / AC-13: getThumb adds the media base to a path, and keeps a full URL", () => {
+    expect(
+      StoryServiceClass.getThumb("/video/upload/stories/1.mp4", true),
+      "the video thumbnail of a path story did not load from the media base",
+    ).toBe("https://example.com/video/upload/stories/1.mp4?target=snapshot");
+    expect(
+      StoryServiceClass.getThumb("/image/upload/stories/2.jpg", false),
+      "the picture thumbnail of a path story did not load from the media base",
+    ).toBe("https://example.com/image/upload/h_194/f_webp/q_auto:good/stories/2.jpg");
+    expect(
+      StoryServiceClass.getThumb("https://old-media.example.org/image/upload/a.jpg", false),
+      "the host of an old full-URL story was changed",
+    ).toBe("https://old-media.example.org/image/upload/h_194/f_webp/q_auto:good/a.jpg");
   });
 });

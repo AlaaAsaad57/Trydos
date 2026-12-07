@@ -1,4 +1,5 @@
 import { downloadFile, type DownloadResult } from "components/Chat/downloadFile";
+import { toMediaUrl } from "utils/mediaUrl";
 
 // Saves incoming chat media on the user's machine by itself, like the
 // auto-download in WhatsApp.
@@ -252,7 +253,10 @@ function newFilesOf(
 
   const files: string[] = [];
   for (const file of message.message_files ?? []) {
-    const filePath: string | undefined = file?.file_path;
+    // A file saved as a path is saved from the media base, and the same full
+    // address is the remembered key and the bubble's in-progress mark
+    // (_specs/media-paths-without-host).
+    const filePath = toMediaUrl(file?.file_path) as string | undefined;
     if (filePath && !wasAutoDownloaded(filePath) && !files.includes(filePath)) {
       files.push(filePath);
     }

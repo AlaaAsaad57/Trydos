@@ -7,7 +7,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { renderWithProviders } from "../../../render";
@@ -154,5 +154,30 @@ describe("ChatInfo — the layout on a phone", () => {
       parseFloat(room ?? "0"),
       `the drawer's bottom padding on a phone is "${room ?? "none"}", not more than the ${strip}px the browser bar covers, so the last row stays under the bar`,
     ).toBeGreaterThan(strip);
+  });
+});
+
+// AC-16 (_specs/media-paths-without-host): a photo saved as a path loads from the
+// media base in the media grid, and the preview gets the full address.
+describe("ChatInfo — media grid with a photo saved as a path", () => {
+  it("AC-16: the grid and the preview use the media base", async () => {
+    await mount(
+      chat({
+        message_counts: {
+          image_messages_count: 1,
+          image_messages: [{ message_files: [{ file_path: "/chat/file/g.png" }] }],
+        },
+      }),
+    );
+    const tile = document.querySelector('[data-pw="chat-info-gallery-image"]') as HTMLElement;
+    expect(
+      decodeURIComponent(tile.querySelector("img")?.getAttribute("src") ?? ""),
+      "a grid photo saved as a path did not load from the media base",
+    ).toContain("https://example.com/chat/file/g.png");
+    fireEvent.click(tile);
+    expect(
+      document.querySelector("a[download]")?.getAttribute("href"),
+      "the preview of a grid photo saved as a path did not use the media base",
+    ).toBe("https://example.com/chat/file/g.png?download=1");
   });
 });

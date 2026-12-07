@@ -3,6 +3,10 @@ import {
   getMediaImageBaseUrl,
   getMediaServerBaseUrl,
   getMediaVideoBaseUrl,
+  isKnownMediaHost,
+  KNOWN_MEDIA_HOSTS,
+  toMediaPath,
+  toMediaUrl,
 } from "utils/mediaUrl";
 
 afterEach(() => {
@@ -59,5 +63,131 @@ describe("mediaUrl helpers derive all media bases from NEXT_PUBLIC_MEDIA_SERVER_
       getMediaVideoBaseUrl(),
       "empty env should yield empty video base URL",
     ).toBe("");
+  });
+});
+
+// Media paths without the host (_specs/media-paths-without-host).
+// Backends store a path such as "/image/upload/stories/1.jpg"; the web adds the
+// media base only when it shows the file.
+describe("toMediaUrl — the media base is added only when a file is shown", () => {
+  const BASE = "https://new-media.example.com";
+
+  it("AC-8: adds the plain media base to a path, once, and keeps the query", () => {
+    vi.stubEnv("NEXT_PUBLIC_MEDIA_SERVER_BASE_URL", `${BASE}/`);
+
+    expect(
+      toMediaUrl("/image/upload/stories/1.jpg"),
+      "a story picture path should load from the plain media base",
+    ).toBe(`${BASE}/image/upload/stories/1.jpg`);
+    expect(
+      toMediaUrl("/image/upload/stories/1.jpg"),
+      "a story path must never get /image/upload a second time",
+    ).not.toContain("/image/upload/image/upload");
+    expect(
+      toMediaUrl("/video/upload/stories/1.mp4?target=story"),
+      "the ?target=story query of a story video must stay at the end",
+    ).toBe(`${BASE}/video/upload/stories/1.mp4?target=story`);
+    expect(
+      toMediaUrl("/chat/file/9f2c.jpg"),
+      "a chat file path should load from the plain media base",
+    ).toBe(`${BASE}/chat/file/9f2c.jpg`);
+    expect(
+      toMediaUrl("chat/file/9f2c.jpg"),
+      "a path with no leading slash should get exactly one slash",
+    ).toBe(`${BASE}/chat/file/9f2c.jpg`);
+  });
+
+  it("AC-9: leaves a full URL unchanged, on a known media host and on any other host", () => {
+    vi.stubEnv("NEXT_PUBLIC_MEDIA_SERVER_BASE_URL", BASE);
+
+    expect(
+      toMediaUrl("https://media_server.ramaaz.dev/chat/file/a.jpg"),
+      "an old record on a known media host must be shown as it is stored",
+    ).toBe("https://media_server.ramaaz.dev/chat/file/a.jpg");
+    expect(
+      toMediaUrl("https://res.cloudinary.com/x/image/upload/a.jpg"),
+      "a full URL on another host must be shown as it is stored (owner decision, OQ-9)",
+    ).toBe("https://res.cloudinary.com/x/image/upload/a.jpg");
+    expect(
+      toMediaUrl("http://media.example.org/a.jpg"),
+      "an http URL must be shown as it is stored",
+    ).toBe("http://media.example.org/a.jpg");
+  });
+
+  it("AC-10: leaves empty, null, undefined, 'false', data: and blob: values unchanged", () => {
+    vi.stubEnv("NEXT_PUBLIC_MEDIA_SERVER_BASE_URL", BASE);
+
+    expect(toMediaUrl(""), "an empty value must stay empty").toBe("");
+    expect(toMediaUrl(null), "null must stay null").toBeNull();
+    expect(toMediaUrl(undefined), "undefined must stay undefined").toBeUndefined();
+    expect(
+      toMediaUrl("false"),
+      "the voice message marker 'false' must not become a URL",
+    ).toBe("false");
+    expect(
+      toMediaUrl("data:image/png;base64,AAAA"),
+      "the base64 preview of a chat file that is still uploading must not change",
+    ).toBe("data:image/png;base64,AAAA");
+    expect(
+      toMediaUrl("blob:https://trydos.example/1234"),
+      "a blob: URL must not change",
+    ).toBe("blob:https://trydos.example/1234");
+  });
+
+  it("AC-20: with no media base it returns the path, never 'undefined' or 'null'", () => {
+    vi.stubEnv("NEXT_PUBLIC_MEDIA_SERVER_BASE_URL", "");
+
+    const shown = toMediaUrl("/image/upload/stories/1.jpg");
+    expect(shown, "with no media base the path itself should be returned").toBe(
+      "/image/upload/stories/1.jpg",
+    );
+    expect(shown, "the result must not contain the text 'undefined'").not.toContain("undefined");
+    expect(shown, "the result must not contain the text 'null'").not.toContain("null");
+  });
+});
+
+describe("known media hosts", () => {
+  it("AC-19: include the three media hosts and the configured host", () => {
+    vi.stubEnv("NEXT_PUBLIC_MEDIA_SERVER_BASE_URL", "https://cdn-media.example.net");
+
+    for (const host of ["media_server.ramaaz.dev", "media.ramaaz.dev", "new-media.ramaaz.dev"]) {
+      expect(KNOWN_MEDIA_HOSTS, `${host} should be in the fixed list of media hosts`).toContain(host);
+      expect(isKnownMediaHost(host), `${host} should count as a media host`).toBe(true);
+    }
+    expect(
+      isKnownMediaHost("cdn-media.example.net"),
+      "the host of the configured media base should count as a media host",
+    ).toBe(true);
+    expect(
+      isKnownMediaHost("NEW-MEDIA.RAMAAZ.DEV"),
+      "the host check should not depend on letter case",
+    ).toBe(true);
+    expect(isKnownMediaHost("evil.example"), "another host must not count as a media host").toBe(false);
+  });
+});
+
+describe("toMediaPath — what a writer may save", () => {
+  it("keeps a path, strips a known media host, and refuses an unknown host", () => {
+    vi.stubEnv("NEXT_PUBLIC_MEDIA_SERVER_BASE_URL", "https://new-media.ramaaz.dev");
+
+    expect(toMediaPath("/chat/file/a.jpg"), "a path must be saved as it is").toBe("/chat/file/a.jpg");
+    expect(
+      toMediaPath("https://new-media.ramaaz.dev/chat/file/a.jpg"),
+      "the host of a known media URL must be removed",
+    ).toBe("/chat/file/a.jpg");
+    expect(
+      toMediaPath("http://media_server.ramaaz.dev:8080/video/upload/s/1.mp4?target=story"),
+      "an old media host with http and a port must be removed, and the query kept",
+    ).toBe("/video/upload/s/1.mp4?target=story");
+    expect(
+      toMediaPath("https://evil.example/chat/file/a.jpg"),
+      "a URL on an unknown host must not be saved",
+    ).toBeNull();
+    expect(
+      toMediaPath("//evil.example/a.jpg"),
+      "a protocol-relative URL must not be saved as a path",
+    ).toBeNull();
+    expect(toMediaPath(""), "an empty value must not be saved").toBeNull();
+    expect(toMediaPath(undefined), "a missing value must not be saved").toBeNull();
   });
 });
