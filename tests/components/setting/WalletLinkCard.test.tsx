@@ -2,7 +2,7 @@
 //
 // It loads the wallet balance (unless a re-authentication is pending), shows
 // "--" and a Retry button when the balance cannot be read, and opens the
-// wallet sheet on tap for a signed-in shopper (a guest gets sign-in).
+// wallet page on tap for a signed-in shopper (a guest gets sign-in).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const getWalletBalanceToShow = vi.hoisted(() => vi.fn());
@@ -20,6 +20,7 @@ vi.mock("components/global/BottomSheet", () => ({
 }));
 
 import WalletLinkCard from "components/setting/WalletLinkCard";
+import { routerSpies } from "../../mocks/nextNavigation";
 import { buildUser } from "../../fixtures/user";
 import { act, fireEvent, renderWithProviders, screen, userEvent, waitFor } from "../../render";
 
@@ -98,35 +99,20 @@ describe("the balance", () => {
 });
 
 describe("tapping the card", () => {
-  it("opens the wallet sheet for a signed-in shopper and fetches the wallet token; the sheet closes", async () => {
+  it("opens the wallet page for a signed-in shopper", async () => {
     getWalletBalanceToShow.mockResolvedValue({ success: true, totalAvailable: 1 });
     await renderCard({ userProfile: null, user: buildUser() }, true);
-    const user = userEvent.setup();
-    await user.click(screen.getByText("RDB Wallet"));
-    expect(screen.getByTestId("wallet-sheet"), "the wallet sheet did not open").toBeInTheDocument();
-    await waitFor(() =>
-      expect(fetchSpy, "the wallet token was not fetched").toHaveBeenCalledWith("/api/auth/wallet-token", {
-        credentials: "include",
-      }),
-    );
-    await user.click(screen.getByText("sheet close"));
-    await waitFor(() =>
-      expect(screen.queryByTestId("wallet-sheet"), "the sheet did not close").not.toBeInTheDocument(),
-    );
-  });
 
-  it.each([
-    ["a refused token call", async () => ({ ok: false })],
-    ["a token call that fails", async () => { throw new TypeError("offline"); }],
-    ["an answer with no token", async () => ({ ok: true, json: async () => ({}) })],
-  ])("keeps the sheet open after %s", async (_, reply) => {
-    vi.stubGlobal("fetch", (...args: any[]) => (reply as any)(...args));
-    getWalletBalanceToShow.mockResolvedValue({ success: true, totalAvailable: 1 });
-    await renderCard();
-    await act(async () => {
-      fireEvent.click(screen.getByText("RDB Wallet"));
-    });
-    expect(screen.getByTestId("wallet-sheet"), "a token failure closed the sheet").toBeInTheDocument();
+    await userEvent.setup().click(screen.getByText("RDB Wallet"));
+
+    expect(routerSpies.push, "a tap did not open the wallet page").toHaveBeenCalledWith(
+      "/sy-en/settings/wallet",
+    );
+    expect(screen.queryByTestId("wallet-sheet"), "the old wallet sheet still opened").not.toBeInTheDocument();
+    expect(fetchSpy, "the old wallet token was still fetched").not.toHaveBeenCalledWith(
+      "/api/auth/wallet-token",
+      expect.anything(),
+    );
   });
 
   it.each([null, { phone: "0" }, { phone: 0 }, { phone: null }, { phone: undefined }, { phone: " " }, { phone: "12" }])(
@@ -137,6 +123,7 @@ describe("tapping the card", () => {
       const { container } = await renderCard({ userProfile: profile, user: null, setLoginOpen });
       await userEvent.setup().click(screen.getByText("RDB Wallet"));
       expect(setLoginOpen, "a guest tap did not open sign-in").toHaveBeenCalledWith(true);
+      expect(routerSpies.push, "a guest was sent to the wallet page").not.toHaveBeenCalled();
       expect(screen.queryByTestId("wallet-sheet"), "a guest opened the wallet sheet").not.toBeInTheDocument();
       expect((container.firstChild as HTMLElement).className, "the guest card is not faded").toContain("opacity-65");
     },

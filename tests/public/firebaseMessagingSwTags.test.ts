@@ -69,6 +69,12 @@ describe("market notification tags", () => {
     ["cart buy now low stock", { type: "cart buy now low stock", product_slug: "c-4" }, "market-cart-low-stock-c-4"],
     ["cart buy now reminder", { type: "cart buy now reminder", product_slug: "c-5" }, "market-cart-reminder-c-5"],
     ["product no longer available", { type: "product no longer available", product_slug: "c-6" }, "market-no-longer-available-c-6"],
+    ["wallet credited", { type: "wallet credited", entry_id: 11 }, "market-wallet-entry-11"],
+    ["wallet debited", { type: "wallet debited", entry_id: 12 }, "market-wallet-entry-12"],
+    ["wallet device added", { type: "wallet device added", trusted_device_id: "d-1" }, "market-wallet-device-d-1"],
+    ["wallet rdb link approved", { type: "wallet rdb link approved", account_link_id: "l-1" }, "market-wallet-link-l-1"],
+    ["wallet rdb link revoked", { type: "wallet rdb link revoked", account_link_id: "l-1" }, "market-wallet-link-l-1"],
+    ["wallet cash out failed", { type: "wallet cash out failed", reference: "CO-1" }, "market-wallet-cash-out-CO-1"],
   ];
 
   it.each(cases)(
@@ -182,6 +188,36 @@ describe("a compact chat push in the background", () => {
       }),
     },
   };
+
+  it("shows a wallet push as a card that opens the wallet", async () => {
+    const { handler, showNotification } = loadBackgroundHandler();
+
+    await handler({
+      data: {
+        title: "market",
+        body: JSON.stringify({
+          type: "wallet credited",
+          showed_type: "Wallet credited",
+          entry_id: 31,
+          amount: "25",
+          currency: "USD",
+          description: "25 USD were added to your wallet",
+        }),
+      },
+    });
+
+    const [title, options] = showNotification.mock.calls[0] ?? [];
+    expect(title, "a wallet push in the background showed no card").toBe("Wallet credited");
+    expect(options?.body, "the wallet card lost the push's words").toBe(
+      "25 USD were added to your wallet",
+    );
+    expect(options?.data?.url, "a tap on the wallet card does not open the wallet").toMatch(
+      /\/settings\/wallet$/,
+    );
+    expect(options?.tag, "the wallet card is not grouped by its statement line").toBe(
+      "market-wallet-entry-31",
+    );
+  });
 
   it("shows a notification named after the sender, grouped with its chat", async () => {
     const { handler, showNotification } = loadBackgroundHandler();

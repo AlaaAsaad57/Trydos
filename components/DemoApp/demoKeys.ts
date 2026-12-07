@@ -1,3 +1,5 @@
+import { WALLET_LIVE_LABELS, WALLET_LIVE_SENTENCES } from "./walletLiveKeys";
+
 /**
  * The words of the product page, `Home Page – 49`. The marks in a key (<b>,
  * <m>, <a>, <c>) set the weight and the blue of a part of the line, and every
@@ -712,6 +714,9 @@ export const DEMO_KEYS = [
   ...PAYMENT_KEYS,
   // Orders list, details, pickup sheet & timeline (`Home Page – 53`, `– 60`..`– 66`).
   ...ORDER_KEYS,
+  // The real wallet's flows (walletLiveKeys.ts).
+  ...WALLET_LIVE_LABELS,
+  ...WALLET_LIVE_SENTENCES,
 ] as const;
 
 export type DemoKey = (typeof DEMO_KEYS)[number];
@@ -762,6 +767,8 @@ export const KEEP_CASE: ReadonlySet<DemoKey> = new Set<DemoKey>([
   ...EMAIL_CODE_KEYS,
   // Orders list, details, pickup sheet & timeline (`Home Page – 53`, `– 60`..`– 66`).
   ...ORDER_KEYS,
+  // The real wallet's sentences (walletLiveKeys.ts).
+  ...WALLET_LIVE_SENTENCES,
 ]);
 
 export type DemoDictionary = Partial<Record<DemoKey, string>>;

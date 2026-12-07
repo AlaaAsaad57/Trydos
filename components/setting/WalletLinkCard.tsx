@@ -1,8 +1,7 @@
 "use client";
 
-import BottomSheet from "components/global/BottomSheet";
 import { useState, useEffect } from "react";
-import { createPortal } from "react-dom";
+import { useRouter } from "next/navigation";
 import { translateFunction } from "utils/functions";
 import { useAppStore } from "store";
 // import { RDB } from "rdb";
@@ -12,15 +11,14 @@ import order from "services/order";
 // import "rdb/styles";
 // import { COOKIE_NAMES } from "utils/cookies/cookie-manager";
 function WalletLinkCard({ isRtl, language, country }) {
-  const [open, setOpen] = useState(false);
+  const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [walletBalance, setWallet] = useState(null);
-  const [walletToken, setWalletToken] = useState<string | null>(null);
   const [walletError, setWalletError] = useState(false);
   const [walletErrorMessage, setWalletErrorMessage] = useState<string | null>(
     null,
   );
-  const { setShouldAuthinticated, shouldAuthinticated, userProfile, user, setLoginOpen } =
+  const { shouldAuthinticated, userProfile, user, setLoginOpen } =
     useAppStore();
   const currentUser = userProfile || user;
   const isNotLoggedIn = !currentUser || 
@@ -66,18 +64,11 @@ function WalletLinkCard({ isRtl, language, country }) {
       GetWalletForUser();
     }
   }, [shouldAuthinticated]);
-  useEffect(() => {
-    if (open) {
-      fetch("/api/auth/wallet-token", { credentials: "include" })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d) => d?.token && setWalletToken(d.token))
-        .catch(() => {});
-    }
-  }, [open]);
   return (
     <div
+      // The wallet page (the new-design wallet with the shopper's wallet).
       onClick={() => {
-        if (!isNotLoggedIn) setOpen(true);
+        if (!isNotLoggedIn) router.push(`/${country}-${language}/settings/wallet`);
         else setLoginOpen(true);
       }}
       className={`${isNotLoggedIn && "opacity-65"} ${
@@ -85,43 +76,6 @@ function WalletLinkCard({ isRtl, language, country }) {
       } flex-col w-1/2 h-[94px] bg-[#F8F8F8] rounded-[12px] p-[12px]  cursor-pointer`}
       aria-label={translateFunction("Wallet Transactions", language)}
     >
-      {open &&
-        !shouldAuthinticated &&
-        createPortal(
-          <BottomSheet
-            isOpen={open}
-            onClose={() => {
-              setOpen(false);
-            }}
-            noScroll={true}
-            height={80}
-          >
-            <div className="text-[#1D1D1D] text-[14px] regular p-[12px] text-center flex items-center justify-center h-full">
-              {translateFunction("Under Development")}
-            </div>
-            {/* // @ts-ignore */}
-            {/* <RDB
-              onClose={() => {
-                setOpen(false);
-              }}
-              actions={serverActions}
-              storeKey="trydos"
-              handleUnauthenticated={() => {
-                setShouldAuthinticated(true);
-              }}
-              onReceivedAuthToken={() => {}}
-              cookiesKeys={{
-                authToken: COOKIE_NAMES.WALLET_TOKEN,
-                local: COOKIE_NAMES.LOCAL,
-              }}
-            /> */}
-            {/* <TestNewWalletIntegrations
-              handleUnauthenticatedFromParent={() => {}}
-              local="gb-en"
-            /> */}
-          </BottomSheet>,
-          document.body,
-        )}
       <img className="w-[25px] h-[25px]" src="/icons/TryDosWalletIcon.svg" />
       <span className="text-[#1D1D1D] text-[14px] regular mt-[4px]">
         {translateFunction("RDB Wallet", language)}

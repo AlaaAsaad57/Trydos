@@ -15,6 +15,8 @@ import WalletCashInSheet from "./WalletCashInSheet";
 import WalletCashOutSheet from "./WalletCashOutSheet";
 import WalletInfoSheet from "./WalletInfoSheet";
 import WalletReceipt, { RECEIPT_GLASS } from "./WalletReceipt";
+import { useWalletLive } from "../walletLiveContext";
+import { WalletMenu } from "./WalletLiveTools";
 
 /**
  * Trydos Balance — XD `Home Page – 11` (every balance) and `– 17` (one
@@ -100,11 +102,14 @@ export default function WalletScreen() {
   /** The row the cards sit in: as wide as the page column. */
   const row = useRef<HTMLDivElement>(null);
   const column = useColumnWidth(row);
+  /** The real wallet (null on /demo, where the cards and entries are the design's). */
+  const live = useWalletLive();
+  const cards = live ? live.cards : WALLET_BALANCES;
   const smallWidth = (column - 2 * EDGE - SMALL.gap) / 2;
   const wideWidth = column - 2 * EDGE;
-  const balance = grown === null ? null : WALLET_BALANCES[grown];
+  const balance = grown === null ? null : (cards[grown] ?? null);
   const currency = balance?.currency ?? null;
-  const entries = entriesFor(currency);
+  const entries = live ? live.entriesFor(currency) : entriesFor(currency);
   const rest = grown === null ? 0 : -grown * column;
 
   return (
@@ -164,6 +169,13 @@ export default function WalletScreen() {
         </Txt>
         <Icon name="eyeHidden" />
       </div>
+      {/* The backend's words when the wallet cannot be used (switched off,
+          a phone not verified). */}
+      {live?.notice && (
+        <Txt size={12} color={C.grey} ml={24} mt={8} data-pw="wallet-notice">
+          {live.notice}
+        </Txt>
+      )}
 
       {/* The page column clips the cards that wait beside the screen. */}
       <div
@@ -195,10 +207,10 @@ export default function WalletScreen() {
                 : move.offset.x > SLIDE.far || move.velocity.x > SLIDE.fast
                   ? grown - 1
                   : grown;
-            setGrown(Math.min(WALLET_BALANCES.length - 1, Math.max(0, next)));
+            setGrown(Math.min(cards.length - 1, Math.max(0, next)));
           }}
         >
-          {WALLET_BALANCES.map((card, i) => (
+          {cards.map((card, i) => (
             <BalanceCard
               key={card.currency}
               balance={card}
@@ -236,7 +248,7 @@ export default function WalletScreen() {
               exit={{ opacity: 0 }}
               transition={GROW}
             >
-              {WALLET_BALANCES.map((card, i) => (
+              {cards.map((card, i) => (
                 <Icon
                   key={card.currency}
                   name={i === grown ? "dotOn" : "dotOff"}
@@ -270,6 +282,8 @@ export default function WalletScreen() {
           </motion.div>
         ))}
       </AnimatePresence>
+      {/* The real wallet: more of the statement, and the wallet's own pages. */}
+      {live && <WalletMenu currency={currency} />}
     </ScreenPage>
   );
 }
@@ -500,7 +514,7 @@ function EntryRow({
           style={{ whiteSpace: "pre" }}
         >
           <span className="font-light">{entry.date}</span>
-          {` | ${entry.note}`}
+          {entry.note ? ` | ${entry.note}` : ""}
         </Txt>
       </div>
 

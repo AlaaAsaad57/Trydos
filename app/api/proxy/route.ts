@@ -85,9 +85,22 @@ interface ProxyCall {
   country: string;
   language: string;
   sellerId?: string;
+  /**
+   * The caller's key for one write (the wallet's cash-in and cash-out). The
+   * backend answers a repeat of the same key with the first result, so a retry
+   * after a lost answer does not move money twice.
+   */
+  idempotencyKey?: string;
   /** false for GET, where there is no body to read and none to forward. */
   allowBody: boolean;
 }
+
+/**
+ * A key the proxy may forward: letters, digits and dashes, 8 to 128 long (a
+ * UUID is 36). Anything else is dropped, so the header cannot carry other text
+ * to the backend.
+ */
+const IDEMPOTENCY_KEY = /^[A-Za-z0-9-]{8,128}$/;
 
 /**
  * Read the proxy metadata out of the request headers.
@@ -105,6 +118,7 @@ const callFromHeaders = (request: NextRequest): ProxyCall => ({
   country: request.headers.get("x-country") || "sy",
   language: request.headers.get("x-language") || "en",
   sellerId: request.headers.get("x-seller-id") || undefined,
+  idempotencyKey: request.headers.get("x-idempotency-key") || undefined,
   allowBody: true,
 });
 
@@ -217,6 +231,7 @@ async function proxyRequest(request: NextRequest, call: ProxyCall) {
       country,
       language,
       sellerId,
+      idempotencyKey,
       allowBody,
     } = call;
     let targetUrl = call.targetUrl;
@@ -344,6 +359,9 @@ async function proxyRequest(request: NextRequest, call: ProxyCall) {
       (globalThis as any).__trydosRequestContext?.getStore()?.requestId;
     if (activeRequestId) {
       headers["X-Request-ID"] = activeRequestId;
+    }
+    if (idempotencyKey && IDEMPOTENCY_KEY.test(idempotencyKey)) {
+      headers["Idempotency-Key"] = idempotencyKey;
     }
 
     // 4. Read the body (supports JSON and FormData)

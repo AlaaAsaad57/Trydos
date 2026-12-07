@@ -132,6 +132,21 @@ interface FetchDataParams {
    * buildProxyGetUrl() so the two match exactly. Ignored for anything but GET.
    */
   viaProxyGet?: boolean;
+  /**
+   * Sent to the backend as `Idempotency-Key` (through /api/proxy). The
+   * backend answers a second request with the same key with the first
+   * result, so a write the caller sends again after a lost answer is done
+   * once. The caller keeps one key per user action.
+   */
+  idempotencyKey?: string;
+  /**
+   * The backend's planned refusals are a normal answer for this caller. A
+   * failed answer whose body names its reason (`data.reason`, the wallet's
+   * contract) comes straight back: no toast, no Sentry event, and no retry,
+   * because the backend has already said why. Any other failure keeps the
+   * usual path.
+   */
+  quietRefusals?: boolean;
 }
 
 // ---------- Internal State ----------
@@ -558,6 +573,8 @@ export const fetchData = async <T = any>(
     signal,
     sellerId,
     viaProxyGet = false,
+    idempotencyKey,
+    quietRefusals = false,
   } = params;
   const { useAppStore } = await import("store");
   // Once a logout has started no authed request may go out — a late 401 would
@@ -677,6 +694,9 @@ export const fetchData = async <T = any>(
 
         if (sellerId) {
           proxyHeaders["x-seller-id"] = sellerId;
+        }
+        if (idempotencyKey) {
+          proxyHeaders["x-idempotency-key"] = idempotencyKey;
         }
 
         let proxyBody: BodyInit | null = null;
@@ -820,6 +840,11 @@ export const fetchData = async <T = any>(
 
       return { ...(responseData || {}), success: true, httpStatus: status };
     } catch (err: any) {
+      // A refusal the backend explains (`data.reason`) is the answer, for a
+      // caller that expects one.
+      if (quietRefusals && typeof responseData?.data?.reason === "string") {
+        return { ...responseData, success: false, httpStatus: status };
+      }
       retryCount++;
       const isAuthLoginRoute = typeof url === "string" && url.includes("/api/auth/login");
       if (

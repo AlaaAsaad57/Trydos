@@ -3,7 +3,9 @@
 import React from "react";
 import { motion } from "framer-motion";
 import { useDemoNav } from "../Demo1Shell";
-import { useDemoData } from "../../DemoApp/DemoData";
+import { useDemoDataMaybe } from "../../DemoApp/DemoData";
+import { useWalletLive } from "../walletLiveContext";
+import CustomQRCode from "components/Login/Enhanced/ui/CustomQRCode";
 import {
   C,
   SHEET,
@@ -74,11 +76,20 @@ export default function WalletInfoSheet({
   balance: WalletBalance;
 }) {
   const { t } = useDemoNav();
-  const { profile } = useDemoData();
+  /** The demo's client; null in the real wallet, which reads its own profile. */
+  const demo = useDemoDataMaybe();
+  const live = useWalletLive();
   /** Where the screen ends (design y). */
   const end = useCanvasEnd(open);
+  const profile = live
+    ? {
+        clientId: live.profile?.client_number_display ?? "",
+        name: live.profile?.legal_name_masked ?? "",
+        phone: live.profile?.phone_masked ?? "",
+      }
+    : (demo?.profile ?? { clientId: "", name: "", phone: "" });
   // The file shows a client with a name; a new demo client has none yet.
-  const name = profile.name || WALLET_RECIPIENT.name;
+  const name = live ? profile.name : profile.name || WALLET_RECIPIENT.name;
 
   const act = (id: (typeof ACTIONS)[number]["id"]) => {
     if (id === "copy")
@@ -124,11 +135,29 @@ export default function WalletInfoSheet({
         >
           {/* The code at x 39.93 on the 430 board, kept at that distance from
               the centre. It keeps its 350 px on every phone. */}
-          <Icon
-            name="qrWallet"
-            mt={210.32 - textBottom(180, 24)}
-            style={{ marginLeft: fromCentre(39.93, 430) }}
-          />
+          {live ? (
+            // The real wallet: a code of the client number.
+            <div
+              data-pw="wallet-info-qr"
+              className="shrink-0"
+              style={{
+                marginTop: 210.32 - textBottom(180, 24),
+                marginLeft: fromCentre(39.93, 430),
+                width: 350,
+                height: 350,
+              }}
+            >
+              {profile.clientId && (
+                <CustomQRCode value={profile.clientId} size={350} />
+              )}
+            </div>
+          ) : (
+            <Icon
+              name="qrWallet"
+              mt={210.32 - textBottom(180, 24)}
+              style={{ marginLeft: fromCentre(39.93, 430) }}
+            />
+          )}
 
           {/* The dots at (205, 573) and (217, 573): 20 wide together, centred. */}
           <div
