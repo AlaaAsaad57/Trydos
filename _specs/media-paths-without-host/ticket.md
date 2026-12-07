@@ -12,7 +12,7 @@ created_at: 2026-12-07
 updated_at: 2026-12-07
 links:
   clickup: ""
-  github: ""
+  github: "https://github.com/AlaaAsaad57/Trydos/pull/152"
 ---
 
 # Ticket Record — media-paths-without-host
