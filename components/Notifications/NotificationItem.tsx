@@ -5,6 +5,7 @@ import { getConfiguredImage, translateFunction } from "utils/functions";
 import { formatTime, GetImageUrl } from "utils/tinyUtils";
 import { useAppStore } from "store";
 import { sanitizeHtml } from "utils/sanitizeHtml";
+import { isCartNoticeType } from "utils/notificationEvents";
 
 const NotificationItem = ({ notification, onClose, closeWindow }) => {
   const { lang } = useParams();
@@ -115,7 +116,13 @@ const NotificationItem = ({ notification, onClose, closeWindow }) => {
         );
       }
 
-      case parsedDescription.type?.startsWith("product hurry up") &&
+      // These open the cart. They must come before the "product" case below:
+      // "product no longer available" and "product cart expiration" start
+      // with "product", but they are about the cart, not a product page.
+      // A "cart …" type the app does not know yet opens the cart too.
+      case (parsedDescription.type?.startsWith("product hurry up") ||
+        parsedDescription.type === "product cart expiration" ||
+        isCartNoticeType(parsedDescription.type)) &&
         parsedDescription.type: {
         return (
           <div

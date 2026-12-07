@@ -39,12 +39,14 @@ vi.mock("store/notifications/reducer", async (importOriginal) => {
 // Stand-ins used by the handler-branch tests further down. Each one only
 // records the call, so no test reaches the cart, chat or error backends.
 const getCart = vi.fn(async (_args: any): Promise<any> => ({}));
+const getOldCart = vi.fn(async (): Promise<any> => undefined);
 const LogError = vi.fn(async (_error: any) => {});
 vi.mock("utils/functions", async (importOriginal) => {
   const actual = await importOriginal<any>();
   return {
     ...actual,
     getCart: (args: any) => getCart(args),
+    getOldCart: () => getOldCart(),
     LogError: (error: any) => LogError(error),
   };
 });
@@ -588,6 +590,7 @@ describe("foreground handler — market pushes", () => {
     showSuccessNotification.mockClear();
     fetchData.mockReset();
     getCart.mockClear();
+    getOldCart.mockClear();
     LogError.mockClear();
   });
 
@@ -771,6 +774,64 @@ describe("foreground handler — market pushes", () => {
       "/sy-en/products/p",
     );
     expect(showSuccessNotification.mock.calls[1]?.[2], "a push with no slug got a link").toBeUndefined();
+  });
+
+  // The cart notices (backend tickets z8n6b61kwh and z8n6b63441). The toast
+  // shows the backend text and opens the cart. The old cart ("saved items")
+  // is inside the cart panel, so "product no longer available" opens it too.
+  it.each([
+    "cart reservation renewed",
+    "cart reservation removal warning",
+    "cart price change warning",
+    "cart buy now low stock",
+    "cart buy now reminder",
+    "product no longer available",
+  ])("shows a '%s' push and opens the cart", async (type) => {
+    seedSpyStore();
+    await handle(
+      marketPush({ type, description: "Cart text", product_slug: "p", image: "dress.webp" }),
+    );
+    const call = showSuccessNotification.mock.calls[0];
+    expect(call?.[0], `the '${type}' toast does not show the backend text`).toBe("Cart text");
+    expect(call?.[2], `the '${type}' toast does not open the cart`).toBe("/?cart=true");
+    expect(call?.[4], `the '${type}' toast does not show the cart line image`).toBe("dress.webp");
+  });
+
+  it("reloads the cart and the old cart when a product leaves the cart", async () => {
+    seedSpyStore();
+    await handle(marketPush({ type: "product no longer available", description: "Gone" }));
+    expect(getCart, "the cart was not reloaded, so it still shows the removed line").toHaveBeenCalled();
+    expect(getOldCart, "the old cart was not reloaded, so the moved line is missing there").toHaveBeenCalled();
+  });
+
+  // An unknown type (one the app has no branch for) still shows its text, so a
+  // notice the backend adds later is seen before the app is updated. Only a
+  // type that starts with "cart" opens the cart: other notices (a greeting, a
+  // seller notice) are not about the cart.
+  it("shows an unknown 'cart …' push and opens the cart", async () => {
+    seedSpyStore();
+    await handle(marketPush({ type: "cart something new", description: "New cart text" }));
+    const call = showSuccessNotification.mock.calls[0];
+    expect(call?.[0], "the unknown cart push showed no toast with its text").toBe("New cart text");
+    expect(call?.[2], "the unknown cart push does not open the cart").toBe("/?cart=true");
+  });
+
+  it("shows any other unknown push with no link", async () => {
+    seedSpyStore();
+    await handle(marketPush({ type: "loyalty points added", description: "You got points" }));
+    const call = showSuccessNotification.mock.calls[0];
+    expect(call?.[0], "the unknown push showed no toast with its text").toBe("You got points");
+    expect(call?.[2], "an unknown push that is not about the cart got a link").toBeUndefined();
+  });
+
+  it.each([
+    ["a greeting (it only checks the push token)", { type: "greeting", description: "Hi" }],
+    ["a realtime seller order update", { type: "seller order with detail realtime", description: "d", data: { id: 5 } }],
+    ["an unknown push with no text", { type: "loyalty points added" }],
+  ])("shows no toast for %s", async (_case, body) => {
+    seedSpyStore();
+    await handle(marketPush(body));
+    expect(showSuccessNotification, `a toast was shown for "${body.type}"`).not.toHaveBeenCalled();
   });
 
   it("shows nothing for an unknown market push", async () => {

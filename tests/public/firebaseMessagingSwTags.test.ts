@@ -5,7 +5,7 @@
 // pushes used to leave one card per message in the user's notification centre.
 // Browsers read that as spam, and so do users. The chat branch of the worker
 // already grouped per conversation (`chat-<id>`); `MARKET_TAG_RULES` does the
-// same for the eleven `market` types.
+// same for the `market` types.
 //
 // The worker is `public/firebase-messaging-sw.js`. Nothing imports it — the
 // browser loads it as a classic service worker script, so there is no module to
@@ -63,6 +63,12 @@ describe("market notification tags", () => {
     ["product when change in price", { type: "product when change in price", product_slug: "p-5" }, "market-price-change-p-5"],
     ["order placed", { type: "order placed", order_group_id: 77 }, "market-order-placed-77"],
     ["order status changed", { type: "order status changed to shipped", order_group_id: 88 }, "market-order-status-88"],
+    ["cart reservation renewed", { type: "cart reservation renewed", product_slug: "c-1" }, "market-cart-renewed-c-1"],
+    ["cart reservation removal warning", { type: "cart reservation removal warning", product_slug: "c-2" }, "market-cart-removal-warning-c-2"],
+    ["cart price change warning", { type: "cart price change warning", product_slug: "c-3" }, "market-cart-price-warning-c-3"],
+    ["cart buy now low stock", { type: "cart buy now low stock", product_slug: "c-4" }, "market-cart-low-stock-c-4"],
+    ["cart buy now reminder", { type: "cart buy now reminder", product_slug: "c-5" }, "market-cart-reminder-c-5"],
+    ["product no longer available", { type: "product no longer available", product_slug: "c-6" }, "market-no-longer-available-c-6"],
   ];
 
   it.each(cases)(
@@ -386,7 +392,10 @@ describe("a click on a notification", () => {
       return event;
     };
 
-    return { windows, clients, cardFor, click };
+    /** Hands the background handler a push, with no window open. */
+    const push = (payload: unknown) => background!(payload);
+
+    return { windows, clients, cardFor, click, push, showNotification };
   }
 
   const marketPush = (body: Record<string, unknown>) => ({
@@ -662,6 +671,72 @@ describe("a click on a notification", () => {
       ).toHaveBeenCalledWith(worker.clients.openWindow.mock.results[0]?.value);
     },
   );
+
+  // The cart notices (backend tickets z8n6b61kwh and z8n6b63441). Each one
+  // shows the backend's own title and text, and a click opens the cart. The
+  // old cart ("saved items") is inside the cart panel, so
+  // "product no longer available" opens the cart too.
+  it.each([
+    "cart reservation renewed",
+    "cart reservation removal warning",
+    "cart price change warning",
+    "cart buy now low stock",
+    "cart buy now reminder",
+    "product no longer available",
+  ])('a "%s" push shows the backend text, and a click opens the cart', async (type) => {
+    const worker = loadWorker();
+    const push = marketPush({
+      type,
+      showed_type: "Cart title",
+      description: "Cart text",
+      product_slug: "red-dress-123",
+      image: "https://cdn.test/dress.webp",
+    });
+
+    const data = await worker.cardFor(push);
+    const [title, options] = worker.showNotification.mock.calls.at(-1) ?? [];
+    expect(title, `the "${type}" card does not use showed_type as its title`).toBe("Cart title");
+    expect(options?.body, `the "${type}" card does not use description as its text`).toBe("Cart text");
+    expect(options?.image, `the "${type}" card does not show the cart line image`).toBe(
+      "https://cdn.test/dress.webp",
+    );
+
+    await worker.click(data);
+    expect(
+      worker.clients.openWindow.mock.calls,
+      `the "${type}" click did not open the cart`,
+    ).toEqual([[`${ORIGIN}?cart=true`]]);
+  });
+
+  // A type the worker does not know yet still shows its text, so a notice the
+  // backend adds later is seen before the app is updated. Only a type that
+  // starts with "cart" opens the cart; any other one opens the home page.
+  it.each([
+    ["an unknown 'cart …' type", "cart something new", `${ORIGIN}?cart=true`],
+    ["any other unknown type", "loyalty points added", ORIGIN],
+  ])("%s shows its text, and a click opens the right page", async (_case, type, url) => {
+    const worker = loadWorker();
+    const data = await worker.cardFor(
+      marketPush({ type, showed_type: "New title", description: "New text" }),
+    );
+    const [title, options] = worker.showNotification.mock.calls.at(-1) ?? [];
+    expect(title, `the "${type}" card does not use showed_type as its title`).toBe("New title");
+    expect(options?.body, `the "${type}" card does not use description as its text`).toBe("New text");
+    expect(options?.tag, `the unknown "${type}" card got a tag, so it could replace an unrelated card`).toBeUndefined();
+
+    await worker.click(data);
+    expect(worker.clients.openWindow.mock.calls, `the "${type}" click did not open ${url}`).toEqual([[url]]);
+  });
+
+  it.each([
+    ["a greeting (it only checks the push token)", { type: "greeting", description: "Hi" }],
+    ["a realtime seller order update", { type: "seller order with detail realtime", description: "d" }],
+    ["an unknown push with no text", { type: "loyalty points added" }],
+  ])("shows no card for %s", async (_case, body) => {
+    const worker = loadWorker();
+    await worker.push(marketPush(body));
+    expect(worker.showNotification, `a card was shown for "${body.type}"`).not.toHaveBeenCalled();
+  });
 
   it("a plain click on a call card opens no tab", async () => {
     const worker = loadWorker();
