@@ -103,6 +103,9 @@ From the top of the page down:
 - **Link my rdb account** → type your PIN.
 - The sheet shows:
   - **Open the rdb app**;
+  - **Open the rdb website**, only when the backend sends `web_url`. It opens the
+    same approval on the RDB website in a new tab. `web_url` is null until RDB turns
+    its web page on, so today this button does not show;
   - the QR;
   - the link code;
   - the 10-minute countdown.
@@ -276,7 +279,7 @@ parts:
 | **First-use setup:** legal name, "Trust this device", WhatsApp code, the device list at the limit of 2, "This device is trusted" | before a link, a cash-out or a PIN change |
 | **PIN approval:** "Enter your PIN", the WhatsApp code above 200 USD, "Create your PIN" twice, "Forgot your PIN?" reset | before each link and cash-out |
 | **Top-up code screen:** amount, state, 10-digit code, QR, "Open the rdb app", countdown, Cancel, then the end state | after "Connect & request from your rdb" |
-| **RDB link screen:** first why and how; then pending (QR, link code, 10-minute countdown, open the app); then linked (masked name, first cash-out date, Remove link) | the "rdb Account" row, and the "My rdb Account" menu row |
+| **RDB link screen:** first why and how; then pending (QR, link code, 10-minute countdown, open the app, open the website when `web_url` is set); then linked (masked name, first cash-out date, Remove link) | the "rdb Account" row, and the "My rdb Account" menu row |
 | **Cash-out state screen:** Sending…, paid with the receipt number, refused, reference | after "Withdrawal To rdb", or from the history |
 | **Message sheet** with the backend's own words, and Close | every refusal |
 | **"Wallet Settings" menu** under the statement, with 6 rows | the wallet screen |

@@ -38,6 +38,7 @@ const translations = {
   "Forgot your PIN?": "نسيت الرمز السري؟",
   "Code expires in": "ينتهي الرمز خلال",
   "Open the {bank} app": "افتح تطبيق {bank}",
+  "Open the {bank} website": "افتح موقع {bank}",
   "Link your {bank} account": "اربط حسابك في {bank}",
   "Link my {bank} account": "اربط حسابي في {bank}",
   "Approve in the {bank} app": "وافق في تطبيق {bank}",

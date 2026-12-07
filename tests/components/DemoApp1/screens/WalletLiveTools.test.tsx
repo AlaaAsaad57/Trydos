@@ -192,6 +192,29 @@ describe("the ways to pay", () => {
     );
   });
 
+  it("labels a channel of several currencies with the currency it asked for only", async () => {
+    // The core backend answers min, max and fee in the currency asked for (USD),
+    // even when the channel also serves SYP.
+    (api.getMethods as any).mockResolvedValue(
+      ok([
+        {
+          code: "rdb",
+          name: "RDB",
+          status: "active",
+          channels: [
+            { code: "rdb_to_account", usable: true, min: "1", max: "2000", fee_type: "fixed", fee: "0.5", currencies: ["SYP", "USD"], whole_units_only: false },
+          ],
+        },
+      ]),
+    );
+    open("methods");
+
+    await waitFor(() => expect(q("wallet-tool-channel-rdb_to_account"), "the RDB channel is missing").not.toBeNull());
+    const line = q("wallet-tool-channel-rdb_to_account")!.textContent;
+    expect(line, "the USD limits or the USD fee are not labelled USD").toContain("1 – 2,000 USD · Fee 0.50 USD");
+    expect(line, "the USD amounts are labelled with SYP too").not.toContain("SYP");
+  });
+
   it("asks for the ways to cash out on the other tab", async () => {
     (api.getMethods as any).mockResolvedValue(ok([]));
     open("methods");

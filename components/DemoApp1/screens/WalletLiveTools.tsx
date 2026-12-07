@@ -218,6 +218,14 @@ const limits = (channel: WalletChannel) =>
     : "";
 
 /**
+ * The currency the sheet asks `wallet/methods` for. The backend answers `min`,
+ * `max`, `fee` and `usable` for this currency only, even when a channel lists
+ * more `currencies`. So every amount on the sheet is labelled with it. To show
+ * another currency, ask again with that currency.
+ */
+const METHODS_CURRENCY = "USD";
+
+/**
  * The ways to cash in and to cash out, as the backend lists them: each tile
  * with its words and its state, and each of its channels with its limits,
  * its fee, and whether it can be used now (`usable`).
@@ -233,7 +241,7 @@ function MethodsSheet({ open, onClose }: { open: boolean; onClose: () => void })
     let gone = false;
     setTiles(null);
     setProblem(null);
-    api.getMethods(direction, "USD").then((res) => {
+    api.getMethods(direction, METHODS_CURRENCY).then((res) => {
       if (gone) return;
       if (isRefusal(res)) return setProblem(res.message || t("Something went wrong"));
       setTiles(Array.isArray(res.data) ? res.data : []);
@@ -248,7 +256,7 @@ function MethodsSheet({ open, onClose }: { open: boolean; onClose: () => void })
       ? t("No fee")
       : channel.fee_type === "percent"
         ? `${t("Fee")} ${formatAmount(channel.fee)}%`
-        : `${t("Fee")} ${formatAmount(channel.fee)} USD`;
+        : `${t("Fee")} ${formatAmount(channel.fee)} ${METHODS_CURRENCY}`;
 
   return (
     <FlowSheet
@@ -321,7 +329,7 @@ function MethodsSheet({ open, onClose }: { open: boolean; onClose: () => void })
               </div>
               <Txt size={12} color={C.grey} mt={2}>
                 {[
-                  limits(channel) && `${limits(channel)} ${channel.currencies?.join(", ") || "USD"}`,
+                  limits(channel) && `${limits(channel)} ${METHODS_CURRENCY}`,
                   fee(channel),
                   channel.whole_units_only ? t("Whole amounts only") : "",
                 ]

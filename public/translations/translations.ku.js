@@ -38,6 +38,7 @@ const translations = {
   "Forgot your PIN?": "PIN ـەکەت لەبیر چووە؟",
   "Code expires in": "کۆدەکە بەسەردەچێت لە",
   "Open the {bank} app": "ئەپی {bank} بکەرەوە",
+  "Open the {bank} website": "ماڵپەڕی {bank} بکەرەوە",
   "Link your {bank} account": "هەژماری {bank} ـەکەت ببەستەوە",
   "Link my {bank} account": "هەژماری {bank} ـەکەم ببەستەوە",
   "Approve in the {bank} app": "لە ئەپی {bank} ڕەزامەندی بدە",

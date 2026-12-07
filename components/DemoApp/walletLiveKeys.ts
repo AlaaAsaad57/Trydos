@@ -25,6 +25,7 @@ export const WALLET_LIVE_LABELS = [
   "Try again",
   "Code expires in",
   "Open the {bank} app",
+  "Open the {bank} website",
   "Link your {bank} account",
   "Link my {bank} account",
   "Approve in the {bank} app",

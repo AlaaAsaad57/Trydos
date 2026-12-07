@@ -1342,6 +1342,18 @@ export function LinkSheet({
                 testId="wallet-flow-link-open-app"
               />
             )}
+            {/* The guide: open `web_url` exactly as given, and only when it is set.
+                A new tab keeps this sheet open, so it still sees the approval. */}
+            {link.web_url && /^https:\/\//i.test(link.web_url) && (
+              <SheetButton
+                label={<WithBank text={t("Open the {bank} website")} />}
+                fill={C.inkSoft}
+                onClick={() => {
+                  window.open(link.web_url,"_blank", "noopener,noreferrer");
+                }}
+                testId="wallet-flow-link-open-web"
+              />
+            )}
           </Actions>
         </>
       )}

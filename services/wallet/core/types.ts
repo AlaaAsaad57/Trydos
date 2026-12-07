@@ -213,6 +213,8 @@ export type RdbLink = {
   link_code: string | null;
   deep_link: string | null;
   qr_payload: string | null;
+  /** The same approval on the RDB website. Null until RDB turns that page on. */
+  web_url: string | null;
   expires_at: string | null;
   masked_name: string | null;
   kyc_verified: boolean | null;
