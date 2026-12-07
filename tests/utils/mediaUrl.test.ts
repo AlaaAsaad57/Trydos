@@ -147,10 +147,10 @@ describe("toMediaUrl — the media base is added only when a file is shown", () 
 });
 
 describe("known media hosts", () => {
-  it("AC-19: include the three media hosts and the configured host", () => {
+  it("AC-19: include the four media hosts and the configured host", () => {
     vi.stubEnv("NEXT_PUBLIC_MEDIA_SERVER_BASE_URL", "https://cdn-media.example.net");
 
-    for (const host of ["media_server.ramaaz.dev", "media.ramaaz.dev", "new-media.ramaaz.dev"]) {
+    for (const host of ["media_server.ramaaz.dev", "media.ramaaz.dev", "new-media.ramaaz.dev", "new-mediav3.ramaaz.dev"]) {
       expect(KNOWN_MEDIA_HOSTS, `${host} should be in the fixed list of media hosts`).toContain(host);
       expect(isKnownMediaHost(host), `${host} should count as a media host`).toBe(true);
     }

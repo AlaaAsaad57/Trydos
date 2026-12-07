@@ -38,6 +38,7 @@ export const KNOWN_MEDIA_HOSTS = [
   "media_server.ramaaz.dev",
   "media.ramaaz.dev",
   "new-media.ramaaz.dev",
+  "new-mediav3.ramaaz.dev",
 ];
 
 function configuredMediaHost(): string {
