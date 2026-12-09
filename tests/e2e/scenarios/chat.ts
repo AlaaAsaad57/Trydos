@@ -201,7 +201,6 @@ export const whoAmI = (options: { chatUser?: Person | null } = {}): MockResponse
     },
     chatUser: options.chatUser === undefined ? ME : options.chatUser,
     storiesUser: { id: 900_501, name: ME.name },
-    walletUser: null,
     hasMarketToken: true,
   },
 });

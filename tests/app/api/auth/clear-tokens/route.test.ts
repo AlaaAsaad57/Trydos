@@ -26,9 +26,7 @@ const ADDRESSES = {
   NEXT_PUBLIC_CHAT_BACKEND_URL: "https://chat.invalid",
   STORIES_BACKEND_URL: "https://stories.invalid",
   COMMENT_BACKEND_URL: "https://comments.invalid",
-  WALLET_BACKEND_URL: "https://wallet.invalid",
   ELASTIC_BACKEND_URL: "https://search.invalid",
-  WALLET_PUBLIC_API_KEY: "test-wallet-api-key",
 };
 
 let net: ReturnType<typeof makeMockFetch>;
@@ -110,14 +108,14 @@ describe("clearing only what may be cleared (AC-21)", () => {
     const { POST } = await loadRoute();
 
     const response = await POST(
-      makeRequest({ tokens: ["SOMETHING-ELSE", COOKIE_NAMES.WALLET_TOKEN] }),
+      makeRequest({ tokens: ["SOMETHING-ELSE", COOKIE_NAMES.CHAT_REFRESH_TOKEN] }),
     );
 
     await expect(response.json()).resolves.toEqual({
       success: true,
-      cleared: [COOKIE_NAMES.WALLET_TOKEN],
+      cleared: [COOKIE_NAMES.CHAT_REFRESH_TOKEN],
     });
-    expect(headers.__deletes).toEqual([COOKIE_NAMES.WALLET_TOKEN]);
+    expect(headers.__deletes).toEqual([COOKIE_NAMES.CHAT_REFRESH_TOKEN]);
   });
 
   it("copes with a call that names nothing", async () => {
@@ -206,9 +204,9 @@ describe("marking only the service that failed (AC-22)", () => {
     });
     const { POST } = await loadRoute();
 
-    // A wallet failure must not make a verified shopper look unverified — that
+    // A stories failure must not make a verified shopper look unverified — that
     // would re-route the renewal exchange to the guest backend.
-    await POST(makeRequest({ tokens: [COOKIE_NAMES.WALLET_TOKEN] }));
+    await POST(makeRequest({ tokens: [COOKIE_NAMES.STORIES_TOKEN] }));
 
     expect(headers.__lastWrite(COOKIE_NAMES.USER_DATA)).toBeUndefined();
   });

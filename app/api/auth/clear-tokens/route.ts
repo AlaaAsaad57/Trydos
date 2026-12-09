@@ -13,7 +13,6 @@ const CLEARABLE_TOKENS = new Set([
   COOKIE_NAMES.CHAT_REFRESH_TOKEN,
   COOKIE_NAMES.STORIES_TOKEN,
   COOKIE_NAMES.STORIES_REFRESH_TOKEN,
-  COOKIE_NAMES.WALLET_TOKEN,
   COOKIE_NAMES.USER_ID_HASH,
   COOKIE_NAMES.COMMENTS_REFRESH_TOKEN,
 ]);
@@ -37,7 +36,7 @@ export async function POST(request: NextRequest) {
     await Promise.all(validTokens.map((name) => deleteSecureCookie(name)));
 
     // Mark user metadata as needing re-auth — ONLY for the service whose token
-    // was actually cleared. This used to run unconditionally, so a chat, wallet
+    // was actually cleared. This used to run unconditionally, so a chat
     // or comments 401 invalidated the stories profile blob, and every
     // sub-service 401 downgraded USER_DATA to unverified — which silently
     // re-routed the market refresh exchange to the guest backend

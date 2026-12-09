@@ -21,7 +21,6 @@ function ShippingAddressContainer({ slideNext, slidePrev, openAddressList }) {
   const [country, language] = lang?.split("-");
 
   const getOrderData = async () => {
-    order.GetWallet();
     order.GetAddressList();
     if (sessionStorage.getItem(`countries-${country}-${language}`)) {
       let data = sessionStorage.getItem(`countries-${country}-${language}`);

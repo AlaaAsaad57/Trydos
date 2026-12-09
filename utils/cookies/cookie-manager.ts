@@ -26,8 +26,6 @@ export interface UserData {
 // Constants for cookie names
 export const COOKIE_NAMES = {
   LOCAL: "local",
-  WALLET_USER: "WALLET_USER",
-  WALLET_TOKEN: "rdb_at",
   /**
    * LEGACY — the guest JWT now lives in MARKET_TOKEN (single auth cookie).
    * Never read or set this; it remains listed only so logout/cleanup paths can
@@ -100,13 +98,11 @@ export const HTTPONLY_COOKIE_NAMES = new Set([
   COOKIE_NAMES.CHAT_REFRESH_TOKEN,
   COOKIE_NAMES.STORIES_TOKEN,
   COOKIE_NAMES.STORIES_REFRESH_TOKEN,
-  COOKIE_NAMES.WALLET_TOKEN,
   COOKIE_NAMES.USER_ID_HASH,
   COOKIE_NAMES.COMMENTS_REFRESH_TOKEN,
   COOKIE_NAMES.USER_DATA,
   COOKIE_NAMES.USER_CHAT,
   COOKIE_NAMES.USER_STORIES,
-  COOKIE_NAMES.WALLET_USER,
 ]);
 
 // Default cookie options

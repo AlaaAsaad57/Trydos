@@ -298,8 +298,8 @@ const SEND_OTP_MS = 20_000;
 /** How long the verify answer may take before the attempt counts as unfinished.
  *
  *  Generous, and the number is the work's, not a guess. `/api/auth/login` signs
- *  the shopper in to five backends in turn — market, chat, stories, comments and
- *  wallet — and only then does the widget wait its own extra second before
+ *  the shopper in to four backends in turn — market, chat, stories and
+ *  comments — and only then does the widget wait its own extra second before
  *  moving off the PIN screen. Locally that whole sequence runs in about eight
  *  seconds; the CI runner reaches the same staging over a slower link.
  *
@@ -812,7 +812,6 @@ export type SignedInSession = {
   /** Did each backend's part of the sign-in land? */
   chat: boolean;
   stories: boolean;
-  wallet: boolean;
 };
 
 const NOTHING_READ: SignedInSession = {
@@ -820,7 +819,6 @@ const NOTHING_READ: SignedInSession = {
   phoneVerified: false,
   chat: false,
   stories: false,
-  wallet: false,
 };
 
 /** Ask the app what it believes, and bring back only booleans and an id. */
@@ -835,7 +833,6 @@ export const signedInSession = async (
         phoneVerified: body?.user?.is_phone_verified === 1,
         chat: Boolean(body?.chatUser),
         stories: Boolean(body?.storiesUser),
-        wallet: Boolean(body?.walletUser),
       }))
       // Caught in the browser so no parser message — which quotes the input it
       // choked on — can reach the Node failure line.
@@ -849,9 +846,9 @@ export const signedInSession = async (
  *  what it said if it never does.
  *
  *  **The widget's screen is not the judgement, and that is not a shortcut.**
- *  `services/auth.ts` builds the signed-in state out of all five backends'
- *  answers at once — `checkWallet(...)` and `response.data.user` are read before
- *  anything is stored — so one refused leg throws inside `VerifyOtp`, the widget
+ *  `services/auth.ts` builds the signed-in state out of all four backends'
+ *  answers at once — `response.data.user` is read before anything is
+ *  stored — so one refused leg throws inside `VerifyOtp`, the widget
  *  takes its own error path, and the shopper is left looking at the PIN screen.
  *  The core session is already written by then: the shopper **is** signed in.
  *
@@ -864,7 +861,7 @@ export const signedInSession = async (
  *  So a case that is **not about the fan-out** asks this instead of reading the
  *  screen. `auth.live.spec.ts` (AUTH-01) is the one case that judges every leg,
  *  and it must stay the only one that turns red when a leg is down — otherwise a
- *  single dead wallet paints eight unrelated cases red and says nothing about
+ *  single dead backend paints eight unrelated cases red and says nothing about
  *  any of them.
  *
  *  Returns what the app believes, so the caller can go on using it. */
@@ -895,12 +892,11 @@ export const requireSignedInShopper = async (
       }.`
     : "";
   // Which legs the app itself says are missing. Named, because "the sign-in
-  // failed" sends the reader nowhere: a dead wallet and a refused code look
+  // failed" sends the reader nowhere: a dead chat service and a refused code look
   // identical from the screen and need opposite actions.
   const legs = [
     ["chat", session.chat],
     ["stories", session.stories],
-    ["wallet", session.wallet],
   ] as const;
   const missing = legs.filter(([, landed]) => !landed).map(([name]) => name);
 
@@ -936,8 +932,8 @@ export const storefrontTokenIsHttpOnly = async (
 
 /** Prove a completed sign-in landed, one backend at a time.
  *
- *  Five backends answer a sign-in and each writes its own part of the session,
- *  so a shopper can be signed in to the storefront and not to the wallet with
+ *  Four backends answer a sign-in and each writes its own part of the session,
+ *  so a shopper can be signed in to the storefront and not to chat with
  *  nothing on screen to say so. Every backend is therefore judged separately and
  *  **named** when its part is missing.
  *
@@ -981,7 +977,6 @@ export const proveSignInLanded = async (
   expect
     .soft(session.stories, missing("STORIES", "the stories sign-in"))
     .toBe(true);
-  expect.soft(session.wallet, missing("WALLET", "the wallet sign-in")).toBe(true);
 
   // Comments has no field in the app's answer, so it is read from the token it
   // leaves behind. Held **now**, by name — a token that was written and then

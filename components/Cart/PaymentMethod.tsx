@@ -1,17 +1,14 @@
 import { useParams } from "next/navigation";
-import { LogError, RoundPrice, translateFunction } from "utils/functions";
+import { RoundPrice, translateFunction } from "utils/functions";
 
 import Spinner from "components/global/Spinner";
 import CouponElement from "./couponElement";
 import { useAppStore } from "store";
-import { useState } from "react";
 import { GAevent } from "utils/gtag";
 import { GA_EVENT_NAMES, GA_PAYMENTS } from "utils/GAEvents";
 import { ORDER_EVENTS, trackOrder } from "utils/orderFunnel";
-import order from "services/order";
 function PaymentMethod() {
   const {
-    setWalletBalance,
     setCodUser,
     setCryptoUser,
     setCreditUser,
@@ -19,10 +16,8 @@ function PaymentMethod() {
     orderData,
     available_payment_method,
     setOrderData,
-    wallet,
     total,
     total_cash,
-    currency,
     cart,
     cod_cost,
   } = useAppStore();
@@ -85,7 +80,6 @@ function PaymentMethod() {
     if (orderData?.payment?.find((s) => s.id === 1)) {
       setOrderData({ payment: [] });
     } else {
-      setWalletBalance();
       GAevent({
         action: GA_EVENT_NAMES.ADD_PAYMENT,
         params: {
@@ -162,22 +156,6 @@ function PaymentMethod() {
     }
   };
   const showCodValue = () => total_cash;
-  const [walletLoading, setWalletLoading] = useState(false);
-  const refreshWallet = async () => {
-    if (walletLoading) return;
-    try {
-      setWalletLoading(true);
-      await order.GetWallet();
-      trackOrder(ORDER_EVENTS.WALLET_BALANCE_REFRESHED);
-      setWalletLoading(false);
-    } catch (error) {
-      LogError({
-        error: error,
-        scenario: "refresh wallet - cart widget",
-      });
-      setWalletLoading(false);
-    }
-  };
   const isRtl = language === "ar" || language === "ku";
 
   return (
@@ -330,9 +308,6 @@ function PaymentMethod() {
                     }`}
                   >
                     <TryDosWalletInput
-                      balance={wallet?.wallet_balance?.toFixed(
-                        currency?.decimal_digits,
-                      )}
                       active={
                         orderData?.payment?.filter((s) => s.id === 1).length > 0
                       }
@@ -342,18 +317,6 @@ function PaymentMethod() {
                         }
                       }}
                     />
-                    <div
-                      className={`rounded-[10px]  justify-center items-center flex h-[40px] min-w-[45px] bg-[#f8f8f8] cursor-pointer`}
-                      data-pw="refresh-wallet"
-                      onClick={() => {
-                        refreshWallet();
-                      }}
-                    >
-                      <img
-                        src="/icons/RefreshIcon.svg"
-                        className={`${walletLoading && "animate-spin"}`}
-                      />
-                    </div>
                   </div>
                 );
               }
@@ -500,8 +463,8 @@ const TrydosWalletPayInput = ({ active, setActive }) => {
     </div>
   );
 };
-const TryDosWalletInput = ({ active, setActive, balance }) => {
-  const { orderLoading, currency, settings, language } = useAppStore();
+const TryDosWalletInput = ({ active, setActive }) => {
+  const { orderLoading, settings, language } = useAppStore();
   const points = settings["starting_setting"]?.decimal_point_settings || 0;
   const isRtl = language === "ar" || language === "ku";
 
@@ -542,20 +505,6 @@ const TryDosWalletInput = ({ active, setActive, balance }) => {
             <Spinner />
           </span>
         )}
-      </div>
-      <div data-pw="third-bay-way" className="flex-row items-center">
-        <span
-          data-pw="third-bay-way-text"
-          className="text-[#D3D3D3] regular text-[12px]"
-        >
-          {translateFunction("Your Balance")}
-        </span>
-        <span
-          className="text-[#1D1D1D] semibold text-[12px] ml-1"
-          data-pw="wallet-balance"
-        >
-          {!orderLoading && balance} {currency?.symbol}
-        </span>
       </div>
     </div>
   );

@@ -33,17 +33,17 @@ a five-second answer into an afternoon of bisecting by hand.
    assertion can only ever say "the flow did not work".
 
 3. **Name the backend whenever a step crosses one.** This app talks to several:
-   the storefront core, the gateway, chat, stories, comments, wallet, media,
-   search. "Sign-in failed" is not a finding; "the wallet sign-in did not land"
-   is. Where the app already labels the failure itself — the sign-in route
+   the storefront core, the gateway, chat, stories, comments, media, search.
+   "Sign-in failed" is not a finding; "the chat sign-in did not land" is.
+   Where the app already labels the failure itself — the sign-in route
    collects per-service failures under an `endpoint` label (`CHAT`, `STORIES`,
-   `COMMENTS`, `WALLET`) and returns them as `is_failed` — **quote what the app
+   `COMMENTS`) and returns them as `is_failed` — **quote what the app
    said** rather than inferring it from what is missing, so the test, the log
    and Sentry all name the same thing.
 
 4. **A partial success is a failure.** Several of these flows answer `200` with
-   part of the work done, on purpose — a dead wallet must not stop a shopper
-   browsing. That is correct product behaviour and it is exactly why the test
+   part of the work done, on purpose — a dead chat service must not stop a
+   shopper browsing. That is correct product behaviour and it is exactly why the test
    has to look at each part: there is no error for it to notice.
 
 5. **Never assert on a count.** `toHaveLength(13)` tells you a number changed,

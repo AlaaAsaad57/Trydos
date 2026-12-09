@@ -25,13 +25,13 @@ const REGISTER_GUEST_URL = "/auth/register-guest";
  *    helper itself skips verified/Laravel-routed sessions (FR-8) and the
  *    logout guard. Only a genuinely dead/absent token reaches the nuke.
  * 1. Clears the whole dead session: the market token pair AND every
- *    sub-service credential and profile blob — chat, stories, wallet, comments
+ *    sub-service credential and profile blob — chat, stories, comments
  *    (the comments token lives in USER_ID_HASH). Reaching this point means the
  *    session is genuinely dead (step 0 above already renewed anything that
  *    could still be saved), and step 3 turns this browser into a brand-new
- *    guest — so nothing from the old shopper may survive. Leaving the wallet
- *    (`rdb_at`) or comments token behind let the fresh guest keep calling those
- *    two backends as the previous user.
+ *    guest — so nothing from the old shopper may survive. Leaving the comments
+ *    token behind let the fresh guest keep calling that backend as the
+ *    previous user.
  * 2. Downgrades User-Data to unverified. This matters for the early return
  *    below: if register-guest fails, step 4 never runs, and without the
  *    downgrade the dead session would still look phone-verified (which also
@@ -78,7 +78,7 @@ export async function POST(request: NextRequest) {
     // 1. Clear the dead session — the market token pair (incl. the refresh
     // cookie, deleted only here, after the last-chance attempt above failed)
     // and every sub-service credential + profile blob. The shopper becomes a
-    // brand-new guest in step 3, so chat, stories, wallet and comments must all
+    // brand-new guest in step 3, so chat, stories and comments must all
     // start from nothing; a leftover token there would still authenticate as
     // the old user. Re-verifying goes through /api/auth/login, which logs the
     // four sub-services back in and re-mints all of these.
@@ -89,14 +89,12 @@ export async function POST(request: NextRequest) {
       deleteSecureCookie(COOKIE_NAMES.CHAT_REFRESH_TOKEN),
       deleteSecureCookie(COOKIE_NAMES.STORIES_TOKEN),
       deleteSecureCookie(COOKIE_NAMES.STORIES_REFRESH_TOKEN),
-      deleteSecureCookie(COOKIE_NAMES.WALLET_TOKEN),
       // The comments backend's token — stored under this deliberately opaque
       // cookie name (see COOKIE_NAMES.USER_ID_HASH).
       deleteSecureCookie(COOKIE_NAMES.USER_ID_HASH),
       deleteSecureCookie(COOKIE_NAMES.COMMENTS_REFRESH_TOKEN),
       deleteSecureCookie(COOKIE_NAMES.USER_CHAT),
       deleteSecureCookie(COOKIE_NAMES.USER_STORIES),
-      deleteSecureCookie(COOKIE_NAMES.WALLET_USER),
     ]);
 
     // 2. Downgrade User-Data to unverified. Step 4 replaces it with the fresh

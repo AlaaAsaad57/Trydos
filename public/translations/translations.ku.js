@@ -807,7 +807,6 @@ const translations = {
   "Trydos Wallet": "پارەدانەکەی ترایدۆس",
   "Credit Cards": "کارتەکانی ئیعتیبار",
   Crypto: "دراوی کرێپتۆ",
-  "Your Balance": "باڵانسی تۆ",
   "Cash On Delivery": "پارەدان لە کاتی گەیاندن",
   "I Have Discount Coupon": "قسەی داشکاندنم هەیە",
   Apply: "پەسەندکردن",
@@ -1626,7 +1625,6 @@ const translations = {
   "Wallet Deposits": "ئێدازەکانی جزدان",
   "View / Create": "بینین / زیادکردن",
   "RDB Wallet": "جزدانی RDB",
-  "Retry fetching wallet balance": "دووبارە هەوڵ بدە بۆ گەڕاندنی باڵانسی جزدان",
   "Submit Deposit": "ئێداز بنێرە",
   "Processing...": "پرۆسەکردن...",
   "Click to upload": "لەسەر بکە بۆ پەڕگەکردن",
@@ -2405,7 +2403,6 @@ const translations = {
   // ---- i18n audit fixes ----
   "Failed to load wallet currencies": "بارکردنی دراوەکانی کیف پول سەرکەوتوو نەبوو",
   "Failed to load wallet data": "بارکردنی داتای کیف پول سەرکەوتوو نەبوو",
-  "Failed to load wallet balance": "بارکردنی باڵانسی کیف پول سەرکەوتوو نەبوو",
   "Insufficient wallet balance": "باڵانسی کیف پول بەس نییە",
   "Wallet payment failed. Please try again": "پارەدان لە کیف پول سەرکەوتوو نەبوو. تکایە دووبارە هەوڵ بدەوە",
   "Wallet Payment": "پارەدان بە کیف پول",

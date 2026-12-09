@@ -33,7 +33,6 @@ export async function POST(request: NextRequest) {
     chatRefreshToken,
     storiesToken,
     storiesRefreshToken,
-    walletToken,
     userIdHash,
   } = body;
 
@@ -66,10 +65,6 @@ export async function POST(request: NextRequest) {
   if (storiesRefreshToken !== undefined)
     await setSimulateCookie(COOKIE_NAMES.STORIES_REFRESH_TOKEN, storiesRefreshToken);
   else await deleteSecureCookie(COOKIE_NAMES.STORIES_REFRESH_TOKEN);
-
-  if (walletToken !== undefined)
-    await setSimulateCookie(COOKIE_NAMES.WALLET_TOKEN, walletToken);
-  else await deleteSecureCookie(COOKIE_NAMES.WALLET_TOKEN);
 
   // The comments/OTP identity token. The /simulateUser page already sends this;
   // without it, comments/OTP-linked features won't work in a simulated session.

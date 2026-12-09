@@ -265,7 +265,6 @@ describe("a rejection for a guest with no refresh credential (AC-8, AC-9, AC-10)
         [COOKIE_NAMES.MARKET_TOKEN]: "stale-token",
         [COOKIE_NAMES.CHAT_TOKEN]: "old-chat",
         [COOKIE_NAMES.STORIES_TOKEN]: "old-stories",
-        [COOKIE_NAMES.WALLET_TOKEN]: "old-wallet",
       },
     });
     rejectThenAccept();
@@ -285,11 +284,9 @@ describe("a rejection for a guest with no refresh credential (AC-8, AC-9, AC-10)
         COOKIE_NAMES.CHAT_REFRESH_TOKEN,
         COOKIE_NAMES.STORIES_TOKEN,
         COOKIE_NAMES.STORIES_REFRESH_TOKEN,
-        COOKIE_NAMES.WALLET_TOKEN,
         COOKIE_NAMES.USER_ID_HASH,
         COOKIE_NAMES.USER_CHAT,
         COOKIE_NAMES.USER_STORIES,
-        COOKIE_NAMES.WALLET_USER,
       ]),
     );
   });

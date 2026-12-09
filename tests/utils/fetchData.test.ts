@@ -1839,27 +1839,9 @@ describe("401 recovery", () => {
     ).toBe(true);
   });
 
-  it("wallet 401 need_auth succeeds", async () => {
-    const { store } = await setup();
-    const net = makeMockFetch([
-      jsonReply({ data: null }, 401),
-      jsonReply({ data: null }, 200),
-      jsonReply({ data: [] }, 200),
-    ]);
-    vi.stubGlobal("fetch", net.fetch);
-    const { fetchData } = await loadFetchData();
-
-    const promise = fetchData({ ...baseParams, server: "wallet" });
-    await new Promise((r) => setTimeout(r, 50));
-    store.useAppStore.setState({ reAuthResult: "success" });
-    const result = await promise;
-
-    expect(result.success).toBe(true);
-  });
-
-  // Regression: the four sub-service arms of handleUnauthorized share one exit
+  // Regression: the three sub-service arms of handleUnauthorized share one exit
   // path through a `switch` fall-through, and the clear-tokens body used to be
-  // hardcoded to the STORIES pair. A chat / wallet / comments 401 therefore
+  // hardcoded to the STORIES pair. A chat / comments 401 therefore
   // deleted the stories token AND its refresh token, killing an unrelated,
   // still-valid session. Each service must clear only its own credentials.
   describe.each([
@@ -1881,7 +1863,6 @@ describe("401 recovery", () => {
         MOCK_COOKIE_NAMES.COMMENTS_REFRESH_TOKEN,
       ],
     },
-    { server: "wallet" as const, expected: [MOCK_COOKIE_NAMES.WALLET_TOKEN] },
   ])("$server 401 clear-tokens scope", ({ server, expected }) => {
     it(`clears only the ${server} credentials`, async () => {
       const { auth, store } = await setup();
@@ -2180,15 +2161,19 @@ describe("the rarer branches", () => {
     expect(net.calls.length, "the call was retried after the shopper cancelled").toBe(1);
   });
 
-  it("a wallet 401 whose stale-token cleanup fails gives up instead of throwing", async () => {
-    await setup();
+  it("a comments 401 whose stale-token cleanup fails gives up instead of throwing", async () => {
+    const { auth } = await setup();
+    (auth.default.RefreshSession as any).mockResolvedValue({ eligible: false });
     const net = makeMockFetch([jsonReply({ data: null }, 401), failureReply("clear-tokens down")]);
     vi.stubGlobal("fetch", net.fetch);
     const { fetchData } = await loadFetchData();
+    vi.useFakeTimers();
 
-    const result = await fetchData({ ...baseParams, server: "wallet" });
+    const promise = fetchData({ ...baseParams, server: "comments" });
+    await vi.advanceTimersByTimeAsync(2100); // pass the comments refresh delay
+    const result = await promise;
 
-    expect(net.calls[1]?.url, "the stale wallet tokens were not asked to be cleared").toBe("/api/auth/clear-tokens");
+    expect(net.calls[1]?.url, "the stale comments tokens were not asked to be cleared").toBe("/api/auth/clear-tokens");
     expect(result.success, "a failed cleanup still reported success").toBe(false);
   });
 

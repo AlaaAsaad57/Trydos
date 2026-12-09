@@ -14,12 +14,11 @@ type ProxiedServer =
   | "stories"
   | "elastic"
   | "comments"
-  | "wallet"
   | "market-dashboard";
 
 // ---------- Constants ----------
 
-// Raw TOKEN cookies (MARKET/DEVICE/CHAT/STORIES/wallet/comments JWTs).
+// Raw TOKEN cookies (MARKET/DEVICE/CHAT/STORIES/comments JWTs).
 const SECURE_COOKIE_OPTIONS = {
   httpOnly: true,
   secure: process.env.NODE_ENV === "production",
@@ -43,7 +42,7 @@ const REFRESH_COOKIE_OPTIONS = {
   maxAge: 60 * 60 * 24 * 30, // 30 days — matches REFRESH_TOKEN_EXPIRE_DAYS
 };
 
-// USER-DATA cookies (USER_DATA/USER_CHAT/USER_STORIES/WALLET_USER JSON blobs).
+// USER-DATA cookies (USER_DATA/USER_CHAT/USER_STORIES JSON blobs).
 // Kept at 1 year by decision — these carry profile/session context, not the raw
 // short-lived JWT; used by setSecureCookieJSON below.
 const SECURE_USER_COOKIE_OPTIONS = {
@@ -57,7 +56,6 @@ const ALLOWED_SERVERS: ProxiedServer[] = [
   "stories",
   "elastic",
   "comments",
-  "wallet",
   "market-dashboard",
 ];
 
@@ -211,8 +209,6 @@ async function getServerBaseUrl(
         return process.env.COMMENT_PRODUCTS_BACKEND_URL;
       }
       return process.env.COMMENT_BACKEND_URL || "";
-    case "wallet":
-      return process.env.WALLET_BACKEND_URL || "";
     default:
       throw new Error(`Unknown server type: ${server}`);
   }
@@ -224,8 +220,6 @@ async function getTokenForServer(server: ProxiedServer): Promise<string> {
   const cookieStore = await cookies();
 
   switch (server) {
-    case "wallet":
-      return cookieStore.get(COOKIE_NAMES.WALLET_TOKEN)?.value || "";
     case "comments":
       return cookieStore.get(COOKIE_NAMES.USER_ID_HASH)?.value || "";
     case "chat":
@@ -291,18 +285,16 @@ async function getSecureCookie<T = string>(name: string): Promise<T | null> {
 
 async function getCurrentUser() {
   const cookieStore = await cookies();
-  const [userData, userChat, userStories, walletUser] = await Promise.all([
+  const [userData, userChat, userStories] = await Promise.all([
     getSecureCookie(COOKIE_NAMES.USER_DATA),
     getSecureCookie(COOKIE_NAMES.USER_CHAT),
     getSecureCookie(COOKIE_NAMES.USER_STORIES),
-    getSecureCookie(COOKIE_NAMES.WALLET_USER),
   ]);
 
   return {
     user: sanitizeUserData(userData),
     chatUser: sanitizeServiceUser(userChat),
     storiesUser: sanitizeServiceUser(userStories),
-    walletUser: sanitizeWalletUser(walletUser),
     isAuthenticated: Boolean(userData),
     hasMarketToken: Boolean(cookieStore.get(COOKIE_NAMES.MARKET_TOKEN)?.value),
   };
@@ -319,26 +311,6 @@ function sanitizeServiceUser(data: any) {
   if (!data) return null;
   const { access_token, token,refresh_token
 , ...safe } = data;
-  return safe;
-}
-
-// Strip internal / PII wallet fields before exposing walletUser to the client
-// (or persisting it in the WALLET_USER cookie). Denylist rather than allowlist:
-// keeps functional fields (id, names, phone, balance/currency) working while
-// removing the sensitive internals flagged in the security review — the only
-// live client read on this object is `id` (checkWallet). SECURITY-REVIEW: this
-// is a cookie/response-shape change; confirm no client feature needs these.
-function sanitizeWalletUser(data: any) {
-  if (!data) return null;
-  const {
-    email,
-    isBlocked,
-    isTwoFactorEnabled,
-    kycVerification,
-    kycStatus,
-    sessionId,
-    ...safe
-  } = data;
   return safe;
 }
 
@@ -439,7 +411,6 @@ export {
   maskToken,
   sanitizeUserData,
   sanitizeServiceUser,
-  sanitizeWalletUser,
   SECURE_COOKIE_OPTIONS,
   REFRESH_COOKIE_OPTIONS,
   SECURE_COOKIE_NAMES,

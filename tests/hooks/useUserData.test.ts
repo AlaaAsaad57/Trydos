@@ -16,7 +16,6 @@ describe("useUserData hook", () => {
       userProfile: null,
       userChat: null,
       userStories: null,
-      userWallet: null,
     });
   });
 
@@ -24,20 +23,17 @@ describe("useUserData hook", () => {
     const storeProfile = { id: 1, name: "Alice" } as any;
     const storeChat = { id: 1 } as any;
     const storeStories = { id: 1 } as any;
-    const storeWallet = { firstName: "Alice", lastName: "Smith", phone: "123" } as any;
 
     useAppStore.setState({
       userProfile: storeProfile,
       userChat: storeChat,
       userStories: storeStories,
-      userWallet: storeWallet,
     });
 
     const initialData = {
       userData: { id: 2, name: "Bob" } as any,
       userChat: null,
       userStories: null,
-      userWallet: null,
     };
 
     const { result } = renderHook(() => useUserData({ initialUserData: initialData }));
@@ -49,7 +45,6 @@ describe("useUserData hook", () => {
       userData: { id: 2, name: "Bob" } as any,
       userChat: { id: 2 } as any,
       userStories: null,
-      userWallet: null,
     };
 
     const { result } = renderHook(() => useUserData({ initialUserData: initialData }));
@@ -62,7 +57,6 @@ describe("useUserData hook", () => {
       user: { id: 10, name: "Charlie" } as any,
       chatUser: { id: 10 } as any,
       storiesUser: null,
-      walletUser: null,
       hasMarketToken: true,
     });
 
@@ -70,7 +64,6 @@ describe("useUserData hook", () => {
       userData: null,
       userChat: null,
       userStories: null,
-      userWallet: null,
     };
 
     const { result } = renderHook(() => useUserData({ initialUserData: initialData }));

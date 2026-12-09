@@ -34,7 +34,6 @@ vi.mock("@/store/notifications/reducer", async () => (await import("tests/mocks/
 vi.mock("store/notifications/reducer", async () => (await import("tests/mocks/authGraph")).makeNotificationsMock());
 vi.mock("services/home", async () => (await import("tests/mocks/authGraph")).makeHomeServiceMock());
 vi.mock("services/story", async () => (await import("tests/mocks/authGraph")).makeStoryServiceMock());
-vi.mock("services/wallet", async () => (await import("tests/mocks/authGraph")).makeWalletMock());
 
 const auth = (await import("services/auth")).default;
 const store = await import("store");
@@ -196,13 +195,12 @@ function loginReply(overrides: Record<string, any> = {}) {
     },
     ChatUser: { id: "c1" },
     StoriesUser: { id: "s1" },
-    WalletUser: { id: "w1" },
     ...overrides,
   };
 }
 
 describe("verifying a code", () => {
-  it("writes all four service records, each marked verified (AC-5)", async () => {
+  it("writes the market, chat and stories records, each marked verified, and no wallet record (AC-5)", async () => {
     market.reply(loginReply());
 
     await auth.VerifyOtp("123456", "vid-1");
@@ -211,7 +209,8 @@ describe("verifying a code", () => {
     expect(s.user).toMatchObject({ id: 7, name: "Ada", is_verified: 1, is_phone_verified: 1 });
     expect(s.userChat).toMatchObject({ id: "c1", is_verified: 1, is_phone_verified: 1, need_auth: false });
     expect(s.userStories).toMatchObject({ id: "s1", is_verified: 1, is_phone_verified: 1, need_auth: false });
-    expect(s.userWallet).toMatchObject({ id: "w1", is_verified: 1, is_phone_verified: 1, need_auth: false });
+    // remove-old-wallet-service AC-3: the old wallet is not part of the sign-in any more.
+    expect("userWallet" in s, "the sign-in still keeps an old wallet user in the store").toBe(false);
   });
 
   it("releases the re-verification wait and clears the prompt marker (AC-6)", async () => {
@@ -342,7 +341,7 @@ describe("verifying a code", () => {
 
   it("waits longer for the login route than the route itself can take", async () => {
     // The route waits up to 10 s for the core verify, then up to 10 s more for
-    // the chat / stories / comments / wallet logins (they run in parallel),
+    // the chat / stories / comments logins (they run in parallel),
     // then up to 2.5 s to store an error log when one of them failed.
     const ROUTE_WORST_CASE_MS = 10_000 + 10_000 + 2_500;
     const timeout = vi.spyOn(AbortSignal, "timeout");
@@ -491,14 +490,14 @@ describe("verifying a changed number", () => {
 describe("verifying a code — partial sign-in and refused changed numbers", () => {
   it("reports the services the login route says failed, and still signs in", async () => {
     const functions = await import("utils/functions");
-    market.reply(loginReply({ is_failed: [{ endpoint: "WALLET" }] }));
+    market.reply(loginReply({ is_failed: [{ endpoint: "COMMENTS" }] }));
 
     await auth.VerifyOtp("123456", "vid-1");
 
     expect(
       (functions.LogError as any).mock.calls[0]?.[0],
       "the per-service failures the login route returned were not reported",
-    ).toMatchObject({ source: "login server api", userId: 7, error: [{ endpoint: "WALLET" }] });
+    ).toMatchObject({ source: "login server api", userId: 7, error: [{ endpoint: "COMMENTS" }] });
     expect(store.useAppStore.getState().user, "a partial sign-in did not sign the user in").toMatchObject({ id: 7 });
   });
 

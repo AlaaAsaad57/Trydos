@@ -103,16 +103,26 @@ describe("cookies the browser must not read (AC-14)", () => {
     COOKIE_NAMES.CHAT_REFRESH_TOKEN,
     COOKIE_NAMES.STORIES_TOKEN,
     COOKIE_NAMES.STORIES_REFRESH_TOKEN,
-    COOKIE_NAMES.WALLET_TOKEN,
     COOKIE_NAMES.USER_ID_HASH,
     COOKIE_NAMES.USER_DATA,
     COOKIE_NAMES.USER_CHAT,
     COOKIE_NAMES.USER_STORIES,
-    COOKIE_NAMES.WALLET_USER,
   ];
 
   it.each(mustBeHidden)("keeps %s out of the browser's reach", (name) => {
     expect(HTTPONLY_COOKIE_NAMES.has(name)).toBe(true);
+  });
+
+  // remove-old-wallet-service AC-4: the old wallet service is gone, and so are
+  // its two cookies. Nothing may read, write or purge them any more.
+  it("has no old wallet token or old wallet user cookie in the table", () => {
+    const names = Object.values(COOKIE_NAMES) as string[];
+    expect(names, "the cookie table still names the old wallet token cookie (rdb_at)").not.toContain(
+      "rdb_at",
+    );
+    expect(names, "the cookie table still names the old wallet user cookie").not.toContain(
+      "WALLET_USER",
+    );
   });
 
   it("does not hide the localisation cookies, which the client does read", () => {

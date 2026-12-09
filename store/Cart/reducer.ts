@@ -125,7 +125,6 @@ const useCartStore = (set, get) => ({
   localCart: [],
   loaded: false,
   oldCart: null,
-  wallet: null,
   // Set while an RDB payment request holds the cart. Every cart write answers
   // 409 with the pending reference until the payment finishes or is cancelled.
   // `RdbPaymentLockedSheet` reads it and offers the two ways out.
@@ -188,10 +187,6 @@ const useCartStore = (set, get) => ({
     }),
   setShouldUpdateOrders: (e) => set({ shouldUpdateOrders: e }),
   setShouldUpdateOrdersChat: (e) => set({ order_chat_id: e }),
-  setWalletBalance: () =>
-    set((state) => ({
-      balance: state.wallet?.wallet_balance || 0,
-    })),
   setCouponDiscount: (value) => set({ coupon_discount: value }),
   setCodUser: () =>
     set((state) => ({
@@ -207,15 +202,6 @@ const useCartStore = (set, get) => ({
     set((state) => ({
       credit: state.total_cash || 0,
     })),
-
-  setWalletUser: (wallet) => {
-    set({
-      wallet: {
-        ...wallet,
-        wallet_balance: wallet?.wallet_balance || 0,
-      },
-    });
-  },
 
   setRdbLock: (lock) => set({ rdbLock: lock }),
   setRdbPaymentScreenOpen: (open) => set({ rdbPaymentScreenOpen: open }),

@@ -25,7 +25,6 @@ const data = (userData: any, chat: any = null, stories: any = null) => ({
   userData,
   userChat: chat,
   userStories: stories,
-  userWallet: null,
 });
 
 describe("UserNavTopSection", () => {

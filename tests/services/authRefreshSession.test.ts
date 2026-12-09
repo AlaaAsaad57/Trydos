@@ -24,7 +24,6 @@ vi.mock("utils/GAEvents", async () => (await import("tests/mocks/authGraph")).ma
 vi.mock("utils/Requests", async () => (await import("tests/mocks/authGraph")).makeRequestsMock());
 vi.mock("utils/serverErrorReporter", async () => (await import("tests/mocks/authGraph")).makeErrorReporterMock());
 vi.mock("utils/cookies/cookie-manager", async () => (await import("tests/mocks/authGraph")).makeCookieNamesMock());
-vi.mock("services/wallet", async () => (await import("tests/mocks/authGraph")).makeWalletMock());
 vi.mock("utils/UploadUtils", async () => (await import("tests/mocks/authGraph")).makeUploadUtilsMock());
 
 async function loadAuth(state: Record<string, any> = {}) {
