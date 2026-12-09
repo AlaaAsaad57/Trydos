@@ -53,6 +53,25 @@ describe("UserNavTopSection", () => {
     expect(screen.queryByTestId("menu"), "a second tap did not close the menu").toBeNull();
   });
 
+  // globals.css hides `.nav-question-item span` and shows it on hover. A label
+  // outside a span shows all the time next to the icon.
+  it("keeps the 'Why We Know You ?' link inside a hover-only span", async () => {
+    const { container } = await renderWithProviders(<UserNavTopSection initialUserData={data(null)} />, {
+      store: { localCart: [], loginOpen: false },
+    });
+    const link = screen.getByText("Why We Know You ?").closest("a");
+    expect(link?.getAttribute("href"), "the question does not link to the privacy policy").toContain(
+      "/privacy-policy#why-we-know-you",
+    );
+    const label = link?.parentElement;
+    expect(label?.tagName, "the question link is not inside a span, so it shows without hover").toBe("SPAN");
+    expect(
+      label?.parentElement?.classList.contains("nav-question-item"),
+      "the question label is not a direct child of the nav item, so the hover rule misses it",
+    ).toBe(true);
+    expect(container.querySelector(".nav-question-item > a"), "a bare link sits in a nav item and shows without hover").toBeNull();
+  });
+
   it("treats a phone of 0 as a guest and asks 'Can We Know You ?' while the login is open", async () => {
     await renderWithProviders(<UserNavTopSection initialUserData={data({ id: 1, phone: "0" })} />, {
       store: { loginOpen: true, localCart: [{ id: 1 }, { id: 2 }] },

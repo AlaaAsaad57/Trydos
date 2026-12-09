@@ -205,10 +205,9 @@ function UserNavTopSection({
                 alt="info icon"
               />
             </InfoTooltip>
-            <a
-              href={`/${lang || languageVariable}/privacy-policy#why-we-know-you`}
-              target="_blank"
-              rel="noopener noreferrer"
+            {/* The span is the hover label: globals.css hides
+                `.nav-question-item span` until hover. */}
+            <span
               className={`${language + "-light"}`}
               style={{
                 display: "flex",
@@ -218,11 +217,18 @@ function UserNavTopSection({
                 cursor: "pointer",
               }}
             >
-              {translate(
-                `${loginOpen ? "Can We Know You ?" : "Why We Know You ?"}`,
-                language,
-              )}
-            </a>
+              <a
+                href={`/${lang || languageVariable}/privacy-policy#why-we-know-you`}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ color: "inherit" }}
+              >
+                {translate(
+                  `${loginOpen ? "Can We Know You ?" : "Why We Know You ?"}`,
+                  language,
+                )}
+              </a>
+            </span>
           </div>
         </>
       )}
