@@ -3494,6 +3494,7 @@ const translations = {
   "1 Piece": "1 Parça",
   "1 item": "1 ürün",
   "usd": "USD",
+  "Map borders are not available for this country": "Bu ülke için harita sınırları mevcut değil",
 };
 
 export default translations;

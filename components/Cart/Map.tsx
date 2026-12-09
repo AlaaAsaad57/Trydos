@@ -8,6 +8,7 @@ import { useAppStore } from "store";
 import { useParams } from "next/navigation";
 import { fetchData } from "utils/fetchData";
 import { REQUESTS_DATA } from "utils/Requests";
+import { showErrorNotification } from "store/notifications/reducer";
 const MapElement = dynamic(
   () => import("./MapElement").then((mod) => mod.MapElement),
   { ssr: false },
@@ -30,8 +31,29 @@ const Map = ({ setAddressDetails, center, expanded, setExpanded }) => {
         reqTitle: REQUESTS_DATA.COUNTRY_MAP_BORDERS,
         server: "elastic",
         method: "GET",
+        // The toast is shown below, so a 404 can get its own message.
+        noMessage: true,
       });
+      // 404 = the data set has no borders for this country. That is not a
+      // fault: show a clear message (no backend text, no request code) and
+      // open the map without borders.
+      if (res.httpStatus === 404) {
+        showErrorNotification(
+          translateFunction("Map borders are not available for this country"),
+          5000,
+        );
+        setCordinates(null);
+        setLoading(false);
+        return;
+      }
       if (!res.success) {
+        showErrorNotification(
+          res.message,
+          5000,
+          null,
+          null,
+          REQUESTS_DATA.COUNTRY_MAP_BORDERS.code,
+        );
         throw new Error(res.message);
       }
       setCordinates(res.country.boundary.coordinates);

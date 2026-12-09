@@ -3461,6 +3461,7 @@ const translations = {
   "1 Piece": "قطعة واحدة",
   "1 item": "1 قطعة",
   "usd": "دولار",
+  "Map borders are not available for this country": "حدود الخريطة غير متوفرة لهذا البلد",
 };
 
 export default translations;

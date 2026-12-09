@@ -3511,6 +3511,7 @@ const translations = {
   "1 Piece": "١ پارچە",
   "1 item": "١ پارچە",
   "usd": "دۆلار",
+  "Map borders are not available for this country": "سنووری نەخشە بۆ ئەم وڵاتە بەردەست نییە",
 };
 
 export default translations;
