@@ -14,7 +14,7 @@
 // stand-ins exist to avoid.
 //
 // REGISTRATION STAYS IN THE TEST FILE. `vi.mock` ids are hoisted per file and
-// several of them are relative to the service (`./home`, `./wallet`), so this
+// several of them are relative to the service (`./home`), so this
 // module can share the bodies but cannot shorten the registration block. Each
 // service test file carries its own ~20 lines of `vi.mock`.
 
@@ -92,8 +92,6 @@ export const makeHomeServiceMock = () => ({
   },
 });
 
-export const makeWalletMock = () => ({ checkWallet: vi.fn() });
-
 export const makeGtagMock = () => ({ GAevent: vi.fn(), SetGAUser: vi.fn() });
 
 export const makePosthogMock = () => ({ posthogIdentify: vi.fn() });
@@ -123,7 +121,6 @@ export const makeCookieNamesMock = () => ({
     USER_DATA: "User-Data",
     USER_CHAT: "USER-CHAT",
     USER_STORIES: "USER-STORIES",
-    WALLET_USER: "WALLET_USER",
   },
 });
 

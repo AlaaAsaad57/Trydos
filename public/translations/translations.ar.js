@@ -822,7 +822,6 @@ const translations = {
   "Trydos Wallet": "محفظة ترايدوس",
   "Credit Cards": "بطاقات الائتمان",
   Crypto: "عملة مشفرة",
-  "Your Balance": "رصيدك",
   "Cash On Delivery": "دفع بعد التوصيل",
   "I Have Discount Coupon": "عندي قسيمة خصم",
   Apply: "موافق",
@@ -1594,7 +1593,6 @@ const translations = {
   "Wallet Deposits": "إيداعات المحفظة",
   "View / Create": "عرض / إنشاء",
   "RDB Wallet": "محفظة RDB",
-  "Retry fetching wallet balance": "إعادة المحاولة في تحميل رصيد المحفظة",
   "Submit Deposit": "إرسال الإيداع",
   "Processing...": "جاري المعالجة...",
   "Click to upload": "انقر لتحميل",
@@ -2366,7 +2364,6 @@ const translations = {
   // ---- i18n audit fixes ----
   "Failed to load wallet currencies": "فشل تحميل عملات المحفظة",
   "Failed to load wallet data": "فشل تحميل بيانات المحفظة",
-  "Failed to load wallet balance": "فشل تحميل رصيد المحفظة",
   "Insufficient wallet balance": "رصيد المحفظة غير كافٍ",
   "Wallet payment failed. Please try again": "فشل الدفع من المحفظة. يرجى المحاولة مرة أخرى",
   "Wallet Payment": "الدفع من المحفظة",

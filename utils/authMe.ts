@@ -7,7 +7,6 @@ export type AuthMeResponse = {
   user: any;
   chatUser: any;
   storiesUser: any;
-  walletUser: any;
   hasMarketToken: boolean;
 } | null;
 

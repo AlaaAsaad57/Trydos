@@ -1601,7 +1601,6 @@ const translations = {
   "Browse TryDos boutiques and products with powerful filters for brand, category, color, size, and more.":
     "TryDos butiklerini ve ürünlerini marka, kategori, renk, beden ve daha fazlası için güçlü filtrelerle göz atın.",
   "RDB Wallet": "RDB Cüzdanı",
-  "Retry fetching wallet balance": "Cüzdan bakiyesi yükleniyor...",
   "Submit Deposit": "Yatırımı Gönder",
   "Processing...": "İşleniyor...",
   "Click to upload": "Yüklemek için tıklayın",
@@ -2373,7 +2372,6 @@ const translations = {
   // ---- i18n audit fixes ----
   "Failed to load wallet currencies": "Cüzdan para birimleri yüklenemedi",
   "Failed to load wallet data": "Cüzdan verileri yüklenemedi",
-  "Failed to load wallet balance": "Cüzdan bakiyesi yüklenemedi",
   "Insufficient wallet balance": "Yetersiz cüzdan bakiyesi",
   "Wallet payment failed. Please try again": "Cüzdan ödemesi başarısız oldu. Lütfen tekrar deneyin",
   "Wallet Payment": "Cüzdan Ödemesi",
@@ -2498,7 +2496,6 @@ const translations = {
   "Hide All": "Tümünü Gizle",
   "Hide": "Gizle",
   "Cash On Delivery": "Kapıda Ödeme",
-  "Your Balance": "Bakiyeniz",
   "Credit Cards": "Kredi Kartları",
   "Crypto": "Kripto",
   "Coupon No": "Kupon No",

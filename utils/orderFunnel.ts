@@ -83,7 +83,6 @@ export const ORDER_EVENTS = {
 
   // --- Payment execution (wallet) ---
   WALLET_MODAL_OPENED: "wallet_modal_opened",
-  WALLET_BALANCE_REFRESHED: "wallet_balance_refreshed",
 
   // --- RDB payment request cart lock ---
   RDB_CART_LOCK_HIT: "rdb_cart_lock_hit",

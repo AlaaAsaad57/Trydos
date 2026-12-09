@@ -33,7 +33,6 @@ export const LogServerError = async (error?: unknown, pagePath?: string) => {
         COOKIE_NAMES.MARKET_TOKEN,
         COOKIE_NAMES.CHAT_TOKEN,
         COOKIE_NAMES.STORIES_TOKEN,
-        COOKIE_NAMES.WALLET_TOKEN,
         COOKIE_NAMES.USER_ID_HASH,
       ]),
       readStoredLastPaths(),
@@ -49,7 +48,6 @@ export const LogServerError = async (error?: unknown, pagePath?: string) => {
       marketToken,
       chatToken,
       storiesToken,
-      walletToken,
       userIdHash,
     ] = stored.map(decodeStored);
     const serializedError =
@@ -79,7 +77,6 @@ export const LogServerError = async (error?: unknown, pagePath?: string) => {
       marketToken,
       chatToken,
       storiesToken,
-      walletToken,
       userIdHash,
     };
 

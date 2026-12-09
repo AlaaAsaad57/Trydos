@@ -27,8 +27,6 @@
 /** A copy of `COOKIE_NAMES` in utils/cookies/cookie-manager.ts. */
 export const COOKIE_NAMES = {
   LOCAL: "local",
-  WALLET_USER: "WALLET_USER",
-  WALLET_TOKEN: "rdb_at",
   DEVICE_TOKEN: "DEVICE-TOKEN",
   USER_DATA: "User-Data",
   MARKET_TOKEN: "MARKET-TOKEN",
@@ -58,13 +56,11 @@ export const HTTPONLY_COOKIE_NAMES = new Set<string>([
   COOKIE_NAMES.CHAT_REFRESH_TOKEN,
   COOKIE_NAMES.STORIES_TOKEN,
   COOKIE_NAMES.STORIES_REFRESH_TOKEN,
-  COOKIE_NAMES.WALLET_TOKEN,
   COOKIE_NAMES.USER_ID_HASH,
   COOKIE_NAMES.COMMENTS_REFRESH_TOKEN,
   COOKIE_NAMES.USER_DATA,
   COOKIE_NAMES.USER_CHAT,
   COOKIE_NAMES.USER_STORIES,
-  COOKIE_NAMES.WALLET_USER,
 ]);
 
 /** The cookies a test wants the stand-in to hold, keyed by cookie name. */

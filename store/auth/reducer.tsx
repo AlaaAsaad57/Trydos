@@ -3,7 +3,6 @@ export const useAuthStore = (set, get) => ({
   user: null,
   userChat: null,
   userStories: null,
-  userWallet: null,
   Tempuser: null,
   failedLogin: false,
   // "expired" shows the session-expired "please login again" prompt
@@ -82,14 +81,6 @@ export const useAuthStore = (set, get) => ({
             need_auth: true,
           }
         : null,
-      userWallet: isForzexpired
-        ? state.userWallet && {
-            ...state.userWallet,
-            is_phone_verified: 0,
-            is_verified: 0,
-            need_auth: true,
-          }
-        : null,
       failedLogin: false,
       attempts: 4,
       wrongNumber: "",
@@ -102,12 +93,6 @@ export const useAuthStore = (set, get) => ({
     set((state) => ({
       userStories: state.userStories
         ? { ...state.userStories, ...userData }
-        : userData,
-    })),
-  loginSuccessWallet: (userData) =>
-    set((state) => ({
-      userWallet: state.userWallet
-        ? { ...state.userWallet, ...userData }
         : userData,
     })),
   loginSuccess: (userData) =>

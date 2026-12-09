@@ -16,7 +16,7 @@ import {
 } from "utils/server/tokenManager";
 
 // Every credential and profile blob that belongs to a sub-service identity:
-// chat, stories, wallet, and comments (whose token lives in USER_ID_HASH).
+// chat, stories and comments (whose token lives in USER_ID_HASH).
 // Registering a brand-new guest replaces whoever was here, so none of these may
 // survive — a leftover token keeps authenticating that backend as the previous
 // user. `/api/auth/login` re-mints all of them when the shopper re-verifies.
@@ -25,12 +25,10 @@ const SUB_SERVICE_COOKIES = [
   COOKIE_NAMES.CHAT_REFRESH_TOKEN,
   COOKIE_NAMES.STORIES_TOKEN,
   COOKIE_NAMES.STORIES_REFRESH_TOKEN,
-  COOKIE_NAMES.WALLET_TOKEN,
   COOKIE_NAMES.USER_ID_HASH,
   COOKIE_NAMES.COMMENTS_REFRESH_TOKEN,
   COOKIE_NAMES.USER_CHAT,
   COOKIE_NAMES.USER_STORIES,
-  COOKIE_NAMES.WALLET_USER,
 ];
 
 const REGISTER_DEVICE_URL = "/auth/register-guest";

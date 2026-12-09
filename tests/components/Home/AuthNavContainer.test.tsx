@@ -5,7 +5,6 @@ const cookies: Record<string, any> = {
   "User-Data": { name: "Sara" },
   "USER-CHAT": { id: 7 },
   "USER-STORIES": { id: 9 },
-  WALLET_USER: null,
 };
 
 vi.mock("utils/cookies/server-cookie-manager", () => ({
@@ -24,12 +23,13 @@ vi.mock("components/Home/UserNavTopSection", () => ({
 import AuthNavContainer from "components/Home/AuthNavContainer";
 
 describe("AuthNavContainer", () => {
-  it("reads the four session cookies on the server and hands them to the navigation", async () => {
+  it("reads the three session cookies on the server and hands them to the navigation", async () => {
     render(await AuthNavContainer());
     const passed = JSON.parse(screen.getByTestId("nav").textContent!);
     expect(passed.userData, "the profile cookie did not reach the navigation").toEqual({ name: "Sara" });
     expect(passed.userChat, "the chat user cookie did not reach the navigation").toEqual({ id: 7 });
     expect(passed.userStories, "the stories user cookie did not reach the navigation").toEqual({ id: 9 });
-    expect(passed.userWallet, "an empty wallet cookie should reach the navigation as null").toBeNull();
+    // remove-old-wallet-service AC-5: the old wallet user cookie is no longer read.
+    expect(passed, "the navigation still receives an old wallet user").not.toHaveProperty("userWallet");
   });
 });

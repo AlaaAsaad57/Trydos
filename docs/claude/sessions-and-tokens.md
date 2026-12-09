@@ -15,7 +15,6 @@ older than a minute meets a 401 on its next call. That is normal.
 | chat | `CHAT-TOKEN` + its refresh cookie | exchange, wait 2 s, retry |
 | stories | `STORIES-TOKEN` + its refresh cookie | exchange, wait 2 s, retry |
 | comments | `USER_ID_HASH` + `COMMENTS-REFRESH-TOKEN` | exchange, wait 2 s, retry |
-| wallet | `WALLET-TOKEN` (no refresh) | `need_auth` prompt |
 
 `STALE_TOKENS_FOR` in `utils/fetchData.ts` keys the cleanup per service.
 

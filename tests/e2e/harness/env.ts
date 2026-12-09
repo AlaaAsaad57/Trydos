@@ -29,7 +29,7 @@ export const LIVE_ORIGIN = `http://${LIVE_HOST}:${LIVE_PORT}`;
 
 // Every backend address the running app resolves, so the guard can check all of
 // them. Checking only the storefront pair would let the suite prove the front
-// door points at staging while the wallet points somewhere else.
+// door points at staging while chat points somewhere else.
 //
 // `GO_BACKEND_URL` is read under the name it has today. CLAUDE.md's
 // stack-agnostic rule wants it renamed to `GATEWAY_BACKEND_URL`, and that rename
@@ -38,7 +38,6 @@ export const LIVE_ORIGIN = `http://${LIVE_HOST}:${LIVE_PORT}`;
 export const BACKEND_ADDRESS_KEYS = [
   "BACKEND_URL", // the core backend
   "GO_BACKEND_URL", // the gateway (rename pending)
-  "WALLET_BACKEND_URL",
   "STORIES_BACKEND_URL",
   "ELASTIC_BACKEND_URL", // the recommendation engine
   // The search index itself, and it was missing from this list until the run

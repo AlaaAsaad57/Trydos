@@ -18,7 +18,6 @@ export const COMMENTS_REFRESH_TOKEN_ENDPOINT =
 export const LOG_IN_COMMENTS_ENDPOINT = "/public_comment/auth/exchange_token";
 export const LOG_IN_CHAT_ENDPOINT = "/api/v1/users/login";
 export const LOG_IN_STORIES_ENDPOINT = "/api/v1/users/login";
-export const LOG_IN_WALLET_ENDPOINT = "/auth/phone/login-with-id-token";
 // QR login: each service checks `qr_id_token` with the market backend
 // (docs/qr-login-tasks.md, section 2). The paths are a proposal until each
 // service ships them.

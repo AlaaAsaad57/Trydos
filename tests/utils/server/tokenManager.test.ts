@@ -146,7 +146,6 @@ describe("credential lookup (AC-16)", () => {
         [COOKIE_NAMES.CHAT_REFRESH_TOKEN]: "chat-refresh-value",
         [COOKIE_NAMES.STORIES_TOKEN]: "stories-value",
         [COOKIE_NAMES.STORIES_REFRESH_TOKEN]: "stories-refresh-value",
-        [COOKIE_NAMES.WALLET_TOKEN]: "wallet-value",
         [COOKIE_NAMES.USER_ID_HASH]: "comments-value",
       },
     });
@@ -157,7 +156,6 @@ describe("credential lookup (AC-16)", () => {
     ["market-dashboard", "market-value"],
     ["chat", "chat-value"],
     ["stories", "stories-value"],
-    ["wallet", "wallet-value"],
     ["comments", "comments-value"],
   ])("gives %s its own credential", async (server, expected) => {
     const { getTokenForServer } = await import("utils/server/tokenManager");
@@ -303,30 +301,13 @@ describe("what leaves the server (AC-19)", () => {
     expect(safe).toEqual({ role_id: 2 });
   });
 
-  it("removes the private wallet fields and keeps the useful ones", async () => {
-    const { sanitizeWalletUser } = await import("utils/server/tokenManager");
-
-    const safe = sanitizeWalletUser({
-      id: 9,
-      balance: 10,
-      email: "a@b.c",
-      isBlocked: false,
-      isTwoFactorEnabled: true,
-      kycVerification: {},
-      kycStatus: "done",
-      sessionId: "abc",
-    });
-
-    expect(safe).toEqual({ id: 9, balance: 10 });
-  });
-
   it("returns nothing for an absent profile rather than an empty shell", async () => {
-    const { sanitizeUserData, sanitizeServiceUser, sanitizeWalletUser } =
-      await import("utils/server/tokenManager");
+    const { sanitizeUserData, sanitizeServiceUser } = await import(
+      "utils/server/tokenManager"
+    );
 
     expect(sanitizeUserData(null)).toBeNull();
     expect(sanitizeServiceUser(undefined)).toBeNull();
-    expect(sanitizeWalletUser(null)).toBeNull();
   });
 
   it("reduces a credential in a log to an unusable hint", async () => {
@@ -351,14 +332,12 @@ describe("which backend each service talks to", () => {
   // never heard of them, which reads as a mass logout rather than a routing bug.
   const ELASTIC = "https://search.invalid";
   const COMMENTS = "https://comments.invalid";
-  const WALLET = "https://wallet.invalid";
   const CHAT = "https://chat.invalid";
   const STORIES = "https://stories.invalid";
 
   beforeEach(() => {
     vi.stubEnv("ELASTIC_BACKEND_URL", ELASTIC);
     vi.stubEnv("COMMENT_BACKEND_URL", COMMENTS);
-    vi.stubEnv("WALLET_BACKEND_URL", WALLET);
     vi.stubEnv("NEXT_PUBLIC_CHAT_BACKEND_URL", CHAT);
     // No internal chat address here, so "chat" below proves the public fallback.
     vi.stubEnv("CHAT_BACKEND_URL", "");
@@ -370,7 +349,6 @@ describe("which backend each service talks to", () => {
     ["chat", "chat", () => CHAT],
     ["stories", "stories", () => STORIES],
     ["comments", "comments", () => COMMENTS],
-    ["the wallet", "wallet", () => WALLET],
   ])("sends %s to its own host", async (_name, server, expected) => {
     const { getServerBaseUrl } = await import("utils/server/tokenManager");
 
@@ -556,9 +534,6 @@ describe("what the current visitor looks like to the app", () => {
         [COOKIE_NAMES.USER_STORIES]: encodeURIComponent(
           JSON.stringify({ id: 3, token: "stories-secret" }),
         ),
-        [COOKIE_NAMES.WALLET_USER]: encodeURIComponent(
-          JSON.stringify({ id: 4, balance: 10, email: "a@example.com" }),
-        ),
         [COOKIE_NAMES.MARKET_TOKEN]: "market-credential-for-tests",
       },
     });
@@ -571,14 +546,16 @@ describe("what the current visitor looks like to the app", () => {
     expect(current.user).toMatchObject({ id: 1, name: "Shopper" });
     expect(current.chatUser).toMatchObject({ id: 2 });
     expect(current.storiesUser).toMatchObject({ id: 3 });
-    expect(current.walletUser).toMatchObject({ id: 4, balance: 10 });
+    // remove-old-wallet-service AC-5: the session read carries no old wallet user.
+    expect(current, "the session read still carries an old walletUser part").not.toHaveProperty(
+      "walletUser",
+    );
 
     // Nothing sensitive travels with it.
     const asText = JSON.stringify(current);
     expect(asText).not.toContain("secret-value");
     expect(asText).not.toContain("chat-secret");
     expect(asText).not.toContain("stories-secret");
-    expect(asText).not.toContain("a@example.com");
   });
 
   it("reports a visitor with no profile as not signed in", async () => {
@@ -592,7 +569,6 @@ describe("what the current visitor looks like to the app", () => {
     expect(current.user).toBeNull();
     expect(current.chatUser).toBeNull();
     expect(current.storiesUser).toBeNull();
-    expect(current.walletUser).toBeNull();
   });
 
   it("hands back a stored value it cannot read as data, rather than nothing", async () => {
@@ -631,13 +607,14 @@ describe("which services may be proxied at all", () => {
     "stories",
     "elastic",
     "comments",
-    "wallet",
   ])("allows %s", async (server) => {
     const { isAllowedServer } = await import("utils/server/tokenManager");
     expect(isAllowedServer(server)).toBe(true);
   });
 
-  it.each(["", "admin", "MARKET", "market ", "internal"])(
+  // "wallet": remove-old-wallet-service AC-7 — the old wallet backend is no
+  // longer proxied, so naming it is refused like any unknown server.
+  it.each(["", "admin", "MARKET", "market ", "internal", "wallet"])(
     "refuses %s",
     async (server) => {
       // The allow-list is what stops a caller naming any host it likes, so it

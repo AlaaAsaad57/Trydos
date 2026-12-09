@@ -29,9 +29,7 @@ const ADDRESSES = {
   NEXT_PUBLIC_CHAT_BACKEND_URL: "https://chat.invalid",
   STORIES_BACKEND_URL: "https://stories.invalid",
   COMMENT_BACKEND_URL: "https://comments.invalid",
-  WALLET_BACKEND_URL: "https://wallet.invalid",
   ELASTIC_BACKEND_URL: "https://search.invalid",
-  WALLET_PUBLIC_API_KEY: "test-wallet-api-key",
 };
 
 const STALE_ACCESS = "test-stale-access-token-1234567890";
@@ -143,11 +141,11 @@ describe("updating only what may be updated (AC-29)", () => {
 
     await POST(
       makeRequest({
-        updates: [{ name: COOKIE_NAMES.WALLET_USER, value: { id: 11 } }],
+        updates: [{ name: COOKIE_NAMES.USER_STORIES, value: { id: 11 } }],
       }),
     );
 
-    expect(writtenProfile(COOKIE_NAMES.WALLET_USER)).toEqual({ id: 11 });
+    expect(writtenProfile(COOKIE_NAMES.USER_STORIES)).toEqual({ id: 11 });
   });
 
   it("gives a profile its long lifetime, not the short credential one", async () => {
@@ -263,7 +261,7 @@ describe("keeping a rotated credential pair intact (AC-30)", () => {
       makeRequest({
         updates: [
           {
-            name: COOKIE_NAMES.WALLET_USER,
+            name: COOKIE_NAMES.USER_DATA,
             value: { access_token: FRESH_ACCESS },
           },
         ],
@@ -272,7 +270,7 @@ describe("keeping a rotated credential pair intact (AC-30)", () => {
 
     // Only the chat and stories profiles carry a credential pair.
     expect(headers.__writes.map((w) => w.name)).toEqual([
-      COOKIE_NAMES.WALLET_USER,
+      COOKIE_NAMES.USER_DATA,
     ]);
   });
 

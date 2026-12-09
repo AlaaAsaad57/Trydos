@@ -16,8 +16,6 @@ export async function POST(request: NextRequest) {
     const chatToken = cookieStore.get(COOKIE_NAMES.CHAT_TOKEN)?.value ?? null;
     const storiesToken =
       cookieStore.get(COOKIE_NAMES.STORIES_TOKEN)?.value ?? null;
-    const walletToken =
-      cookieStore.get(COOKIE_NAMES.WALLET_TOKEN)?.value ?? null;
     const userIdHash =
       cookieStore.get(COOKIE_NAMES.USER_ID_HASH)?.value ?? null;
 
@@ -36,7 +34,6 @@ export async function POST(request: NextRequest) {
       marketToken,
       chatToken,
       storiesToken,
-      walletToken,
       userIdHash,
       cookiesSnapshot,
     };

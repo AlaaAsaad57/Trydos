@@ -1,42 +1,19 @@
 // The wallet card on the settings page (components/setting/WalletLinkCard.tsx).
 //
-// It loads the wallet balance (unless a re-authentication is pending), shows
-// "--" and a Retry button when the balance cannot be read, and opens the
-// wallet page on tap for a signed-in shopper (a guest gets sign-in).
+// It shows the wallet icon and label, and opens the wallet page on tap for a
+// signed-in shopper (a guest gets sign-in). It shows no balance: the balance
+// came from the old wallet service, which is gone (remove-old-wallet-service
+// AC-8). The wallet page itself reads the core wallet.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-const getWalletBalanceToShow = vi.hoisted(() => vi.fn());
-vi.mock("services/order", () => ({ default: { GetWalletBalanceToShow: getWalletBalanceToShow } }));
-
-// The real sheet closes after its slide-out animation (a timer), not inside
-// the click, so the stub defers onClose the same way.
-vi.mock("components/global/BottomSheet", () => ({
-  default: ({ children, onClose }: any) => (
-    <div data-testid="wallet-sheet">
-      <button onClick={() => setTimeout(onClose, 0)}>sheet close</button>
-      {children}
-    </div>
-  ),
-}));
 
 import WalletLinkCard from "components/setting/WalletLinkCard";
 import { routerSpies } from "../../mocks/nextNavigation";
 import { buildUser } from "../../fixtures/user";
-import { act, fireEvent, renderWithProviders, screen, userEvent, waitFor } from "../../render";
-
-const amount = () => document.querySelector('[data-pw="user-wallet-amount"]') as HTMLElement;
-
-/** A balance answer that breaks when read, so the card's own failure path runs. */
-const breakingAnswer = (thrown: any) => ({
-  get success(): any {
-    throw thrown;
-  },
-});
+import { renderWithProviders, screen, userEvent } from "../../render";
 
 let fetchSpy: ReturnType<typeof vi.fn>;
 beforeEach(() => {
-  getWalletBalanceToShow.mockReset();
-  fetchSpy = vi.fn(async () => ({ ok: true, json: async () => ({ token: "wallet-token-value" }) }));
+  fetchSpy = vi.fn(async () => ({ ok: true, json: async () => ({}) }));
   vi.stubGlobal("fetch", fetchSpy);
 });
 afterEach(() => {
@@ -48,59 +25,32 @@ async function renderCard(store: any = { userProfile: buildUser() }, isRtl = fal
   return renderWithProviders(<WalletLinkCard isRtl={isRtl} language="en" country="sy" />, { store });
 }
 
-describe("the balance", () => {
-  it("shows the balance with its decimals and symbol", async () => {
-    getWalletBalanceToShow.mockResolvedValue({ success: true, totalAvailable: 12.5, decimal_digits: 2, symbol: "$" });
-    await renderCard();
-    await waitFor(() => expect(amount().textContent, "the wallet balance is not shown").toContain("12.50"));
-    expect(amount().textContent, "the currency symbol is not shown").toContain("$");
-    expect(getWalletBalanceToShow, "the balance was not asked for this country").toHaveBeenCalledWith({ country: "sy" });
+describe("what the card shows", () => {
+  it("shows the icon and label, and no balance, spinner or retry", async () => {
+    const { container } = await renderCard();
+
+    expect(screen.getByText("RDB Wallet"), "the wallet label is missing").toBeInTheDocument();
+    expect(
+      container.querySelector('img[src="/icons/TryDosWalletIcon.svg"]'),
+      "the wallet icon is missing",
+    ).not.toBeNull();
+    expect(
+      document.querySelector('[data-pw="user-wallet-amount"]'),
+      "the card still shows a balance line",
+    ).toBeNull();
+    expect(screen.queryByText("Your Balance"), "the card still shows the balance label").toBeNull();
+    expect(screen.queryByText("Retry"), "the card still shows a retry button").toBeNull();
   });
 
-  it.each([
-    [null, "Failed To Load Wallet Balance"],
-    [{ success: false, message: "Wallet locked" }, "Wallet locked"],
-    [{ success: false, error: "Wallet error" }, "Wallet error"],
-  ])("shows -- and the reason when the answer is %o", async (answer, reason) => {
-    getWalletBalanceToShow.mockResolvedValue(answer);
+  it("makes no wallet call when it opens", async () => {
     await renderCard();
-    await waitFor(() => expect(screen.getByRole("status").textContent, "the failure reason is not shown").toBe(reason));
-    expect(amount().textContent, "a failed balance did not show --").toContain("--");
-  });
 
-  it.each([
-    [new Error("wallet down"), "wallet down"],
-    [{}, "Failed To Load Wallet Balance"],
-  ])("shows the reason when reading the balance fails (%o)", async (thrown, reason) => {
-    getWalletBalanceToShow.mockResolvedValue(breakingAnswer(thrown));
-    await renderCard();
-    await waitFor(() => expect(screen.getByRole("status").textContent, "the failure reason is not shown").toBe(reason));
-  });
-
-  it("Retry by click or by Enter/Space loads the balance again without opening the sheet", async () => {
-    getWalletBalanceToShow.mockResolvedValue(null);
-    await renderCard();
-    const retry = await screen.findByLabelText("Retry Fetching Wallet Balance");
-    await userEvent.setup().click(retry);
-    await waitFor(() => expect(getWalletBalanceToShow).toHaveBeenCalledTimes(2));
-    fireEvent.keyDown(await screen.findByLabelText("Retry Fetching Wallet Balance"), { key: "Enter" });
-    await waitFor(() => expect(getWalletBalanceToShow).toHaveBeenCalledTimes(3));
-    fireEvent.keyDown(await screen.findByLabelText("Retry Fetching Wallet Balance"), { key: " " });
-    await waitFor(() => expect(getWalletBalanceToShow).toHaveBeenCalledTimes(4));
-    fireEvent.keyDown(await screen.findByLabelText("Retry Fetching Wallet Balance"), { key: "a" });
-    expect(getWalletBalanceToShow, "another key retried the balance").toHaveBeenCalledTimes(4);
-    expect(screen.queryByTestId("wallet-sheet"), "Retry opened the wallet sheet").not.toBeInTheDocument();
-  });
-
-  it("does not load the balance while a re-authentication is pending", async () => {
-    await renderCard({ userProfile: buildUser(), shouldAuthinticated: true });
-    expect(getWalletBalanceToShow, "the balance was asked for during a re-authentication").not.toHaveBeenCalled();
+    expect(fetchSpy, "the card still calls a wallet backend on mount").not.toHaveBeenCalled();
   });
 });
 
 describe("tapping the card", () => {
   it("opens the wallet page for a signed-in shopper", async () => {
-    getWalletBalanceToShow.mockResolvedValue({ success: true, totalAvailable: 1 });
     await renderCard({ userProfile: null, user: buildUser() }, true);
 
     await userEvent.setup().click(screen.getByText("RDB Wallet"));
@@ -108,23 +58,16 @@ describe("tapping the card", () => {
     expect(routerSpies.push, "a tap did not open the wallet page").toHaveBeenCalledWith(
       "/sy-en/settings/wallet",
     );
-    expect(screen.queryByTestId("wallet-sheet"), "the old wallet sheet still opened").not.toBeInTheDocument();
-    expect(fetchSpy, "the old wallet token was still fetched").not.toHaveBeenCalledWith(
-      "/api/auth/wallet-token",
-      expect.anything(),
-    );
   });
 
   it.each([null, { phone: "0" }, { phone: 0 }, { phone: null }, { phone: undefined }, { phone: " " }, { phone: "12" }])(
     "a guest (%o) is sent to sign-in instead",
     async (profile) => {
-      getWalletBalanceToShow.mockResolvedValue(null);
       const setLoginOpen = vi.fn();
       const { container } = await renderCard({ userProfile: profile, user: null, setLoginOpen });
       await userEvent.setup().click(screen.getByText("RDB Wallet"));
       expect(setLoginOpen, "a guest tap did not open sign-in").toHaveBeenCalledWith(true);
       expect(routerSpies.push, "a guest was sent to the wallet page").not.toHaveBeenCalled();
-      expect(screen.queryByTestId("wallet-sheet"), "a guest opened the wallet sheet").not.toBeInTheDocument();
       expect((container.firstChild as HTMLElement).className, "the guest card is not faded").toContain("opacity-65");
     },
   );
