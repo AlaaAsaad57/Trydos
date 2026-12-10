@@ -2,6 +2,7 @@ import { isValidPhoneNumber } from "libphonenumber-js";
 import { getCallDirection, getChatName, showDate } from "components/Chat/chatsFunctions";
 import { canonicalPhone, type PhoneRegion } from "components/Chat/contactPhone";
 import { sortMessages } from "store/chat/messageOrder";
+import { toMediaUrl } from "utils/mediaUrl";
 import { GetImageUrl } from "utils/tinyUtils";
 import type { Channel, Member, Message } from "utils/types/chat";
 import {
@@ -183,6 +184,10 @@ export function toMessage(
   };
   const status = own ? statusOf(m, ctx.myId) : undefined;
   const file = fileOf(m);
+  // The chat backend saves a file as a path with no host; the media base is
+  // added only to show it. An old full URL, a blob: preview and the voice
+  // marker "false" stay as they are (_specs/media-paths-without-host).
+  const src = String(toMediaUrl(file?.file_path ?? ""));
 
   if (isCall(m)) {
     const tone = getCallDirection(
@@ -219,13 +224,13 @@ export function toMessage(
       };
     }
     case "ImageMessage":
-      return { ...base, kind: "photo", side, src: file?.file_path ?? "", status };
+      return { ...base, kind: "photo", side, src, status };
     case "VideoMessage":
       return {
         ...base,
         kind: "video",
         side,
-        src: file?.file_path ?? "",
+        src,
         seconds: Number(m.duration_in_seconds) || 0,
         status,
       };
@@ -234,7 +239,7 @@ export function toMessage(
         ...base,
         kind: "voice",
         side,
-        src: file?.file_path ?? "",
+        src,
         seconds: Number(m.duration_in_seconds) || 0,
         status,
       };
@@ -243,7 +248,7 @@ export function toMessage(
         ...base,
         kind: "file",
         side,
-        src: file?.file_path ?? "",
+        src,
         name: file?.file_name ?? "",
         status,
       };
