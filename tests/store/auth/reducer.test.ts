@@ -43,7 +43,6 @@ describe("cancelAuth (AC-30)", () => {
       userProfile: { ...shopper },
       userChat: { id: "c1", is_verified: 1 },
       userStories: { id: "s1", is_verified: 1 },
-      userWallet: { id: "w1", is_verified: 1 },
       failedLogin: true,
       attempts: 1,
       wrongNumber: "wrong code",
@@ -55,10 +54,9 @@ describe("cancelAuth (AC-30)", () => {
     // stranger; they are marked unverified so the re-login prompt can arm.
     expect(slice.s.user).toMatchObject({ id: 7, is_verified: 0, is_phone_verified: 0 });
     expect(slice.s.userProfile).toMatchObject({ id: 7, is_verified: 0, is_phone_verified: 0 });
-    // The three service records also carry "this one needs to sign in again".
+    // The two service records also carry "this one needs to sign in again".
     expect(slice.s.userChat).toMatchObject({ id: "c1", is_verified: 0, need_auth: true });
     expect(slice.s.userStories).toMatchObject({ id: "s1", is_verified: 0, need_auth: true });
-    expect(slice.s.userWallet).toMatchObject({ id: "w1", is_verified: 0, need_auth: true });
   });
 
   it("clears every record when the cancellation is not an expiry", () => {
@@ -67,7 +65,6 @@ describe("cancelAuth (AC-30)", () => {
       userProfile: { ...shopper },
       userChat: { id: "c1" },
       userStories: { id: "s1" },
-      userWallet: { id: "w1" },
     });
 
     slice.s.cancelAuth();
@@ -76,7 +73,6 @@ describe("cancelAuth (AC-30)", () => {
     expect(slice.s.userProfile).toBeNull();
     expect(slice.s.userChat).toBeNull();
     expect(slice.s.userStories).toBeNull();
-    expect(slice.s.userWallet).toBeNull();
   });
 
   it("resets the attempt counter and the message on both routes", () => {
@@ -111,8 +107,6 @@ describe("sign-in writes (AC-31)", () => {
     const slice = makeSlice();
     slice.s.loginSuccessStories({ id: "s1", name: "Ada" });
     expect(slice.s.userStories).toEqual({ id: "s1", name: "Ada" });
-    slice.s.loginSuccessWallet({ id: "w1" });
-    expect(slice.s.userWallet).toEqual({ id: "w1" });
   });
 
   it("merges the signed-in user and the profile, and clears the failure flag", () => {
@@ -243,12 +237,6 @@ describe("the first write, when nothing was stored yet (AC-31)", () => {
     const slice = makeSlice({ userStories: { id: "s1", keepMe: true } });
     slice.s.loginSuccessStories({ name: "Ada" });
     expect(slice.s.userStories).toEqual({ id: "s1", keepMe: true, name: "Ada" });
-  });
-
-  it("merges into an existing wallet record", () => {
-    const slice = makeSlice({ userWallet: { id: "w1", keepMe: true } });
-    slice.s.loginSuccessWallet({ balance: 10 });
-    expect(slice.s.userWallet).toEqual({ id: "w1", keepMe: true, balance: 10 });
   });
 
   it("takes the sign-in reply as the user when nobody was signed in", () => {

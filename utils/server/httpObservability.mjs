@@ -47,7 +47,9 @@ const LOG_LEVELS = {
   fatal: 60,
 };
 
-const PROBE_PATHS = new Set(["/health", "/ready", "/live", "/metrics"]);
+// `/vitals` (speed metric beacons) is logged at debug too: at peak it gets
+// hundreds of calls a second, which would flood the info-level logs.
+const PROBE_PATHS = new Set(["/health", "/ready", "/live", "/metrics", "/vitals"]);
 
 const LOCALE_SEGMENT_RE = /^[a-z]{2}-[a-z]{2}$/i;
 const DYNAMIC_ID_RE = /^(?:\d+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
@@ -95,6 +97,7 @@ const STATIC_SPECIAL_PATHS = new Set([
   "/sitemap-boutiques.xml",
   "/sitemap-search.xml",
   "/sitemap-static.xml",
+  "/vitals",
 ]);
 
 function getOrCreateMetrics() {

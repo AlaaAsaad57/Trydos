@@ -19,7 +19,7 @@ const COOKIE_NAMES = {
 };
 
 // Every credential and profile blob that belongs to a sub-service identity:
-// chat, stories, wallet, and comments (whose token lives in USER_ID_HASH).
+// chat, stories and comments (whose token lives in USER_ID_HASH).
 // The register-guest fallback below replaces the shopper with a brand-new
 // guest, so none of these may survive — a leftover token keeps authenticating
 // that backend as the previous user. `/api/auth/login` re-mints all of them
@@ -29,12 +29,10 @@ const SUB_SERVICE_COOKIES = [
   CANONICAL_COOKIE_NAMES.CHAT_REFRESH_TOKEN,
   CANONICAL_COOKIE_NAMES.STORIES_TOKEN,
   CANONICAL_COOKIE_NAMES.STORIES_REFRESH_TOKEN,
-  CANONICAL_COOKIE_NAMES.WALLET_TOKEN,
   CANONICAL_COOKIE_NAMES.USER_ID_HASH,
   CANONICAL_COOKIE_NAMES.COMMENTS_REFRESH_TOKEN,
   CANONICAL_COOKIE_NAMES.USER_CHAT,
   CANONICAL_COOKIE_NAMES.USER_STORIES,
-  CANONICAL_COOKIE_NAMES.WALLET_USER,
 ];
 interface FetchOptions {
   url: string;

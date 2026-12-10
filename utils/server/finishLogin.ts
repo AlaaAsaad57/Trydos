@@ -4,7 +4,6 @@ import {
   LOG_IN_CHAT_ENDPOINT,
   LOG_IN_STORIES_ENDPOINT,
   LOG_IN_COMMENTS_ENDPOINT,
-  LOG_IN_WALLET_ENDPOINT,
   QR_LOG_IN_CHAT_ENDPOINT,
   QR_LOG_IN_STORIES_ENDPOINT,
   QR_LOG_IN_COMMENTS_ENDPOINT,
@@ -17,7 +16,6 @@ import {
   REFRESH_COOKIE_OPTIONS,
   setSecureCookieJSON,
   sanitizeServiceUser,
-  sanitizeWalletUser,
 } from "utils/server/tokenManager";
 import { logRequest, startTimer } from "reqLogger";
 
@@ -34,7 +32,7 @@ export const LOGIN_TIMEOUT_MS = 10_000;
 async function safeServiceLogin(
   url: string,
   body: any,
-  /** Service role name for the log line: chat, stories, comments, wallet. */
+  /** Service role name for the log line: chat, stories, comments. */
   server: string = "unknown",
   /** The shopper is known here before the User-Data cookie is written. */
   who: { userId?: string; userName?: string } = {},
@@ -43,14 +41,10 @@ async function safeServiceLogin(
 ) {
   const elapsed = startTimer();
   try {
-    // Wallet login: add signature and API key if endpoint matches
     let headers: Record<string, string> = {
       "Content-Type": "application/json",
       Accept: "application/json",
     };
-    if (url.includes(LOG_IN_WALLET_ENDPOINT)) {
-      headers["X-merchant-api-key"] = process.env.WALLET_PUBLIC_API_KEY;
-    }
     if (server === "chat") {
       Object.assign(headers, getChatServerHeaders());
     }
@@ -119,18 +113,15 @@ async function safeServiceLogin(
   }
 }
 
-/** A result that did not run, for a service this login does not sign in to. */
-const SKIPPED = { success: true, status: 200, data: null as any, skipped: true };
-
 type FinishLoginInput = {
   /** The whole answer of the market backend: `{ isSuccessful, message, data }`. */
   marketResponse: any;
   /**
    * How the shopper proved who they are:
    * - `otp`: `data.id_token` from the OTP step. Signs in to the services'
-   *   OTP endpoints and to the wallet.
+   *   OTP endpoints.
    * - `qr`: `data.qr_id_token` from QR collect. Signs in to the services' QR
-   *   endpoints. The wallet is not part of QR login.
+   *   endpoints.
    */
   mode: "otp" | "qr";
   /** The name the shopper typed at sign-up, if any. */
@@ -140,7 +131,7 @@ type FinishLoginInput = {
 };
 
 /**
- * Signs in to chat, stories, comments (and wallet for OTP), stores every token
+ * Signs in to chat, stories and comments, stores every token
  * as an HttpOnly cookie, and returns the answer for the browser. The answer
  * holds no token.
  */
@@ -170,7 +161,7 @@ export async function finishLogin({
     userId: String(InventoryUser.id),
     userName: String(name || InventoryUser.name || ""),
   };
-  const [chatRes, storiesRes, commentRes, walletRes] = await Promise.all(
+  const [chatRes, storiesRes, commentRes] = await Promise.all(
     mode === "qr"
       ? [
           // QR login: each service checks qr_id_token with the market backend
@@ -197,7 +188,6 @@ export async function finishLogin({
             who,
             route,
           ),
-          Promise.resolve(SKIPPED),
         ]
       : [
           safeServiceLogin(
@@ -231,22 +221,6 @@ export async function finishLogin({
               id_token: idToken,
             },
             "comments",
-            who,
-            route,
-          ),
-          safeServiceLogin(
-            process.env.WALLET_BACKEND_URL + LOG_IN_WALLET_ENDPOINT,
-            {
-              otp_id_token: idToken,
-              mobile_phone: InventoryUser.phone,
-              firstName:
-                String(name || InventoryUser.name)?.split(" ")?.[0] ?? "",
-              lastName:
-                String(name || InventoryUser.name)?.split(" ")?.[1] ?? "",
-              email: String(InventoryUser.email) ?? "",
-              platform: "web",
-            },
-            "wallet",
             who,
             route,
           ),
@@ -292,12 +266,6 @@ export async function finishLogin({
       user_id: String(InventoryUser?.id),
       phone: String(InventoryUser.phone),
     });
-  if (!walletRes.success) {
-    failures.push({
-      endpoint: "WALLET",
-      ...walletRes,
-    });
-  }
   // Record any sub-service login failure so it reaches Sentry + mobile_error_log
   // (previously these were only surfaced via console.log / the response body).
   if (failures.length > 0) {
@@ -317,10 +285,6 @@ export async function finishLogin({
   // 5. Set token cookies as HttpOnly (tokens NEVER reach client JS)
   const tokensToSet = [
     { name: COOKIE_NAMES.MARKET_TOKEN, value: MainToken },
-    {
-      name: COOKIE_NAMES.WALLET_TOKEN,
-      value: walletRes.data?.accessToken?.token,
-    },
     {
       name: COOKIE_NAMES.CHAT_TOKEN,
       value: chatRes.data?.data?.access_token,
@@ -386,7 +350,6 @@ export async function finishLogin({
   // 6. Store user metadata in HttpOnly cookies (for server-side access)
   const chatUserData = chatRes?.data?.data || null;
   const storiesUserData = storiesRes?.data?.data || null;
-  const walletUserData = walletRes?.data?.user || null;
 
   await Promise.all([
     setSecureCookieJSON(COOKIE_NAMES.USER_DATA, {
@@ -409,12 +372,6 @@ export async function finishLogin({
           need_auth: false,
         })
       : Promise.resolve(),
-    walletUserData
-      ? setSecureCookieJSON(
-          COOKIE_NAMES.WALLET_USER,
-          sanitizeWalletUser(walletUserData),
-        )
-      : Promise.resolve(),
   ]);
 
   // 7. Return sanitized response (NO tokens in response body)
@@ -433,7 +390,6 @@ export async function finishLogin({
     ChatUser: sanitizeServiceUser(chatUserData),
     StoriesUser: sanitizeServiceUser(storiesUserData),
     is_failed: failures?.length > 0 ? failures : undefined,
-    WalletUser: sanitizeWalletUser(walletUserData),
     original_user_id: String(InventoryUser.id),
   };
 }

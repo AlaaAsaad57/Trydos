@@ -21,9 +21,7 @@ import { COOKIE_NAMES } from "utils/cookies/cookie-manager";
 import { GA_EVENT_NAMES } from "utils/GAEvents";
 import { REQUESTS_DATA } from "utils/Requests";
 import { LogServerError } from "utils/serverErrorReporter";
-import { checkWallet } from "./wallet";
 import { GetTicket } from "utils/UploadUtils";
-import { getMediaImageBaseUrl } from "utils/mediaUrl";
 import { completeClaim, completeQrLogin, QrLoginError } from "services/qrLogin";
 import {
   EmailVerificationRequiredError,
@@ -70,7 +68,6 @@ function applySignedIn(response: any, old_geust_id: unknown): [boolean, string] 
     loginSuccess,
     loginSuccessChat,
     loginSuccessStories,
-    loginSuccessWallet,
     setReAuthResult,
     setShouldAuthinticated,
   } = useAppStore.getState();
@@ -88,9 +85,6 @@ function applySignedIn(response: any, old_geust_id: unknown): [boolean, string] 
 
   // Tokens are now set as HttpOnly cookies by the server route.
   // Only store non-sensitive user data in Zustand.
-  checkWallet({
-    id: response?.WalletUser?.id,
-  });
 
   const user = response.data.user;
   if (old_geust_id !== user.id) {
@@ -112,7 +106,6 @@ function applySignedIn(response: any, old_geust_id: unknown): [boolean, string] 
 
   let userChat = { ...response.ChatUser, need_auth: false };
   let userStories = { ...response.StoriesUser, need_auth: false };
-  let userWallet = { ...response.WalletUser, need_auth: false };
 
   localStorage.setItem("LAST-VERIFY", new Date().toISOString());
   loginSuccess({
@@ -131,11 +124,6 @@ function applySignedIn(response: any, old_geust_id: unknown): [boolean, string] 
   });
   loginSuccessStories({
     ...userStories,
-    is_verified: 1,
-    is_phone_verified: 1,
-  });
-  loginSuccessWallet({
-    ...userWallet,
     is_verified: 1,
     is_phone_verified: 1,
   });
@@ -292,7 +280,7 @@ class AuthService {
         server: "local",
         reqTitle: REQUESTS_DATA.VERIFY_OTP_FROM_GUEST,
         // The login route can take up to about 22.5 s: 10 s for the core
-        // verify, then 10 s for the chat / stories / comments / wallet logins
+        // verify, then 10 s for the chat / stories / comments logins
         // (in parallel), then 2.5 s to store an error log. Wait longer than
         // that, or the browser gives up on a sign-in that is still working.
         signal: AbortSignal.timeout(30000),
@@ -815,17 +803,13 @@ class AuthService {
       userProfile,
       userChat,
       userStories,
-      userWallet,
       editUserInfo,
       loginSuccessChat,
       loginSuccessStories,
-      loginSuccessWallet,
-      language,
     } = useAppStore.getState();
     let market_done = false,
       chat_done = false,
-      stories_done = false,
-      wallet_done = false;
+      stories_done = false;
     // Did the request layer already put the refusal on screen? `fetchData`
     // shows every refused answer unless its text is on the ignore list — the
     // named field ("Email: email already exists") and the plain backend text
@@ -837,64 +821,6 @@ class AuthService {
       );
 
     try {
-      // --- Wallet profile update DISABLED (under development) ---
-      // The wallet `/users/me` PATCH is temporarily commented out. `wallet_done`
-      // stays false, so the wallet rollback block in the catch below is inert.
-      // NOTE: when re-enabling, fix `profilePictureURL` for the gateway's bare sub_path
-      // (needs a slash between the media base and "customers/profile/..").
-      /*
-      // Update wallet user info
-      const nameParts = (userObj?.name ?? userProfile?.name)?.split(" ") || [];
-      const firstName = nameParts[0] || "";
-      const lastName = nameParts.slice(1).join(" ") || "";
-
-      const phoneNumber = userObj?.phone ?? userProfile?.phone;
-      const formattedPhone = phoneNumber?.startsWith("+")
-        ? phoneNumber
-        : `+${phoneNumber}`;
-
-      const imagePath = this.getImageForCookie(
-        userObj?.image ?? userProfile?.image,
-      );
-      const imageBase = getMediaImageBaseUrl();
-      const profilePictureURL =
-        imagePath && imageBase
-          ? `${imageBase}${imagePath.startsWith("/") ? imagePath : "/" + imagePath}`
-          : null;
-
-      let wallet_update = await fetchData({
-        url: "/users/me",
-        reqTitle: REQUESTS_DATA.UPDATE_PROFILE,
-        method: "PATCH",
-        server: "wallet",
-        body: JSON.stringify({
-          firstName,
-          lastName,
-          phoneNumber: formattedPhone,
-          profilePictureURL,
-          language: language || "en",
-        }),
-      });
-
-      if (!wallet_update?.success) {
-        refusalShown = shownByRequestLayer(wallet_update);
-        throw new Error(wallet_update?.message || "Wallet update failed");
-      }
-      wallet_done = true;
-
-      const walletUpdate = {
-        firstName,
-        lastName,
-        phoneNumber: formattedPhone,
-        profilePictureURL,
-        language: language || "en",
-      };
-      loginSuccessWallet(walletUpdate);
-      updateSecureUserData([
-        { name: COOKIE_NAMES.WALLET_USER, value: walletUpdate },
-      ]);
-      */
-
       const {
         chatUser: chatUserFromCookies,
         storiesUser: storiesUserFromCookies,
@@ -1078,62 +1004,6 @@ class AuthService {
           { name: COOKIE_NAMES.USER_DATA, value: revertMarket },
         ]);
       }
-      // Rollback wallet update
-      if (wallet_done) {
-        const prevNameParts =
-          (previousUserObj?.name ?? userProfile?.name)?.split(" ") || [];
-        const prevFirstName = prevNameParts[0] || "";
-        const prevLastName = prevNameParts.slice(1).join(" ") || "";
-
-        const prevPhone = previousUserObj?.phone ?? userProfile?.phone;
-        const prevFormattedPhone = prevPhone?.startsWith("+")
-          ? prevPhone
-          : `+${prevPhone}`;
-
-        const prevImagePath = this.getImageForCookie(
-          previousUserObj?.image ?? userProfile?.image,
-        );
-        const prevImageBase = getMediaImageBaseUrl();
-        const prevProfilePictureURL =
-          prevImagePath && prevImageBase
-            ? `${prevImageBase}${prevImagePath.startsWith("/") ? prevImagePath : "/" + prevImagePath}`
-            : null;
-
-        try {
-          await fetchData({
-            url: "/users/me",
-            reqTitle: REQUESTS_DATA.UPDATE_PROFILE,
-            method: "PATCH",
-            server: "wallet",
-            body: JSON.stringify({
-              firstName: prevFirstName,
-              lastName: prevLastName,
-              phoneNumber: prevFormattedPhone,
-              profilePictureURL: prevProfilePictureURL,
-              language: useAppStore.getState().language || "en",
-            }),
-          });
-
-          // Revert wallet state and cookies
-          const revertWallet = {
-            firstName: prevFirstName,
-            lastName: prevLastName,
-            phoneNumber: prevFormattedPhone,
-            profilePictureURL: prevProfilePictureURL,
-            language: useAppStore.getState().language || "en",
-          };
-          loginSuccessWallet(revertWallet);
-          updateSecureUserData([
-            { name: COOKIE_NAMES.WALLET_USER, value: revertWallet },
-          ]);
-        } catch (walletRollbackError) {
-          LogServerError({
-            error: walletRollbackError,
-            scenario: "Error rolling back wallet update in UpdateProfile",
-          });
-        }
-      }
-
       if (stories_done) {
         let res = await fetchData({
           url: "/api/v1/users/update",

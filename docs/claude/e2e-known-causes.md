@@ -15,7 +15,6 @@ Check these **before** you suspect the app. Each one has turned a green app red.
 | Every journey fails on the nav logo | Staging Elasticsearch is down; one ES throw blanks the page | `pnpm e2e:health` first |
 | `ERR_ABORTED` on a `page.goto` | A popup (cart / login / stories) that just closed cancelled it | `waitForPopupHistorySettled` |
 | A dispatched E2E run shows `cancelled` without starting | `test-e2e.yml` uses one global `live-suite` group; GitHub keeps only one run waiting, so a third run drops the one already waiting | Start one run at a time, and wait for it |
-| **AUTH-01** red | The wallet backend answers `502` on sign-in | Stays red on purpose — a backend fault |
 
 The shopper account is shared by every case. A killed run can leave its data
 behind (probe addresses, a moved default address). Name the leftover in the

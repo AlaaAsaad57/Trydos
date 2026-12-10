@@ -8,27 +8,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import PaymentMethod from "components/Cart/PaymentMethod";
-import order from "services/order";
 import { GAevent } from "utils/gtag";
 import { trackOrder } from "utils/orderFunnel";
-import { LogError } from "utils/functions";
 
-import { fireEvent, renderWithProviders, screen, waitFor } from "../../render";
-
-vi.mock("services/order", () => ({
-  default: { GetWallet: vi.fn() },
-}));
+import { fireEvent, renderWithProviders, screen } from "../../render";
 
 vi.mock("utils/gtag", () => ({ GAevent: vi.fn() }));
 
 vi.mock("utils/orderFunnel", async (importOriginal) => {
   const actual = await importOriginal<typeof import("utils/orderFunnel")>();
   return { ...actual, trackOrder: vi.fn() };
-});
-
-vi.mock("utils/functions", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("utils/functions")>();
-  return { ...actual, LogError: vi.fn() };
 });
 
 // The coupon box has its own test file. Here it only has to hand its two
@@ -56,7 +45,6 @@ const baseStore = (extra: Record<string, any> = {}) => ({
   total_cash: 110,
   cod_cost: 10,
   currency: { symbol: "$", decimal_digits: 2 },
-  wallet: { wallet_balance: 42.5 },
   settings: { starting_setting: { decimal_point_settings: 2 } },
   orderLoading: false,
   ...extra,
@@ -78,10 +66,16 @@ describe("PaymentMethod", () => {
     expect(screen.getByText("RDB Wallet"), "RDB wallet row is missing").toBeInTheDocument();
     expect(screen.getByText("Crypto"), "crypto row is missing").toBeInTheDocument();
     expect(screen.getByText("Credit Cards"), "card row is missing").toBeInTheDocument();
+    // remove-old-wallet-service AC-9: the RDB row no longer shows the old
+    // wallet service's balance, nor a refresh for it.
     expect(
-      document.querySelector('[data-pw="wallet-balance"]')?.textContent,
-      "the wallet row should show the balance with the currency's decimals",
-    ).toBe("42.50 $");
+      document.querySelector('[data-pw="wallet-balance"]'),
+      "the RDB row still shows a wallet balance",
+    ).toBeNull();
+    expect(
+      document.querySelector('[data-pw="refresh-wallet"]'),
+      "the RDB row still shows a wallet refresh button",
+    ).toBeNull();
   });
 
   it("shows all three methods the core backend sends today: cash, Trydos wallet and RDB", async () => {
@@ -136,7 +130,9 @@ describe("PaymentMethod", () => {
     expect(store.getState().balance, "cash on delivery should use total_cash").toBe(110);
     click("Cash-on-delivery");
     click("second-bay-way");
-    expect(store.getState().balance, "the wallet pick should use the wallet balance").toBe(42.5);
+    expect(paymentPick(store), "the RDB pick should pay the order total").toEqual([
+      { id: 1, balance: 100 },
+    ]);
     click("second-bay-way");
     click("crypto-bay-way");
     expect(store.getState().crypto, "the crypto pick should copy total_cash").toBe(110);
@@ -168,46 +164,6 @@ describe("PaymentMethod", () => {
       (document.querySelector('[data-pw="Cash-texts"]') as HTMLElement).className,
       "the picked cash row should use the dark text",
     ).toContain("text-[#1D1D1D]");
-  });
-
-  it("refreshes the wallet balance from the core backend and reports it", async () => {
-    vi.mocked(order.GetWallet).mockResolvedValueOnce(undefined);
-    await renderWithProviders(<PaymentMethod />, { store: baseStore() });
-
-    click("refresh-wallet");
-    await waitFor(() => {
-      expect(trackOrder, "a finished refresh should be reported").toHaveBeenCalledWith(
-        "wallet_balance_refreshed",
-      );
-    });
-    expect(order.GetWallet, "the refresh should ask for the wallet").toHaveBeenCalled();
-  });
-
-  it("sends only one wallet refresh while one is running, and logs a failed refresh", async () => {
-    let fail: (e: Error) => void = () => {};
-    vi.mocked(order.GetWallet).mockReturnValueOnce(
-      new Promise((_, reject) => {
-        fail = reject;
-      }) as any,
-    );
-    await renderWithProviders(<PaymentMethod />, { store: baseStore() });
-
-    click("refresh-wallet");
-    await waitFor(() => {
-      expect(
-        document.querySelector('[data-pw="refresh-wallet"] img')?.className,
-        "the refresh icon should spin while loading",
-      ).toContain("animate-spin");
-    });
-    click("refresh-wallet");
-    expect(order.GetWallet, "a second tap must not send a second refresh").toHaveBeenCalledTimes(1);
-
-    fail(new Error("wallet down"));
-    await waitFor(() => {
-      expect(LogError, "a failed refresh should be logged").toHaveBeenCalledWith(
-        expect.objectContaining({ scenario: "refresh wallet - cart widget" }),
-      );
-    });
   });
 
   it("opens and closes the coupon box through the order data", async () => {

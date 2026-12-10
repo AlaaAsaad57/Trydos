@@ -798,6 +798,10 @@ class SellerDashboardService {
       server: "market-dashboard",
       reqTitle: REQUESTS_DATA.PROCESS_EXCEL,
       body: JSON.stringify({
+        // `url` is the media key (e.g. "excel/1781.xlsx"). The core backend should
+        // build the download address from its own config (check C1 in
+        // docs/media-paths-backend-checks.md); `file_url` stays until it does.
+        file_key: url,
         file_url: process.env.NEXT_PUBLIC_MEDIA_SERVER_BASE_URL + "/file/upload/" + url,
         ...(options.expectedCategoryId ? { expected_category_id: options.expectedCategoryId } : {}),
         ...(options.confirmCategory ? { confirm_category: true } : {}),

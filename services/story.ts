@@ -9,6 +9,7 @@ import { fetchData } from "utils/fetchData";
 import { REQUESTS_DATA } from "utils/Requests";
 import { GetTicket } from "utils/UploadUtils";
 import { dropQaStories } from "utils/qaStoryFilter";
+import { toMediaPath, toMediaUrl } from "utils/mediaUrl";
 
 const MEDIA_SERVER_BASE_URL =
   process.env.NEXT_PUBLIC_MEDIA_SERVER_BASE_URL?.replace(/\/$/, "") ?? "";
@@ -131,11 +132,14 @@ class StoryService {
   ) {
     try {
       const response = await this.uploadToMediaServer(file);
+      // Saved as a path with no host; the clients add the media base when they
+      // show it (_specs/media-paths-without-host).
+      const filePath = toMediaPath(response.url);
+      if (!filePath) throw new Error("Media server upload failed");
       const add_story_response: any = await fetchData({
         url: `/api/v1/stories/add_story`,
         body: JSON.stringify({
-          file_path:
-            process.env.NEXT_PUBLIC_MEDIA_SERVER_BASE_URL + response.url,
+          file_path: filePath,
           video_duration_in_second: parseInt(response.durationSeconds as any),
           is_video: is_video,
           link: link,
@@ -234,14 +238,9 @@ class StoryService {
     return story?.name || translateFunction("Unknown");
   }
   configureStory(story) {
-    const withMediaBase = (url?: string) => {
-      if (!url) return "";
-      if (url.startsWith("http://") || url.startsWith("https://")) {
-        return url;
-      }
-      const normalizedPath = url.startsWith("/") ? url : `/${url}`;
-      return `${MEDIA_SERVER_BASE_URL}${normalizedPath}`;
-    };
+    // A story saved as a path loads from the media base; an old full URL is kept.
+    const withMediaBase = (url?: string): string =>
+      url ? String(toMediaUrl(url)) : "";
 
     let returnedData = [];
     story?.stories?.map((storyItem) => {
@@ -302,6 +301,7 @@ class StoryService {
   }
   getThumb(url, isVideo) {
     if (url) {
+      url = toMediaUrl(url);
       if (isVideo) {
         return url + "?target=snapshot";
       } else return url.replace("/upload", "/upload/h_194/f_webp/q_auto:good");

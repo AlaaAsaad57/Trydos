@@ -138,13 +138,12 @@ const fakeUser = (name: string) => ({
 
 /** The satellite service identities the login route is expected to return.
  *
- *  `AuthService.VerifyOtp` maps these to `ChatUser`, `StoriesUser` and
- *  `WalletUser`; leaving them empty means the app treats the services as
+ *  `AuthService.VerifyOtp` maps these to `ChatUser` and `StoriesUser`;
+ *  leaving them empty means the app treats the services as
  *  unreachable, which is fine for widget-level specs. */
 const fakeSatellites = {
   ChatUser: null,
   StoriesUser: null,
-  WalletUser: null,
 };
 
 export const auth = {

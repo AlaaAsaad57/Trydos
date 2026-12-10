@@ -5,9 +5,6 @@ import { useAppStore } from "store";
 import { LogServerError } from "utils/serverErrorReporter";
 import { ORDER_EVENTS, trackOrder } from "utils/orderFunnel";
 import { GetCartOreview } from "utils/functions";
-import { getCurrency } from "utils/tinyUtils";
-import { getCookie, COOKIE_NAMES } from "utils/cookies/cookie-manager";
-import { GetWalletBalanceForCountryCurrency } from "services/wallet";
 
 vi.mock("utils/fetchData", () => ({
   fetchData: vi.fn(),
@@ -37,10 +34,6 @@ vi.mock("utils/tinyUtils", () => ({
 vi.mock("utils/cookies/cookie-manager", () => ({
   COOKIE_NAMES: { COUNTRY: "country" },
   getCookie: vi.fn(() => "sy"),
-}));
-
-vi.mock("services/wallet", () => ({
-  GetWalletBalanceForCountryCurrency: vi.fn(),
 }));
 
 vi.mock("utils/UploadUtils", () => ({
@@ -335,47 +328,6 @@ describe("OrderService (services/order.ts)", () => {
   });
 
   describe("Wallet operations", () => {
-    it("GetWallet sets currency, balance, and returns wallet data on success", async () => {
-      vi.mocked(GetWalletBalanceForCountryCurrency).mockResolvedValueOnce({
-        totalAvailable: 250,
-        currency: "USD",
-        data: { balance: 250 },
-      } as any);
-
-      const data = await orderService.GetWallet();
-
-      expect(getCurrency).toHaveBeenCalled();
-      expect(getCookie).toHaveBeenCalledWith(COOKIE_NAMES.COUNTRY);
-      expect(useAppStore.getState().wallet?.wallet_balance).toBe(250);
-      expect(useAppStore.getState().orderLoading).toBe(false);
-      expect(data).toEqual({ balance: 250 });
-    });
-
-    it("GetWallet handles failure gracefully and logs server error", async () => {
-      vi.mocked(GetWalletBalanceForCountryCurrency).mockRejectedValueOnce(
-        new Error("Wallet down"),
-      );
-
-      const data = await orderService.GetWallet();
-
-      expect(data).toBeUndefined();
-      expect(useAppStore.getState().orderLoading).toBe(false);
-      expect(LogServerError).toHaveBeenCalledWith(
-        expect.objectContaining({
-          scenario: "Error In GetWallet in services/order",
-        }),
-      );
-    });
-
-    it("GetWalletBalanceToShow returns success: false when balance fetch throws", async () => {
-      vi.mocked(GetWalletBalanceForCountryCurrency).mockRejectedValueOnce(
-        new Error("Failed"),
-      );
-
-      const result = await orderService.GetWalletBalanceToShow({ country: "sy" });
-      expect(result.success).toBe(false);
-    });
-
     it("GetWalletTransactions calls endpoint with pagination and returns data", async () => {
       vi.mocked(fetchData).mockResolvedValueOnce({
         success: true,
@@ -1136,28 +1088,6 @@ describe("OrderService (services/order.ts)", () => {
         "without a media server address the upload must stop before any request",
       ).rejects.toThrow("Media server upload is not configured");
       vi.unstubAllEnvs();
-    });
-
-    it("GetWalletBalanceToShow asks for phone re-verification on a wallet 401 when the flag is on", async () => {
-      vi.resetModules();
-      vi.doMock("services/wallet/reauthFlag", () => ({ WALLET_REAUTH_ON_401: true }));
-      const fresh = (await import("services/order")).default;
-      const freshStore = (await import("store")).useAppStore;
-      const setShouldAuthinticated = vi.fn();
-      freshStore.setState({ setShouldAuthinticated } as any);
-      const wallet = await import("services/wallet");
-      vi.mocked(wallet.GetWalletBalanceForCountryCurrency).mockResolvedValueOnce({
-        status: 401,
-      } as any);
-
-      const result: any = await fresh.GetWalletBalanceToShow({ country: "sy" });
-
-      expect(
-        setShouldAuthinticated,
-        "a wallet 401 should open the phone re-verification prompt",
-      ).toHaveBeenCalledWith(true);
-      expect(result.status, "the wallet answer should be passed on").toBe(401);
-      vi.doUnmock("services/wallet/reauthFlag");
     });
 
     it("UpdateAddressList logs a refused update", async () => {

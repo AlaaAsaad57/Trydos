@@ -524,49 +524,6 @@ describe("coupon and discount", () => {
 });
 
 describe("the money the payment screen writes", () => {
-  it("setWalletUser falls back to a zero balance when the wallet backend sends none", () => {
-    const slice = makeCartSlice();
-
-    slice.s.setWalletUser({ id: 9, wallet_balance: undefined });
-
-    // The payment screen compares wallet_balance > 0 and divides it by the
-    // exchange rate. An undefined balance makes both silently wrong.
-    expect(
-      slice.s.wallet,
-      "the wallet backend sent no balance and the store did not fall back to 0",
-    ).toEqual({ id: 9, wallet_balance: 0 });
-  });
-
-  it("setWalletUser keeps the other fields the wallet backend sent", () => {
-    const slice = makeCartSlice();
-
-    slice.s.setWalletUser({ id: 9, currency: "USD", wallet_balance: 12 });
-
-    expect(
-      slice.s.wallet,
-      "setWalletUser dropped fields the wallet backend sent",
-    ).toEqual({ id: 9, currency: "USD", wallet_balance: 12 });
-  });
-
-  it("setWalletBalance copies the wallet balance across, and falls back to 0 with no wallet", () => {
-    const withWallet = makeCartSlice({
-      wallet: { wallet_balance: 12 },
-      balance: 0,
-    });
-    withWallet.s.setWalletBalance();
-    expect(
-      withWallet.s.balance,
-      "the wallet balance was not copied onto the balance field",
-    ).toBe(12);
-
-    const noWallet = makeCartSlice({ wallet: null, balance: 7 });
-    noWallet.s.setWalletBalance();
-    expect(
-      noWallet.s.balance,
-      "with no wallet loaded the balance did not fall back to 0",
-    ).toBe(0);
-  });
-
   it("setCodUser puts the cash total on the balance, and 0 when there is no total", () => {
     const withTotal = makeCartSlice({ total_cash: 120 });
     withTotal.s.setCodUser();
@@ -581,27 +538,6 @@ describe("the money the payment screen writes", () => {
       noTotal.s.balance,
       "with no cash total the cash-on-delivery balance did not fall back to 0",
     ).toBe(0);
-  });
-
-  it("setCodUser overwrites the wallet balance, because both write the same field", () => {
-    const slice = makeCartSlice({
-      wallet: { wallet_balance: 40 },
-      total_cash: 120,
-    });
-
-    slice.s.setWalletBalance();
-    slice.s.setCodUser();
-
-    // A collision, recorded on purpose. setWalletBalance and setCodUser both
-    // write `balance`, so choosing cash on delivery replaces the wallet figure.
-    // It harms nobody today only because a repo-wide search finds no reader of
-    // `balance`, `crypto` or `credit` outside this slice — the payment screen
-    // draws the wallet from `wallet.wallet_balance` instead. Anyone who starts
-    // reading `balance` inherits this.
-    expect(
-      slice.s.balance,
-      "choosing cash on delivery no longer overwrites the wallet balance — the collision this test records is gone, so update the test",
-    ).toBe(120);
   });
 
   it("setCryptoUser puts the cash total on the crypto field, and 0 when there is no total", () => {
@@ -1302,19 +1238,8 @@ describe("expireLuck & errRemoveFromCart in cart store", () => {
       expect(st.payIframeURL, "the iframe should load the gateway address").toBe("https://pay.example/1");
     });
 
-    it("wallet and cash setters copy the balances, falling back to 0", () => {
+    it("cash setters copy the balances, falling back to 0", () => {
       const s = useAppStore.getState() as any;
-      s.setWalletUser({ wallet_balance: 30 });
-      s.setWalletBalance();
-      expect((useAppStore.getState() as any).balance, "balance should come from the wallet").toBe(30);
-      s.setWalletUser(null);
-      expect(
-        (useAppStore.getState() as any).wallet.wallet_balance,
-        "a missing wallet should read as 0",
-      ).toBe(0);
-      s.setWalletBalance();
-      expect((useAppStore.getState() as any).balance, "an empty wallet should give 0").toBe(0);
-
       useAppStore.setState({ total_cash: 70 } as any);
       s.setCodUser();
       s.setCryptoUser();

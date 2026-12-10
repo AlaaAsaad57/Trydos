@@ -41,7 +41,6 @@ vi.mock("@/store/notifications/reducer", async () => (await import("tests/mocks/
 vi.mock("store/notifications/reducer", async () => (await import("tests/mocks/authGraph")).makeNotificationsMock());
 vi.mock("services/home", async () => (await import("tests/mocks/authGraph")).makeHomeServiceMock());
 vi.mock("services/story", async () => (await import("tests/mocks/authGraph")).makeStoryServiceMock());
-vi.mock("services/wallet", async () => (await import("tests/mocks/authGraph")).makeWalletMock());
 
 /** One reply for the gated stub: a status + body, a gate to hold it open, or a
  *  failure to throw. */

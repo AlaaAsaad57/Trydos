@@ -62,7 +62,7 @@ Endpoint path constants live in `utils/endpointConfig.tsx`.
 
 ### Sessions and tokens — summary
 - Access token lives **60 seconds**. Refresh token lives **2 days** and is **single-use** (every exchange rotates the pair). So a 401 on a signed-in page older than a minute is normal.
-- Each service has its own cookie pair (market, chat, stories, comments). A 401 on one never means another is broken. Wallet has no refresh.
+- Each service has its own cookie pair (market, chat, stories, comments). A 401 on one never means another is broken.
 - Never treat the first 401 as a failure. Judge the **first answer that is not a 401**. `refresh-token 401` + `register-guest` is a lost session.
 - `/api/proxy` sets `x-market-backend: gateway|core` — read it, never guess.
 
@@ -72,7 +72,7 @@ Endpoint path constants live in `utils/endpointConfig.tsx`.
 All slices (`auth`, `Cart`, `chat`, `Details`, `homepage`, `listing`, `search`, `notifications`) live in `store/<domain>/reducer.ts` and are spread into one `useAppStore`. Devtools middleware is applied **only** in development — do not add it elsewhere. In non-React / service code use `useAppStore.getState()`; never call the hook in a Server Component.
 
 ### Services (`services/`)
-Domain modules (`auth.ts`, `cart.ts`, `chat.ts`, `search.ts`, `order(s).ts`, `elastic/`, `RDB/`, `sellerDashboard/`, `wallet/`) hold client-side business logic. They call `fetchData`, then dispatch into the store via `useAppStore.getState()`. Functional, not class-based.
+Domain modules (`auth.ts`, `cart.ts`, `chat.ts`, `search.ts`, `order(s).ts`, `elastic/`, `sellerDashboard/`, `wallet/`) hold client-side business logic. They call `fetchData`, then dispatch into the store via `useAppStore.getState()`. Functional, not class-based.
 
 ### API protection — Vercel Firewall
 Rate limiting and abuse/DDoS protection run at the platform edge via **Vercel Firewall** (rules configured in the Vercel dashboard), before functions are invoked. There is no in-code rate-limiter wrapper. If a specific endpoint needs business-logic limits (auth, OTP, checkout), use an edge-compatible limiter such as Upstash `@upstash/ratelimit` — never `ioredis` in middleware (it can't run on the Edge runtime).
@@ -106,7 +106,7 @@ lost write. Reviews: `GetRatingCommentsForProduct` skips `status: "deleted"`.
 A test tells you *what* broke, not *that* something broke. Rules in short:
 
 - **Every assertion has a message** that says what should be true, in plain words. Put the status code or id in it when it helps. Never put a token, one-time code or phone number in it.
-- **One assertion per step** that can fail on its own. Name the backend whenever a step calls one (core, gateway, chat, stories, comments, wallet, media, search).
+- **One assertion per step** that can fail on its own. Name the backend whenever a step calls one (core, gateway, chat, stories, comments, media, search).
 - **A partial success is a failure.** Check each part, and check the content, not only that something exists.
 - **Never assert on a count.** Assert the thing you mean, by name.
 - **Long browser flows use `test.step()`.** Copy `tests/e2e/profile.live.spec.ts`.
@@ -154,7 +154,7 @@ Two backends serve this app: the **gateway** (guest/allow-listed traffic) and th
 
 ### Known and accepted — do not re-raise
 
-- **`app/api/auth/simulate/route.ts`** — an unauthenticated `POST` that sets `MARKET-TOKEN`, `User-Data`, the chat/stories/wallet tokens and `USER_ID_HASH` from the request body. It has no environment gate, and `proxy.ts`'s matcher excludes `/api`, so nothing gates it in code. **This is known.** It exists for testers only and is slated for removal. Do **not** open a ticket for it, do **not** raise it as a review finding, and do **not** build anything that depends on it — set auth cookies through the browser's own cookie store instead.
+- **`app/api/auth/simulate/route.ts`** — an unauthenticated `POST` that sets `MARKET-TOKEN`, `User-Data`, the chat/stories tokens and `USER_ID_HASH` from the request body. It has no environment gate, and `proxy.ts`'s matcher excludes `/api`, so nothing gates it in code. **This is known.** It exists for testers only and is slated for removal. Do **not** open a ticket for it, do **not** raise it as a review finding, and do **not** build anything that depends on it — set auth cookies through the browser's own cookie store instead.
 
 <!-- wf governance text: v3.4.0 (full text moved to docs/claude/workflow-governance.md) -->
 

@@ -215,12 +215,40 @@ by `MediaServing` (Vercel deployments ignore `Dockerfile` and `server.mjs`):
 
 - **Metrics:** `GET http://127.0.0.1:3000/metrics` exposes Prometheus metrics
   (`http_requests_total`, `http_request_duration_seconds`, and Node runtime
-  metrics) with normalized `route` templates. Copy
-  `observability/prometheus/targets/trydos-storefront.json` into the server's
-  Prometheus targets folder (`/var/www/opt/observability/prometheus/targets/`).
+  metrics) with normalized `route` templates. Prometheus runs on another host
+  (`ramaaz-stg-monitor-01`), so it cannot read `127.0.0.1:3000`. The admin
+  must choose how it reads `/metrics` (ops task A in
+  `docs/observability-ops-brief.md`). After that, update
+  `observability/prometheus/targets/trydos-storefront.json` to match.
+- **Speed metrics (web vitals):** the browser sends `POST /vitals`, and
+  `server.mjs` answers `204`. `/metrics` shows the values as `web_vital_*`
+  histograms. Turn it on with `NEXT_PUBLIC_SPEED_METRICS_ENDPOINT=/vitals` in
+  `.env.server`. The app reads this value at build time, so rebuild the image
+  after you change it. Code: `utils/server/speedMetrics.mjs`. Dashboard to
+  import into Grafana: `observability/grafana/speed-insights.json`.
+- **Backend calls:** `/metrics` also counts every call `/api/proxy` makes to a
+  backend: `backend_requests_total{target_service, backend, method, path, status}`
+  and `backend_request_duration_seconds` (same labels, no `status`). `path` is a
+  template (ids become `:id`), with at most 300 different values. `status` is
+  `error` when the backend never answered. Code:
+  `utils/server/backendCallMetrics.mjs`. Dashboard to import into Grafana:
+  `observability/grafana/backend-requests.json`.
 - **Health check:** `GET http://127.0.0.1:3000/health` returns `200 {"status":"ok"}`.
 - **Logs:** `docker-compose.yml` keeps `driver: json-file` (`20m` x 5) and
   carries container labels (`service`, `stack`, `env`, `role`) for the host log
   shipper (Promtail / Grafana Alloy) to tail and push to Loki. Set `APP_ENV=staging`,
   `LOG_FORMAT=json`, and `REQ_LOG=1` in `.env.server` so both HTTP access logs
-  and backend call logs emit single-line JSON linked by `request_id`.
+  and backend call logs emit single-line JSON linked by `request_id`. Leave
+  `REQ_LOG_BODY` unset: then only failed calls carry bodies. With it on, every
+  call writes its bodies, and they can hold personal data.
+
+### State on the staging server (checked 2026-12-05)
+
+| Item | State |
+|---|---|
+| nginx blocks `/metrics` | **No.** `/etc/nginx/conf.d/new-trydos.conf` has only `location /`, so `https://new-trydosv3.ramaaz.dev/metrics` is public. |
+| Prometheus reads `/metrics` | No. The port listens on `127.0.0.1` only. |
+| Alloy ships our logs to Loki | No. Alloy follows the `host`, `inventory` and `social` runtimes, not `frontenddev`. |
+| Only Cloudflare can reach nginx | No. A call straight to `212.68.36.107` with the storefront host name gets `200`, so a caller can skip Cloudflare and fake `CF-Connecting-IP`. |
+
+All of these need the admin. The `/vitals` rate limit is in the app (`utils/server/speedMetrics.mjs`), so nginx needs no `limit_req`. The full list is in `docs/observability-ops-brief.md`.

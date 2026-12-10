@@ -13,7 +13,6 @@ const UPDATABLE_COOKIES = new Set([
   COOKIE_NAMES.USER_DATA,
   COOKIE_NAMES.USER_CHAT,
   COOKIE_NAMES.USER_STORIES,
-  COOKIE_NAMES.WALLET_USER,
 ]);
 
 // User cookies whose re-auth payload carries a fresh service access_token that

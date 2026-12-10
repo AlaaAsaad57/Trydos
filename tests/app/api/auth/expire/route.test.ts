@@ -44,9 +44,7 @@ const ADDRESSES = {
   NEXT_PUBLIC_CHAT_BACKEND_URL: "https://chat.invalid",
   STORIES_BACKEND_URL: "https://stories.invalid",
   COMMENT_BACKEND_URL: "https://comments.invalid",
-  WALLET_BACKEND_URL: "https://wallet.invalid",
   ELASTIC_BACKEND_URL: "https://search.invalid",
-  WALLET_PUBLIC_API_KEY: "test-wallet-api-key",
 };
 
 const GUEST_TOKEN = "test-guest-token-1234567890";
@@ -60,11 +58,9 @@ const CLEARED_ON_EXPIRY = [
   COOKIE_NAMES.CHAT_REFRESH_TOKEN,
   COOKIE_NAMES.STORIES_TOKEN,
   COOKIE_NAMES.STORIES_REFRESH_TOKEN,
-  COOKIE_NAMES.WALLET_TOKEN,
   COOKIE_NAMES.USER_ID_HASH,
   COOKIE_NAMES.USER_CHAT,
   COOKIE_NAMES.USER_STORIES,
-  COOKIE_NAMES.WALLET_USER,
 ];
 
 let net: ReturnType<typeof makeMockFetch>;

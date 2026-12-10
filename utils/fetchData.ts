@@ -24,7 +24,6 @@ export type ServerType =
   | "upload story"
   | "local"
   | "comments"
-  | "wallet"
   | "market-dashboard";
 
 type FetchMethod = "GET" | "POST" | "PUT" | "DELETE" | "PATCH";
@@ -99,17 +98,16 @@ const LOCAL_AUTEHD_ROUTES = ["/api/auth/login", "/api/ticket"];
 const LOCAL_MARKET_ROUTES = ["/api/search/history"];
 
 // Which HttpOnly cookies a failed sub-service recovery may clear — keyed by the
-// service that actually returned the 401. The `chat`/`stories`/`comments`/
-// `wallet` arms of `handleUnauthorized` share one exit path (a `switch`
+// service that actually returned the 401. The `chat`/`stories`/`comments`
+// arms of `handleUnauthorized` share one exit path (a `switch`
 // fall-through), so the list MUST be looked up per server: a hardcoded list
-// made a chat/wallet/comments 401 delete the stories pair, which killed the
+// made a chat/comments 401 delete the stories pair, which killed the
 // stories session (and, once STORIES_REFRESH_TOKEN joined the list, its ability
 // to recover) over a failure in an unrelated service.
 const STALE_TOKENS_FOR: Partial<Record<ServerType, string[]>> = {
   chat: [COOKIE_NAMES.CHAT_TOKEN, COOKIE_NAMES.CHAT_REFRESH_TOKEN],
   stories: [COOKIE_NAMES.STORIES_TOKEN, COOKIE_NAMES.STORIES_REFRESH_TOKEN],
   comments: [COOKIE_NAMES.USER_ID_HASH, COOKIE_NAMES.COMMENTS_REFRESH_TOKEN],
-  wallet: [COOKIE_NAMES.WALLET_TOKEN],
 };
 
 interface FetchDataParams {
@@ -396,7 +394,7 @@ const handleUnauthorized = async (
         // HttpOnly CHAT-REFRESH-TOKEN exchange. On success the proxy's next
         // request picks up the rotated CHAT-TOKEN automatically; on failure
         // (or eligibility false) we fall through to the existing need_auth
-        // prompt flow, just like stories/wallet/comments.
+        // prompt flow, just like stories/comments.
         if (authAttempt === 0) {
           const authService = await import("services/auth");
           const refresh = await authService.default.RefreshSession(
@@ -412,7 +410,7 @@ const handleUnauthorized = async (
         // a single 401 tries the HttpOnly STORIES-REFRESH-TOKEN exchange. On
         // success the proxy's next request picks up the rotated STORIES-TOKEN
         // automatically; on failure we fall through to the existing need_auth
-        // prompt flow, like chat/wallet/comments.
+        // prompt flow, like chat/comments.
         if (authAttempt === 0 && server === "stories") {
           const authService = await import("services/auth");
           const refresh = await authService.default.RefreshSession(
@@ -428,7 +426,7 @@ const handleUnauthorized = async (
         // refresh contract: a single 401 tries the HttpOnly
         // COMMENTS-REFRESH-TOKEN exchange. On success the proxy next request
         // picks up the rotated comments token automatically; on failure we
-        // fall through to the existing need_auth prompt flow, like wallet.
+        // fall through to the existing need_auth prompt flow.
         if (authAttempt === 0 && server === "comments") {
           const authService = await import("services/auth");
           const refresh = await authService.default.RefreshSession(
@@ -438,8 +436,7 @@ const handleUnauthorized = async (
           await new Promise((resolve) => setTimeout(resolve, 2000)); // let the store update propagate before the retry
           if (refresh.eligible) return true;
         }
-      // falls through to the shared sub-service need_auth flow
-      case "wallet":
+        // then the shared sub-service need_auth flow
         localStorage.setItem(
           "last_unauthorized_request",
           JSON.stringify({

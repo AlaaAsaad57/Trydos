@@ -188,6 +188,39 @@ const MARKET_TAG_RULES = [
     scope: "product_slug",
     match: (t) => t === "product when change in price",
   },
+  // The cart notices. One card per type and product. Two lines of the same
+  // product (two sizes) share a card: the text names only the product, so the
+  // two cards would read the same anyway.
+  {
+    key: "cart-renewed",
+    scope: "product_slug",
+    match: (t) => t === "cart reservation renewed",
+  },
+  {
+    key: "cart-removal-warning",
+    scope: "product_slug",
+    match: (t) => t === "cart reservation removal warning",
+  },
+  {
+    key: "cart-price-warning",
+    scope: "product_slug",
+    match: (t) => t === "cart price change warning",
+  },
+  {
+    key: "cart-low-stock",
+    scope: "product_slug",
+    match: (t) => t === "cart buy now low stock",
+  },
+  {
+    key: "cart-reminder",
+    scope: "product_slug",
+    match: (t) => t === "cart buy now reminder",
+  },
+  {
+    key: "no-longer-available",
+    scope: "product_slug",
+    match: (t) => t === "product no longer available",
+  },
   {
     key: "order-placed",
     scope: "order_group_id",
@@ -199,6 +232,24 @@ const MARKET_TAG_RULES = [
     match: (t) => t.startsWith("order status changed"),
   },
 ];
+
+// The `market` types whose card opens the cart, and the ones that never show.
+// Keep in step with utils/notificationEvents.ts (the worker cannot import).
+const CART_NOTICE_TYPES = [
+  "cart reservation renewed",
+  "cart reservation removal warning",
+  "cart price change warning",
+  "cart buy now low stock",
+  "cart buy now reminder",
+  "product no longer available",
+];
+// A type we do not know yet opens the cart only when it starts with "cart ".
+const isCartNoticeType = (type) =>
+  typeof type === "string" &&
+  (CART_NOTICE_TYPES.includes(type) || type.startsWith("cart "));
+// `greeting` only checks the push token; `seller order …` updates a list.
+const isSilentMarketType = (type) =>
+  type === "greeting" || type.startsWith("seller order");
 
 // Returns the grouping tag for a parsed `market` payload, or null for a type we
 // do not know. An unknown type must stay untagged: sharing one tag would make
@@ -338,6 +389,18 @@ messaging.onBackgroundMessage(async function (payload) {
             "product cart expiration",
           notificationOptions,
         );
+      }
+      // The cart notices (backend tickets z8n6b61kwh and z8n6b63441). A click
+      // opens the cart, where the customer buys or removes the line. The old
+      // cart ("saved items") is inside the cart panel, so a product that left
+      // the cart ("product no longer available") opens the cart too.
+      if (isCartNoticeType(JSON.parse(payload.data.body).type)) {
+        const cartNotice = JSON.parse(payload.data.body);
+        showMarketNotification(cartNotice.showed_type ?? cartNotice.description, {
+          body: cartNotice.description,
+          image: cartNotice.image,
+          data: { url: buildUrl(`?cart=true`, localePrefix) },
+        });
       }
       if (JSON.parse(payload.data.body).type === "product availability") {
         notificationOptions = {
@@ -487,6 +550,27 @@ messaging.onBackgroundMessage(async function (payload) {
           JSON.parse(payload?.data.body)?.showed_type ??
             JSON.parse(payload.data.body).description,
           notificationOptions,
+        );
+      }
+      // A type we do not know yet: show its text, so a notice the backend
+      // adds later is seen before the app is updated. Every type handled
+      // above has a tag rule, so "no tag rule" means "unknown". A "cart …"
+      // type is handled above; any other one opens the home page.
+      const unknownNotice = JSON.parse(payload.data.body);
+      if (
+        typeof unknownNotice?.type === "string" &&
+        unknownNotice.description &&
+        !isCartNoticeType(unknownNotice.type) &&
+        !isSilentMarketType(unknownNotice.type) &&
+        buildMarketTag(unknownNotice) === null
+      ) {
+        self.registration.showNotification(
+          unknownNotice.showed_type ?? unknownNotice.description,
+          {
+            body: unknownNotice.description,
+            image: unknownNotice.image,
+            data: { url: buildUrl("", localePrefix) },
+          },
         );
       }
     } else if (

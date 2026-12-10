@@ -696,6 +696,24 @@ describe("tidying text for display (stripHtml, getThumb, convertTextToXFormat)",
     expect(getThumb(undefined, false)).toBeUndefined();
   });
 
+  // AC-12 (_specs/media-paths-without-host): a product page story saved as a
+  // path loads its thumbnail from the plain media base.
+  it("AC-12: getThumb adds the media base to a story path", () => {
+    vi.stubEnv("NEXT_PUBLIC_MEDIA_SERVER_BASE_URL", "https://media.example.com");
+    try {
+      expect(
+        getThumb("/image/upload/stories/a.jpg", false),
+        "the product page thumbnail of a picture story saved as a path did not load from the media base",
+      ).toBe("https://media.example.com/image/upload/h_194/f_webp/q_auto:good/stories/a.jpg");
+      expect(
+        getThumb("/video/upload/stories/b.mp4", true),
+        "the product page thumbnail of a video story saved as a path did not load from the media base",
+      ).toBe("https://media.example.com/video/upload/h_194/f_webp/q_auto:good/stories/b.mp4");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("hides a name behind crosses but keeps its shape", () => {
     expect(convertTextToXFormat("John Doe")).toBe("Jxxx Dxx");
   });

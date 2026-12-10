@@ -87,6 +87,50 @@ describe("a notification row", () => {
     expect(onClose, "the panel must close after the click").toHaveBeenCalled();
   });
 
+  // The cart notices (backend tickets z8n6b61kwh and z8n6b63441) open the
+  // cart. "product no longer available" and "product cart expiration" start
+  // with "product", but they must not open the product page: the first one is
+  // about a product that was turned off, and both are about the cart. The old
+  // cart ("saved items") is inside the cart panel.
+  it.each([
+    "cart reservation renewed",
+    "cart reservation removal warning",
+    "cart price change warning",
+    "cart buy now low stock",
+    "cart buy now reminder",
+    "product no longer available",
+    "product cart expiration",
+  ])("opens the cart for a '%s' notice", async (type) => {
+    const { enableCart, disableAddToCartOption, onClose, link } = await setup({
+      type,
+      description: "Cart notice",
+      product_slug: "red-dress-123",
+    });
+
+    expect(link(), `a '${type}' notice links to a page instead of opening the cart`).toBeNull();
+    fireEvent.click(screen.getByText("Cart notice"));
+    expect(enableCart, `a '${type}' notice must open the cart`).toHaveBeenCalledWith(true);
+    expect(disableAddToCartOption, `a '${type}' notice must close the add-to-cart option`).toHaveBeenCalled();
+    expect(onClose, "the panel must close after the click").toHaveBeenCalled();
+  });
+
+  // A type the app does not know yet: one that starts with "cart" opens the
+  // cart; any other one shows its text and goes nowhere.
+  it("opens the cart for an unknown 'cart …' notice", async () => {
+    const { enableCart, link } = await setup({ type: "cart something new", description: "New cart notice" });
+    expect(link(), "an unknown cart notice links to a page instead of opening the cart").toBeNull();
+    fireEvent.click(screen.getByText("New cart notice"));
+    expect(enableCart, "an unknown cart notice must open the cart").toHaveBeenCalledWith(true);
+  });
+
+  it("does not open the cart for an unknown notice that is not about the cart", async () => {
+    const { enableCart, link } = await setup({ type: "loyalty points added", description: "You got points" });
+    expect(screen.getByText("You got points"), "an unknown notice must still show its text").toBeInTheDocument();
+    expect(link(), "an unknown notice must not link anywhere").toBeNull();
+    fireEvent.click(screen.getByText("You got points"));
+    expect(enableCart, "an unknown notice that is not about the cart must not open the cart").not.toHaveBeenCalled();
+  });
+
   it("opens the product page of a product notice, by product_slug or slug", async () => {
     const first = await setup({ type: "product discount", description: "Sale", product_slug: "shoe", image: "https://cdn.test/a.png" });
     expect(first.link()?.getAttribute("href"), "a product notice must link to its product by product_slug").toBe(

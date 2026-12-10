@@ -75,7 +75,6 @@ describe("CheckLogin — the app-load auth bootstrap", () => {
       user: null,
       chatUser: null,
       storiesUser: null,
-      walletUser: null,
       hasMarketToken: false,
     } as any);
 
@@ -97,7 +96,6 @@ describe("CheckLogin — the app-load auth bootstrap", () => {
       user: { id: 77, name: "Guest", is_phone_verified: 0 },
       chatUser: null,
       storiesUser: null,
-      walletUser: null,
       hasMarketToken: true,
     } as any);
 
@@ -118,7 +116,6 @@ describe("CheckLogin — signing the stored visitor back in", () => {
       user: null,
       chatUser: null,
       storiesUser: null,
-      walletUser: null,
       hasMarketToken: true,
       ...overrides,
     } as any);
@@ -133,18 +130,16 @@ describe("CheckLogin — signing the stored visitor back in", () => {
       userProfile: null,
       userChat: null,
       userStories: null,
-      userWallet: null,
     } as any);
     window.history.pushState({}, "", "/sy-en/");
   });
   afterEach(() => vi.unstubAllEnvs());
 
-  it("signs a verified shopper into the market, chat, stories and wallet", async () => {
+  it("signs a verified shopper into the market, chat and stories, and keeps no old wallet user", async () => {
     me({
       user: { id: 18081, name: "Shopper", is_phone_verified: 1, mobilePhone: "x" },
       chatUser: { id: 1 },
       storiesUser: { id: 2 },
-      walletUser: { id: 3 },
     });
 
     await homeService.CheckLogin();
@@ -153,7 +148,8 @@ describe("CheckLogin — signing the stored visitor back in", () => {
     expect(state.userProfile?.id, "the verified shopper was not signed in").toBe(18081);
     expect(state.userChat?.id, "the chat account was not signed in").toBe(1);
     expect(state.userStories?.id, "the stories account was not signed in").toBe(2);
-    expect(state.userWallet?.id, "the wallet account was not signed in").toBe(3);
+    // remove-old-wallet-service AC-3: a restored session keeps no old wallet user.
+    expect("userWallet" in state, "the restored session still keeps an old wallet user in the store").toBe(false);
     expect(posthogIdentify, "the verified shopper was not identified to analytics").toHaveBeenCalledWith(
       18081,
       expect.objectContaining({ name: "Shopper" }),
@@ -240,7 +236,6 @@ describe("CheckLogin — a verified shopper whose market cookie expired", () => 
       user: { id: 18081, name: "Shopper", is_phone_verified: 1, phone: "100" },
       chatUser: { id: 1 },
       storiesUser: { id: 2 },
-      walletUser: { id: 3 },
       hasMarketToken: false,
     } as any);
 
@@ -255,7 +250,6 @@ describe("CheckLogin — a verified shopper whose market cookie expired", () => 
       user: null,
       userChat: null,
       userStories: null,
-      userWallet: null,
     } as any);
     window.history.pushState({}, "", "/sy-en/");
   });
@@ -312,7 +306,6 @@ describe("CheckLogin — a verified shopper whose market cookie expired", () => 
       user: { id: 77, name: "Guest", is_phone_verified: 0 },
       chatUser: null,
       storiesUser: null,
-      walletUser: null,
       hasMarketToken: false,
     } as any);
 

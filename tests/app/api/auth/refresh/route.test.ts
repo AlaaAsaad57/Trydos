@@ -42,9 +42,7 @@ const ADDRESSES = {
   NEXT_PUBLIC_CHAT_BACKEND_URL: "https://chat.invalid",
   STORIES_BACKEND_URL: "https://stories.invalid",
   COMMENT_BACKEND_URL: "https://comments.invalid",
-  WALLET_BACKEND_URL: "https://wallet.invalid",
   ELASTIC_BACKEND_URL: "https://search.invalid",
-  WALLET_PUBLIC_API_KEY: "test-wallet-api-key",
 };
 
 /** A credential value long enough to be recognisable if it ever leaked. */

@@ -26,7 +26,7 @@ import { COOKIE_NAMES } from "utils/cookies/cookie-manager";
 import { toServiceToken } from "utils/serviceTokens";
 
 import { makeErrorReporterMock } from "../../../mocks/authGraph";
-import { makeMockFetch, jsonReply } from "../../../mocks/mockFetch";
+import { makeMockFetch, jsonReply, failureReply } from "../../../mocks/mockFetch";
 import { makeNextHeadersMock } from "../../../mocks/nextHeaders";
 
 const headers = makeNextHeadersMock();
@@ -39,9 +39,7 @@ const ADDRESSES = {
   NEXT_PUBLIC_CHAT_BACKEND_URL: "https://chat.invalid",
   STORIES_BACKEND_URL: "https://stories.invalid",
   COMMENT_BACKEND_URL: "https://comments.invalid",
-  WALLET_BACKEND_URL: "https://wallet.invalid",
   ELASTIC_BACKEND_URL: "https://search.invalid",
-  WALLET_PUBLIC_API_KEY: "test-wallet-api-key",
 };
 
 /** Long enough that masking is observable — a short value masks to stars. */
@@ -733,5 +731,79 @@ describe("passing a non-JSON answer back", () => {
       new Uint8Array(await response.arrayBuffer()),
       "the binary answer bytes were not forwarded",
     ).toEqual(new Uint8Array([1, 2]));
+  });
+});
+
+// server.mjs puts a recorder on globalThis, and /metrics serves what it counts.
+// On Vercel and in `next dev` there is no recorder, and every test above runs
+// without one, so those tests also prove the proxy works when it is missing.
+describe("counting each backend call for /metrics", () => {
+  let recorder: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    recorder = vi.fn();
+    vi.stubGlobal("__trydosRecordBackendCall", recorder);
+  });
+
+  it("counts a call the core backend answered, with its service, method, path and status", async () => {
+    headers.__reset(VERIFIED);
+    net.queueReply(jsonReply({ success: true }, 201));
+    const { POST } = await loadRoute();
+
+    await POST(call("/cart/add"));
+
+    expect(
+      recorder,
+      "the proxy did not count its market (core) call, or counted it with the wrong labels",
+    ).toHaveBeenCalledWith(
+      expect.objectContaining({
+        service: "market",
+        backend: "core",
+        method: "GET",
+        path: "/cart/add",
+        status: 201,
+      }),
+    );
+    const { durationSeconds } = recorder.mock.calls[0][0];
+    expect(
+      Number.isFinite(durationSeconds) && durationSeconds >= 0,
+      `the call duration must be a time in seconds, got ${durationSeconds}`,
+    ).toBe(true);
+  });
+
+  it("labels a call the gateway answered as gateway", async () => {
+    net.queueReply(jsonReply({ success: true }));
+    const { POST } = await loadRoute();
+
+    await POST(call("/cart/add"));
+
+    expect(
+      recorder,
+      "a guest's allow-listed market call was not counted as gateway",
+    ).toHaveBeenCalledWith(expect.objectContaining({ backend: "gateway" }));
+  });
+
+  it("counts a call that got no answer as status error, once", async () => {
+    net.queueReply(failureReply());
+    const { POST } = await loadRoute();
+
+    const response = await POST(call("/customer/info"));
+
+    expect(response.status, "the client must still get the proxy failure").toBe(503);
+    expect(
+      recorder.mock.calls.map((c) => c[0].status),
+      "a market call with no answer must be counted once, as status error",
+    ).toEqual(["error"]);
+  });
+
+  it("does not count a call it refused, because no backend was called", async () => {
+    const { POST } = await loadRoute();
+
+    await POST(call("/auth/phone/send_otp"));
+
+    expect(
+      recorder,
+      "a refused call reached no backend, so it must not be counted as a backend call",
+    ).not.toHaveBeenCalled();
   });
 });

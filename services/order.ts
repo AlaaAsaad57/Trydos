@@ -1,16 +1,12 @@
 import { useAppStore } from "store";
 
 import { GetCartOreview } from "utils/functions";
-import { getCurrency } from "utils/tinyUtils";
 import { fetchData } from "utils/fetchData";
 import auth from "./auth";
 import { REQUESTS_DATA } from "utils/Requests";
-import { COOKIE_NAMES, getCookie } from "utils/cookies/cookie-manager";
 import { returnDetails } from "utils/types/OrderInterface";
 import { LogServerError } from "utils/serverErrorReporter";
 import { readRdbLock } from "./rdbPayment";
-import { GetWalletBalanceForCountryCurrency } from "./wallet";
-import { WALLET_REAUTH_ON_401 } from "./wallet/reauthFlag";
 import { ORDER_EVENTS, trackOrder } from "utils/orderFunnel";
 import type { ReportPointSelection } from "utils/orderReportOptions";
 import { GetTicket } from "utils/UploadUtils";
@@ -114,62 +110,6 @@ class OrderService {
       });
       setOrderLoading(false);
     }
-  }
-  async GetWallet() {
-    const { setOrderLoading, setWalletUser, setCurrency } =
-      useAppStore.getState();
-    try {
-      setOrderLoading(true);
-      getCurrency({
-        callback: (data) => {
-          setCurrency(data.currency);
-        },
-      });
-      // let response: any = await fetchData({
-      //   url: "/customer/wallet/list?limit=10&offset=1",
-      //   reqTitle: REQUESTS_DATA.GET_WALLET,
-      //   method: "GET",
-      //   server: "market",
-      // });
-      let country = getCookie(COOKIE_NAMES.COUNTRY);
-      let response = await this.GetWalletBalanceToShow({ country });
-
-      // @ts-ignore
-      if (!response.success) {
-        // @ts-ignore
-        throw new Error(response.message);
-      }
-
-      setWalletUser({
-        ...response,
-        wallet_balance: response?.totalAvailable,
-      });
-      setOrderLoading(false);
-      return response.data;
-    } catch (error) {
-      setOrderLoading(false);
-      LogServerError({
-        error: error,
-        scenario: "Error In GetWallet in services/order",
-      });
-    }
-  }
-  async GetWalletBalanceToShow({ country }) {
-    const { setShouldAuthinticated } = useAppStore.getState();
-    let walletBalance = null;
-    try {
-      walletBalance = await GetWalletBalanceForCountryCurrency({
-        country,
-      });
-    } catch (error) {}
-
-    if (walletBalance && "status" in walletBalance) {
-      // Temporarily disabled: don't prompt phone re-verification on wallet 401.
-      if (walletBalance.status === 401 && WALLET_REAUTH_ON_401) {
-        setShouldAuthinticated(true);
-      }
-    }
-    return { ...walletBalance, success: walletBalance ? true : false };
   }
   async GetWalletTransactions(limit: number = 10, offset: number = 1) {
     try {

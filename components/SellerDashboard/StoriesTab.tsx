@@ -13,6 +13,7 @@ import {
 import { ImageCropWidget } from "components/global/ImageCropWidget";
 import StoryLinkChecks from "components/global/StoryLinkChecks";
 import { checkStoryLink, cleanStoryLink } from "utils/storyLink";
+import { toMediaPath, toMediaUrl } from "utils/mediaUrl";
 import { DashIcon } from "components/SellerDashboard/ui/icons";
 import {
   DashButton,
@@ -74,7 +75,7 @@ function StoryViewerModal({
   onClose: () => void;
 }) {
   const isVideo = isVideoStory(story);
-  const mediaUrl = isVideo ? story.full_video_path : story.photo_path;
+  const mediaUrl = toMediaUrl(isVideo ? story.full_video_path : story.photo_path);
 
   return createPortal(
     <div
@@ -458,7 +459,10 @@ function UploadStoryModal({
  
       const { url, durationSeconds } =
         await SellerDashboardService.uploadStoryToMediaServer(selectedFile);
-      const filePath = process.env.NEXT_PUBLIC_MEDIA_SERVER_BASE_URL + url;
+      // Saved as a path with no host; the clients add the media base when they
+      // show it (_specs/media-paths-without-host).
+      const filePath = toMediaPath(url);
+      if (!filePath) throw new Error("Media server upload failed");
       const isVideo = selectedFile.type.startsWith("video/");
       const saveRes = await SellerDashboardService.saveSellerStory(
         sellerId,
@@ -755,7 +759,7 @@ function StoryCard({
   canDelete: boolean;
 }) {
   const isVideo = isVideoStory(story);
-  const thumb = isVideo ? story.full_video_path : story.photo_path;
+  const thumb = toMediaUrl(isVideo ? story.full_video_path : story.photo_path);
 
   const hasFooter = !!story.link || !!story.product_slug || canDelete;
 

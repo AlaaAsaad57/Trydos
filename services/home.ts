@@ -360,7 +360,6 @@ class HomeService {
       loginSuccess,
       loginSuccessChat,
       loginSuccessStories,
-      loginSuccessWallet,
       editUserInfo,
     } = useAppStore.getState();
 
@@ -370,7 +369,6 @@ class HomeService {
     let userData: any = null;
     let userChat: any = null;
     let userStories: any = null;
-    let userWallet: any = null;
     let hasMarketToken = false;
 
     const meData = await fetchAuthMe();
@@ -378,7 +376,6 @@ class HomeService {
       userData = meData.user;
       userChat = meData.chatUser;
       userStories = meData.storiesUser;
-      userWallet = meData.walletUser;
       hasMarketToken = meData.hasMarketToken;
     }
 
@@ -439,7 +436,6 @@ class HomeService {
       });
       if (userChat) loginSuccessChat({ ...userChat });
       if (userStories) loginSuccessStories({ ...userStories });
-      if (userWallet) loginSuccessWallet({ ...userWallet });
     } else {
       if (userData) {
         if (userStories) loginSuccessStories({ ...userStories });

@@ -34,7 +34,6 @@ const ADDRESSES = {
   NEXT_PUBLIC_CHAT_BACKEND_URL: "https://chat.invalid",
   STORIES_BACKEND_URL: "https://stories.invalid",
   COMMENT_BACKEND_URL: "https://comments.invalid",
-  WALLET_BACKEND_URL: "https://wallet.invalid",
 };
 
 const REQUEST_ID = "3f1c2a7e-8b4d-4c1a-9e2f-6a7b8c9d0e1f";
@@ -292,13 +291,18 @@ describe("POST /api/qr-login/complete (Direction A)", () => {
     });
   });
 
-  it("does not sign in to the wallet, which is not part of QR login", async () => {
+  // remove-old-wallet-service AC-2: the old wallet service is gone from every
+  // sign-in, so the QR answer carries no wallet user either.
+  it("calls no old wallet service and answers with no WalletUser field", async () => {
     queueFullSignIn();
-    await complete();
+    const body: any = await (await complete()).json();
     expect(
-      net.calls.some((c) => c.url.startsWith(ADDRESSES.WALLET_BACKEND_URL)),
-      "QR login called the wallet",
+      net.calls.some((c) => c.url.includes("/auth/phone/login-with-id-token")),
+      "QR login called the old wallet service login",
     ).toBe(false);
+    expect(body, "the QR sign-in answer still carries a WalletUser field").not.toHaveProperty(
+      "WalletUser",
+    );
   });
 
   it.each([

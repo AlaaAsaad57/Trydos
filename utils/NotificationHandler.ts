@@ -9,7 +9,13 @@ import {
 } from "store/notifications/reducer";
 import { fetchData } from "./fetchData";
 import { InCall } from "store/chat/callActions";
-import { getCart, getUserChat, LogError, translateFunction } from "./functions";
+import {
+  getCart,
+  getOldCart,
+  getUserChat,
+  LogError,
+  translateFunction,
+} from "./functions";
 
 import chat from "services/chat";
 import { watchChannel as watchChannelAction } from "store/chat/actions";
@@ -19,7 +25,10 @@ import { isChannelMutedForMe } from "./chatMute";
 import { autoSaveIncomingMedia } from "components/Chat/autoDownload";
 
 import auth from "services/auth";
+import { toMediaUrl } from "utils/mediaUrl";
 import {
+  isCartNoticeType,
+  isSilentMarketType,
   MARKET_NOTIFICATION_RECEIVED_EVENT,
   OPEN_DELIVERY_CHAT_EVENT,
   REFRESH_ORDER_DETAILS_EVENT,
@@ -508,6 +517,14 @@ class ForegroundNotificationHandler {
       );
     } else if (type === "product cart expiration") {
       notify("/?cart=true");
+    } else if (isCartNoticeType(type)) {
+      // A product that left the cart: reload the cart (the badge and an open
+      // cart still show the line) and the old cart (the line is now there).
+      if (type === "product no longer available") {
+        getCart({ callback: null }).catch(() => {});
+        getOldCart().catch(() => {});
+      }
+      notify("/?cart=true");
     } else if (type === "category created") {
       notify(
         data?.category_slug
@@ -544,6 +561,11 @@ class ForegroundNotificationHandler {
     } else if (type === "order placed") {
       state.setShouldUpdateOrders(state.shouldUpdateOrders + 1);
       await this.handleOrderPlaced(data, lang, state);
+    } else if (type && data?.description && !isSilentMarketType(type)) {
+      // A type the app does not know yet: show its text, so a notice the
+      // backend adds later is seen before the app is updated. Only a "cart …"
+      // type opens the cart, and that one is handled above.
+      notify();
     }
   }
 
@@ -765,7 +787,9 @@ class ForegroundNotificationHandler {
     const messageType = messageData?.message_type?.name;
 
     if (messageFiles.length > 0) {
-      messageImage = messageFiles[0]?.file_path || messageFiles[0]?.url;
+      // A file saved as a path is shown from the media base
+      // (_specs/media-paths-without-host).
+      messageImage = toMediaUrl(messageFiles[0]?.file_path || messageFiles[0]?.url);
       messagePreview = getMessageNotificationPreview(messageType);
     } else if (messageData?.message_content?.content) {
       if (messageType?.includes("ShareProduct")) {

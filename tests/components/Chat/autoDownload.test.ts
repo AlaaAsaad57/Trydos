@@ -85,6 +85,25 @@ describe("what it saves", () => {
     expect(saved, "the file was not saved").toContain("https://m.example.com/c.pdf");
   });
 
+  // AC-18 (_specs/media-paths-without-host): a file saved as a path is saved
+  // once, as media base + path.
+  it("AC-18: a path file is saved once as media base + path", async () => {
+    const msg = message("ImageMessage", "/chat/file/a.jpg");
+    const first = autoSaveIncomingMedia(msg, ME);
+    expect(first, "the auto-save did not start for a photo saved as a path").toEqual([
+      "https://example.com/chat/file/a.jpg",
+    ]);
+    await flush();
+    expect(downloadFile, "a photo saved as a path was not saved from the media base").toHaveBeenCalledWith(
+      "https://example.com/chat/file/a.jpg",
+    );
+
+    downloadFile.mockClear();
+    autoSaveIncomingMedia(msg, ME);
+    await flush();
+    expect(downloadFile, "a photo saved as a path was saved a second time").not.toHaveBeenCalled();
+  });
+
   it("does not save the user's own message", async () => {
     const mine = message("ImageMessage", "https://m.example.com/mine.jpg", {
       sender_user: { id: ME },
@@ -285,6 +304,21 @@ describe("the blur while a missed file is saved", () => {
 
     await flush();
     expect(isAutoSaving(url), "the photo stayed blurred after the save ended").toBe(false);
+  });
+
+  // AC-18 (_specs/media-paths-without-host): the blur key of a file saved as a
+  // path is the full address, the same value the bubble passes to AutoSaveVeil.
+  it("AC-18: blurs a missed path file under its full address", async () => {
+    visitChatOnce();
+    autoSaveMissedMedia(CHAT, [sentAt("ImageMessage", "/chat/file/blur.jpg", 2)], ME);
+    expect(
+      isAutoSaving("https://example.com/chat/file/blur.jpg"),
+      "a missed photo saved as a path was not blurred under the full address the bubble shows",
+    ).toBe(true);
+    await flush();
+    expect(downloadFile, "a missed photo saved as a path was not saved from the media base").toHaveBeenCalledWith(
+      "https://example.com/chat/file/blur.jpg",
+    );
   });
 
   it("removes the blur even when the save hangs", async () => {

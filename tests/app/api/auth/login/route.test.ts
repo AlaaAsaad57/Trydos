@@ -38,9 +38,7 @@ const ADDRESSES = {
   NEXT_PUBLIC_CHAT_BACKEND_URL: "https://chat.invalid",
   STORIES_BACKEND_URL: "https://stories.invalid",
   COMMENT_BACKEND_URL: "https://comments.invalid",
-  WALLET_BACKEND_URL: "https://wallet.invalid",
   ELASTIC_BACKEND_URL: "https://search.invalid",
-  WALLET_PUBLIC_API_KEY: "test-wallet-api-key",
 };
 
 const MARKET_TOKEN = "test-market-token-1234567890";
@@ -51,7 +49,6 @@ const STORIES_ACCESS = "test-stories-access-1234567890";
 const STORIES_REFRESH = "test-stories-refresh-1234567890";
 const COMMENTS_TOKEN = "test-comments-token-1234567890";
 const COMMENTS_REFRESH = "test-comments-refresh-1234567890";
-const WALLET_TOKEN = "test-wallet-token-1234567890";
 
 const BACKEND_TECHNOLOGY =
   /\b(go|golang|gin|fiber|laravel|php|django|rails|symfony|nest|nestjs)\b/i;
@@ -123,19 +120,13 @@ const commentsReply = () =>
       user: { id: "3", phone: "963900000000" },
     },
   });
-const walletReply = () =>
-  jsonReply({
-    accessToken: { token: WALLET_TOKEN },
-    user: { id: 11, email: "s@x.test", sessionId: "abc" },
-  });
 
-/** The whole happy path: verification, then the four sub-services in order. */
+/** The whole happy path: verification, then the three sub-services in order. */
 const queueFullSignIn = () => {
   net.queueReply(verifyReply());
   net.queueReply(chatReply());
   net.queueReply(storiesReply());
   net.queueReply(commentsReply());
-  net.queueReply(walletReply());
 };
 
 beforeEach(() => {
@@ -210,8 +201,8 @@ describe("storing what the verification returned (AC-1)", () => {
     const response = await GET(makeRequest());
     const raw = JSON.stringify(await response.json());
 
-    // That credential signs the shopper in to chat, stories, comments and the
-    // wallet on the server. No page script needs it (readiness A1-9).
+    // That credential signs the shopper in to chat, stories and comments on
+    // the server. No page script needs it (readiness A1-9).
     expect(raw, "the sign-in answer carried id_token to the browser").not.toContain(
       "test-id-token-1234567890",
     );
@@ -231,7 +222,6 @@ describe("storing what the verification returned (AC-1)", () => {
       STORIES_REFRESH,
       COMMENTS_TOKEN,
       COMMENTS_REFRESH,
-      WALLET_TOKEN,
     ].forEach((credential) => expect(raw).not.toContain(credential));
   });
 
@@ -280,9 +270,6 @@ describe("one credential per sub-service that answered (AC-2)", () => {
       headers.__lastWrite(COOKIE_NAMES.COMMENTS_REFRESH_TOKEN)?.value,
       "the comments renewal credential was not stored, so a comments 401 can never be recovered without a new sign-in",
     ).toBe(COMMENTS_REFRESH);
-    expect(headers.__lastWrite(COOKIE_NAMES.WALLET_TOKEN)?.value).toBe(
-      WALLET_TOKEN,
-    );
   });
 
   // Four single failures. The count of stored credentials is never asserted —
@@ -292,7 +279,6 @@ describe("one credential per sub-service that answered (AC-2)", () => {
     net.queueReply(jsonReply({ message: "chat down" }, 503));
     net.queueReply(storiesReply());
     net.queueReply(commentsReply());
-    net.queueReply(walletReply());
     const { GET } = await loadRoute();
 
     const response = await GET(makeRequest());
@@ -315,7 +301,6 @@ describe("one credential per sub-service that answered (AC-2)", () => {
     // A 200 that says it failed — the stories service answers this way.
     net.queueReply(jsonReply({ isSuccessful: false, data: null }));
     net.queueReply(commentsReply());
-    net.queueReply(walletReply());
     const { GET } = await loadRoute();
 
     const response = await GET(makeRequest());
@@ -330,7 +315,6 @@ describe("one credential per sub-service that answered (AC-2)", () => {
     net.queueReply(chatReply());
     net.queueReply(storiesReply());
     net.queueReply(jsonReply({ message: "comments down" }, 500));
-    net.queueReply(walletReply());
     const { GET } = await loadRoute();
 
     await GET(makeRequest());
@@ -339,9 +323,6 @@ describe("one credential per sub-service that answered (AC-2)", () => {
     expect(
       headers.__lastWrite(COOKIE_NAMES.COMMENTS_REFRESH_TOKEN),
     ).toBeUndefined();
-    expect(headers.__lastWrite(COOKIE_NAMES.WALLET_TOKEN)?.value).toBe(
-      WALLET_TOKEN,
-    );
   });
 
   it("stores nothing for comments when comments reports it did not succeed", async () => {
@@ -350,7 +331,6 @@ describe("one credential per sub-service that answered (AC-2)", () => {
     net.queueReply(storiesReply());
     // A 200 that says it failed — the same shape stories uses to refuse.
     net.queueReply(jsonReply({ isSuccessful: false, code: 401, data: null }));
-    net.queueReply(walletReply());
     const { GET } = await loadRoute();
 
     const response = await GET(makeRequest());
@@ -369,7 +349,6 @@ describe("one credential per sub-service that answered (AC-2)", () => {
     net.queueReply(chatReply());
     net.queueReply(storiesReply());
     net.queueReply(jsonReply({ isSuccessful: false, code: 401, data: null }));
-    net.queueReply(walletReply());
     const { GET } = await loadRoute();
 
     const body: any = await (await GET(makeRequest())).json();
@@ -380,18 +359,41 @@ describe("one credential per sub-service that answered (AC-2)", () => {
     ).toContain("COMMENTS");
   });
 
-  it("stores nothing for the wallet when the wallet failed", async () => {
-    net.queueReply(verifyReply());
-    net.queueReply(chatReply());
-    net.queueReply(storiesReply());
-    net.queueReply(commentsReply());
-    net.queueReply(jsonReply({ message: "wallet down" }, 502));
+  // remove-old-wallet-service AC-1: the old wallet service is no longer part
+  // of the sign-in. Only the core backend, chat, stories and comments are called.
+  it("calls chat, stories and comments and never the old wallet service", async () => {
+    queueFullSignIn();
     const { GET } = await loadRoute();
 
-    await GET(makeRequest());
+    const body: any = await (await GET(makeRequest())).json();
 
-    expect(headers.__lastWrite(COOKIE_NAMES.WALLET_TOKEN)).toBeUndefined();
-    expect(headers.__lastWrite(COOKIE_NAMES.WALLET_USER)).toBeUndefined();
+    expect(
+      net.calls.some((call) => call.url.includes("/auth/phone/login-with-id-token")),
+      "the sign-in still called the old wallet service login",
+    ).toBe(false);
+    expect(
+      net.calls.some((call) => call.url.startsWith(ADDRESSES.NEXT_PUBLIC_CHAT_BACKEND_URL)),
+      "the sign-in did not call the chat backend",
+    ).toBe(true);
+    expect(
+      net.calls.some((call) => call.url.startsWith(ADDRESSES.STORIES_BACKEND_URL)),
+      "the sign-in did not call the stories backend",
+    ).toBe(true);
+    expect(
+      net.calls.some((call) => call.url.startsWith(ADDRESSES.COMMENT_BACKEND_URL)),
+      "the sign-in did not call the comments backend",
+    ).toBe(true);
+    expect(
+      headers.__lastWrite("rdb_at"),
+      "the sign-in still stored the old wallet token cookie (rdb_at)",
+    ).toBeUndefined();
+    expect(
+      headers.__lastWrite("WALLET_USER"),
+      "the sign-in still stored the old wallet user cookie (WALLET_USER)",
+    ).toBeUndefined();
+    expect(body, "the sign-in answer still carries a WalletUser field").not.toHaveProperty(
+      "WalletUser",
+    );
   });
 
   // One case with more than one failing at once. The full sixteen-way
@@ -401,7 +403,6 @@ describe("one credential per sub-service that answered (AC-2)", () => {
     net.queueReply(jsonReply({ message: "chat down" }, 503));
     net.queueReply(jsonReply({ isSuccessful: false, data: null }));
     net.queueReply(jsonReply({ message: "comments down" }, 500));
-    net.queueReply(walletReply());
     const { GET } = await loadRoute();
 
     const response = await GET(makeRequest());
@@ -409,9 +410,6 @@ describe("one credential per sub-service that answered (AC-2)", () => {
     expect(response.status).toBe(200);
     expect(headers.__lastWrite(COOKIE_NAMES.MARKET_TOKEN)?.value).toBe(
       MARKET_TOKEN,
-    );
-    expect(headers.__lastWrite(COOKIE_NAMES.WALLET_TOKEN)?.value).toBe(
-      WALLET_TOKEN,
     );
   });
 });
@@ -460,7 +458,6 @@ describe("how long each credential lives (AC-3)", () => {
       COOKIE_NAMES.MARKET_REFRESH_TOKEN,
       COOKIE_NAMES.CHAT_TOKEN,
       COOKIE_NAMES.STORIES_TOKEN,
-      COOKIE_NAMES.WALLET_TOKEN,
     ].forEach((name) => {
       const options = headers.__lastWrite(name)?.options;
       expect(options).toMatchObject({
@@ -510,7 +507,6 @@ describe("telling the caller a sub-service failed (AC-5)", () => {
     net.queueReply(jsonReply({ message: "chat down" }, 503));
     net.queueReply(storiesReply());
     net.queueReply(commentsReply());
-    net.queueReply(walletReply());
     const { LogServerError } = await import("utils/serverErrorReporter");
     const { GET } = await loadRoute();
 
@@ -539,7 +535,6 @@ describe("telling the caller a sub-service failed (AC-5)", () => {
     net.queueReply(jsonReply({ message: "chat down" }, 503));
     net.queueReply(storiesReply());
     net.queueReply(commentsReply());
-    net.queueReply(walletReply());
     const { LogServerError } = await import("utils/serverErrorReporter");
     const { GET } = await loadRoute();
 
@@ -548,7 +543,7 @@ describe("telling the caller a sub-service failed (AC-5)", () => {
     const recorded = JSON.stringify(
       (LogServerError as any).mock.calls.map((call: unknown[]) => call[0]),
     );
-    [MARKET_TOKEN, MARKET_REFRESH, WALLET_TOKEN, ADDRESSES.WALLET_PUBLIC_API_KEY]
+    [MARKET_TOKEN, MARKET_REFRESH]
       .forEach((secret) => expect(recorded).not.toContain(secret));
   });
 });
@@ -638,18 +633,6 @@ describe("the profiles it stores", () => {
       story_user_id: 9,
     });
   });
-
-  it("strips the sensitive wallet fields before storing the wallet profile", async () => {
-    queueFullSignIn();
-    const { GET } = await loadRoute();
-
-    await GET(makeRequest());
-
-    const wallet = writtenProfile(COOKIE_NAMES.WALLET_USER);
-    expect(wallet).toMatchObject({ id: 11 });
-    expect(wallet).not.toHaveProperty("email");
-    expect(wallet).not.toHaveProperty("sessionId");
-  });
 });
 
 describe("a sub-service that breaks in an unusual way", () => {
@@ -658,7 +641,6 @@ describe("a sub-service that breaks in an unusual way", () => {
     net.queueReply(jsonReply("<html>bad gateway</html>", 502));
     net.queueReply(storiesReply());
     net.queueReply(commentsReply());
-    net.queueReply(walletReply());
     // The chat answer's body cannot be read as JSON — an HTML error page.
     vi.stubGlobal("fetch", async (url: string, init: any) => {
       const reply: any = await net.fetch(url, init);
@@ -684,23 +666,22 @@ describe("a sub-service that breaks in an unusual way", () => {
     ).toMatchObject({ endpoint: "CHAT", status: 502, data: {} });
   });
 
-  it("reports a wallet that never answered as a 504 timeout, and another dropped call as a 503", async () => {
+  it("reports a comments call that never answered as a 504 timeout, and another dropped call as a 503", async () => {
     const timeout = new Error("The operation was aborted due to timeout");
     timeout.name = "TimeoutError";
     net.queueReply(verifyReply());
     net.queueReply({ kind: "failure", error: new Error("socket hang up") });
     net.queueReply(storiesReply());
-    net.queueReply(commentsReply());
     net.queueReply({ kind: "failure", error: timeout });
     const { GET } = await loadRoute();
 
     const response = await GET(makeRequest());
     const body = await response.json();
 
-    expect(response.status, "a dead wallet and a dead chat broke the whole sign-in").toBe(200);
+    expect(response.status, "a dead comments service and a dead chat broke the whole sign-in").toBe(200);
     expect(
-      body.is_failed?.find((f: any) => f.endpoint === "WALLET"),
-      "the wallet timeout was not reported as a 504 that names the time limit",
+      body.is_failed?.find((f: any) => f.endpoint === "COMMENTS"),
+      "the comments timeout was not reported as a 504 that names the time limit",
     ).toMatchObject({ status: 504, error: "the service did not answer within 10s" });
     expect(
       body.is_failed?.find((f: any) => f.endpoint === "CHAT"),

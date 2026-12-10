@@ -12,7 +12,6 @@ import { useAppStore } from "store";
 import { renderWithProviders, screen, userEvent, waitFor } from "../../render";
 
 const order = vi.hoisted(() => ({
-  GetWallet: vi.fn(),
   GetAddressList: vi.fn(),
 }));
 vi.mock("services/order", () => ({ default: order }));
@@ -80,23 +79,22 @@ async function openStep(
 
 beforeEach(() => {
   sessionStorage.clear();
-  order.GetWallet.mockClear();
   order.GetAddressList.mockClear();
   GetCountries.mockReset();
 });
 
 describe("the checkout shipping step", () => {
-  it("does not load the wallet, addresses or countries for a shopper with no session", async () => {
+  it("does not load the addresses or countries for a shopper with no session", async () => {
     await openStep({ user: null });
     expect(order.GetAddressList, "the address list was asked for with no user").not.toHaveBeenCalled();
     expect(GetCountries, "the country list was asked for with no user").not.toHaveBeenCalled();
   });
 
-  it("loads the wallet, the saved addresses and the country list, and keeps the list for the session", async () => {
+  // remove-old-wallet-service AC-9: the step no longer loads the old wallet balance.
+  it("loads the saved addresses and the country list, and keeps the list for the session", async () => {
     GetCountries.mockResolvedValue([{ iso: "sy" }]);
     await openStep({ user: { id: 1 } });
 
-    expect(order.GetWallet, "the wallet was not loaded").toHaveBeenCalled();
     expect(order.GetAddressList, "the saved addresses were not loaded").toHaveBeenCalled();
     expect(GetCountries, "the country list was not asked for the URL's country and language").toHaveBeenCalledWith({
       country: "sy",

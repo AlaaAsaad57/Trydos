@@ -43,7 +43,6 @@ describe("the simulate route", () => {
         chatRefreshToken: "cr",
         storiesToken: "s",
         storiesRefreshToken: "sr",
-        walletToken: "w",
         userIdHash: "h",
       }),
     );
@@ -63,7 +62,6 @@ describe("the simulate route", () => {
       [COOKIE_NAMES.CHAT_REFRESH_TOKEN, "cr"],
       [COOKIE_NAMES.STORIES_TOKEN, "s"],
       [COOKIE_NAMES.STORIES_REFRESH_TOKEN, "sr"],
-      [COOKIE_NAMES.WALLET_TOKEN, "w"],
       [COOKIE_NAMES.USER_ID_HASH, "h"],
     ]) {
       expect(headers.__lastWrite(name)?.value, `${name} was not written as handed`).toBe(value);
@@ -88,7 +86,6 @@ describe("the simulate route", () => {
       COOKIE_NAMES.CHAT_REFRESH_TOKEN,
       COOKIE_NAMES.STORIES_TOKEN,
       COOKIE_NAMES.STORIES_REFRESH_TOKEN,
-      COOKIE_NAMES.WALLET_TOKEN,
       COOKIE_NAMES.USER_ID_HASH,
     ]) {
       expect(headers.__deletes, `${name} was not deleted when it was not handed`).toContain(name);

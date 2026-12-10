@@ -10,6 +10,7 @@ import localFont from "next/font/local";
 import { notFound } from "next/navigation";
 import { lang as langParam } from "next/root-params";
 import { SpeedInsights } from "@vercel/speed-insights/next";
+import SpeedMetricsReporter from "components/SpeedMetricsReporter";
 import Script from "next/script";
 import { GA_MEASUREMENT_ID } from "utils/gtag";
 import { IMAGE_FALLBACK_SCRIPT } from "utils/imageFallback";
@@ -293,7 +294,12 @@ export default async function RootLayout({ children, modal }) {
             `,
           }}
         />
-        <SpeedInsights />
+        {/* Our own server sends speed metrics to /vitals. Vercel keeps Speed Insights. */}
+        {process.env.NEXT_PUBLIC_SPEED_METRICS_ENDPOINT ? (
+          <SpeedMetricsReporter />
+        ) : (
+          <SpeedInsights />
+        )}
         {/* The start flow's white, in the first piece of the HTML: the
             splash shows on every full load (Stage 7e part 2; the owner,
             2026-11-29). Init's own cover is in a Suspense and arrives later. */}

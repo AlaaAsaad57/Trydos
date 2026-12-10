@@ -6,6 +6,8 @@
 // `instrumentation.ts`) or affecting Vercel deployments:
 //   - GET /health  -> 200 {"status":"ok"} (fast liveness probe)
 //   - GET /metrics -> Prometheus text exposition format (HTTP + Node runtime)
+//   - POST /vitals -> 204; real-user speed metrics from the browser
+//   - backend_requests_total: each /api/proxy call to a backend (backendCallMetrics.mjs)
 //   - X-Request-ID propagation via AsyncLocalStorage -> reqLogger & ServerFetch
 //   - One structured JSON log line per completed request on stdout/stderr
 
@@ -20,6 +22,8 @@ import {
   recordHttpMetric,
   writeStructuredLog,
 } from "./utils/server/httpObservability.mjs";
+import { handleSpeedMetricsRequest } from "./utils/server/speedMetrics.mjs";
+import { installBackendCallRecorder } from "./utils/server/backendCallMetrics.mjs";
 
 const dev = process.env.NODE_ENV !== "production";
 const hostname = process.env.HOSTNAME || "0.0.0.0";
@@ -31,6 +35,8 @@ const requestContext = new AsyncLocalStorage();
 globalThis.__trydosRequestContext = requestContext;
 
 initMetrics();
+// Lets /api/proxy count each backend call on /metrics. See the module header.
+installBackendCallRecorder();
 
 // Next sometimes forwards a Server Action to its own server. Without this value
 // it builds that address from `X-Forwarded-Proto`, which nginx sets to https,
@@ -84,7 +90,8 @@ const server = http.createServer(async (req, res) => {
   }
 
   // Prometheus scrape endpoint — bypasses proxy.ts and cacheComponents.
-  // Protected from public internet access by Nginx (`location = /metrics { deny all; }`).
+  // This file does not limit who can read it. nginx must block it from the
+  // internet (`location = /metrics { deny all; }`); see docs/server-deploy.md.
   if (method === "GET" && pathOnly === "/metrics") {
     try {
       const register = getMetricsRegistry();
@@ -103,6 +110,30 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(500, { "Content-Type": "text/plain; charset=utf-8" });
       res.end("Internal server error");
     }
+    return;
+  }
+
+  // Real-user speed metric beacons from the browser (web vitals). Handled
+  // before Next.js so the values reach the same registry as /metrics.
+  // Always answers 204.
+  if (method === "POST" && pathOnly === "/vitals") {
+    await handleSpeedMetricsRequest(req, res);
+    const durationNs = process.hrtime.bigint() - startNs;
+    const route = recordHttpMetric({
+      method,
+      url,
+      statusCode: res.statusCode,
+      durationSeconds: Number(durationNs) / 1e9,
+    });
+    logHttpResponse({
+      requestId,
+      method,
+      url,
+      route,
+      statusCode: res.statusCode,
+      durationMs: Number(durationNs) / 1e6,
+      userAgent: req.headers["user-agent"],
+    });
     return;
   }
 
