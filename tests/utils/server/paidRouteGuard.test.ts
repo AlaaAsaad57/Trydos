@@ -11,12 +11,13 @@ vi.mock("serverRequests/radis", () => ({ fixedWindowRateLimit: io.rateLimit }));
 
 import { guardPaidCall, PAID_CALL_MESSAGES } from "utils/server/paidRouteGuard";
 
-const request = (opts: { cookie?: string; ip?: string } = {}) =>
+const request = (opts: { cookie?: string; ip?: string; realIp?: string } = {}) =>
   new NextRequest("https://trydos.test/api/image-search", {
     method: "POST",
     headers: {
       ...(opts.cookie ? { cookie: opts.cookie } : {}),
       ...(opts.ip ? { "x-forwarded-for": opts.ip } : {}),
+      ...(opts.realIp ? { "x-real-ip": opts.realIp } : {}),
     },
   });
 
@@ -87,6 +88,27 @@ describe("the paid-call guard", () => {
     expect(key, "the limiter key does not name the route").toMatch(/^paid:image:rl:[0-9a-f]{32}$/);
     expect(key, "the raw address was written into the limiter key").not.toContain("203.0.113.7");
     expect([limit, window], "the limit or the window is wrong").toEqual([5, 60]);
+  });
+
+  it("keys the limiter on the X-Real-IP nginx wrote, not on a forwarded list the client can fake", async () => {
+    // nginx only ADDS to X-Forwarded-For, so its first entry is whatever the
+    // client sent. One visitor sending a new fake value on each call must
+    // still use up one shared allowance.
+    await guardPaidCall(
+      request({ cookie: "MARKET-TOKEN=t", ip: "192.0.2.1, 203.0.113.7", realIp: "203.0.113.7" }),
+      { ...opts, file: file(10) },
+    );
+    await guardPaidCall(
+      request({ cookie: "MARKET-TOKEN=t", ip: "192.0.2.2, 203.0.113.7", realIp: "203.0.113.7" }),
+      { ...opts, file: file(10) },
+    );
+
+    const [firstKey] = io.rateLimit.mock.calls[0];
+    const [secondKey] = io.rateLimit.mock.calls[1];
+    expect(
+      secondKey,
+      "a new fake first X-Forwarded-For entry gave the same visitor a new paid-call allowance",
+    ).toBe(firstKey);
   });
 
   it("works for a call that carries no file", async () => {

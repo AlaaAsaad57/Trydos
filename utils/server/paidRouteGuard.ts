@@ -42,10 +42,12 @@ type PaidCallOptions = {
 };
 
 /** The caller's address as the edge reports it. Shared with the guest
- *  registration route, which keys its own limit on it. */
+ *  registration route, which keys its own limit on it. X-Real-IP first:
+ *  nginx writes it, so a client cannot fake it. nginx only adds to
+ *  X-Forwarded-For, so its first entry is what the client sent. */
 export const clientIp = (req: NextRequest) =>
-  req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
   req.headers.get("x-real-ip") ||
+  req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
   req.headers.get("cf-connecting-ip") ||
   "";
 

@@ -252,9 +252,11 @@ export async function resolveOtpIdentity(
 
   const marketToken = cookieStore.get(COOKIE_NAMES.MARKET_TOKEN)?.value;
 
+  // X-Real-IP first: nginx writes it, so a client cannot fake it. nginx only
+  // adds to X-Forwarded-For, so its first entry is what the client sent.
   const rawIp =
-    hdrs.get("x-forwarded-for")?.split(",")[0]?.trim() ||
     hdrs.get("x-real-ip") ||
+    hdrs.get("x-forwarded-for")?.split(",")[0]?.trim() ||
     hdrs.get("cf-connecting-ip") ||
     "0.0.0.0";
   const normalizedIp = normalizeIp(rawIp);

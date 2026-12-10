@@ -196,12 +196,20 @@ describe("reducing an address to something stable (AC-9)", () => {
       return (await resolveOtpIdentity()).rawIp;
     };
 
-    // A forwarded list: the client is the FIRST entry, the rest are proxies.
+    // nginx writes X-Real-IP itself, so a client cannot change it. nginx only
+    // ADDS to X-Forwarded-For, so its first entry is whatever the client sent.
     expect(
       await withHeaders({
-        "x-forwarded-for": "203.0.113.7, 198.51.100.9, 198.51.100.10",
+        "x-forwarded-for": "192.0.2.66, 198.51.100.9",
         "x-real-ip": "198.51.100.99",
       }),
+      "a faked first X-Forwarded-For entry beat the X-Real-IP nginx wrote, so a client can pick a new OTP limit on every call",
+    ).toBe("198.51.100.99");
+
+    // With no X-Real-IP (no nginx in front), the client is the FIRST entry.
+    expect(
+      await withHeaders({ "x-forwarded-for": "203.0.113.7, 198.51.100.9, 198.51.100.10" }),
+      "with no X-Real-IP, the first X-Forwarded-For entry was not used",
     ).toBe("203.0.113.7");
 
     expect(await withHeaders({ "x-real-ip": "198.51.100.99" })).toBe(
