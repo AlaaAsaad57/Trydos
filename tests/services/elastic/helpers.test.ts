@@ -1739,6 +1739,26 @@ describe("writing a search to the search log (logSearchTerm)", () => {
     ).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
   });
 
+  it("logs the X-Real-IP nginx wrote, not a forwarded entry the client can fake", async () => {
+    // nginx only ADDS to X-Forwarded-For, so its first entry is whatever the
+    // client sent.
+    io.headers.mockResolvedValue(
+      headerBag({ "x-forwarded-for": "192.0.2.66, 10.0.0.9", "x-real-ip": "10.0.0.9" }),
+    );
+    const client = {
+      search: vi.fn(async () => ({ hits: { hits: [] } })),
+      index: vi.fn(async () => ({})),
+    };
+
+    await logSearchTerm({ searchText: "dress", userData: { id: 5 }, productsCount: 2, client });
+
+    const written: any = (client.index.mock.calls[0] as any[])?.[0];
+    expect(
+      written?.body?.ip,
+      "the search log stored a faked X-Forwarded-For entry instead of the X-Real-IP nginx wrote",
+    ).toBe("10.0.0.9");
+  });
+
   it("logs a word again after the shopper removed it from their history", async () => {
     io.headers.mockResolvedValue(headerBag({ "x-real-ip": "10.0.0.9" }));
     const client = {

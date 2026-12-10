@@ -2986,10 +2986,12 @@ export async function logSearchTerm({
     let requestUserAgent = "";
     try {
       const requestHeaders = await headers();
+      // X-Real-IP first: nginx writes it, so a client cannot fake it. nginx
+      // only adds to X-Forwarded-For, so its first entry is what the client sent.
       const forwardedFor = requestHeaders.get("x-forwarded-for");
       requestIp =
-        forwardedFor?.split(",")?.[0]?.trim() ||
         requestHeaders.get("x-real-ip") ||
+        forwardedFor?.split(",")?.[0]?.trim() ||
         requestHeaders.get("cf-connecting-ip") ||
         "";
       requestUserAgent = requestHeaders.get("user-agent") || "";
