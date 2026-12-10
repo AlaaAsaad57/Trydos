@@ -121,7 +121,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "0.15 * (100 / (1 + (histogram_quantile(0.75, sum by (le) (increase(web_vital_fcp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__range]))) / 3) ^ 4.27))\n+ 0.3 * (100 / (1 + (histogram_quantile(0.75, sum by (le) (increase(web_vital_lcp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__range]))) / 4) ^ 4.641))\n+ 0.3 * (100 / (1 + (histogram_quantile(0.75, sum by (le) (increase(web_vital_inp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__range]))) / 0.5) ^ 2.381))\n+ 0.25 * (100 / (1 + (histogram_quantile(0.75, sum by (le) (increase(web_vital_cls_bucket{country=~\"$country\",device=~\"$device\"}[$__range]))) / 0.25) ^ 2.381))",
+          "expr": "(0.15 * (100 / (1 + (histogram_quantile(0.75, sum by (le) (increase(web_vital_fcp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__range]))) / 3) ^ 4.27))\n+ 0.3 * (100 / (1 + (histogram_quantile(0.75, sum by (le) (increase(web_vital_lcp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__range]))) / 4) ^ 4.641))\n+ 0.3 * (100 / (1 + (histogram_quantile(0.75, sum by (le) (increase(web_vital_inp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__range]))) / 0.5) ^ 2.381))\n+ 0.25 * (100 / (1 + (histogram_quantile(0.75, sum by (le) (increase(web_vital_cls_bucket{country=~\"$country\",device=~\"$device\"}[$__range]))) / 0.25) ^ 2.381))) >= 0",
           "refId": "A",
           "instant": true,
           "range": false
@@ -187,7 +187,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.75, sum by (le) (increase(web_vital_ttfb_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__range])))",
+          "expr": "(histogram_quantile(0.75, sum by (le) (increase(web_vital_ttfb_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__range])))) >= 0",
           "refId": "A",
           "instant": true,
           "range": false
@@ -253,7 +253,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.75, sum by (le) (increase(web_vital_fcp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__range])))",
+          "expr": "(histogram_quantile(0.75, sum by (le) (increase(web_vital_fcp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__range])))) >= 0",
           "refId": "A",
           "instant": true,
           "range": false
@@ -319,7 +319,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.75, sum by (le) (increase(web_vital_lcp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__range])))",
+          "expr": "(histogram_quantile(0.75, sum by (le) (increase(web_vital_lcp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__range])))) >= 0",
           "refId": "A",
           "instant": true,
           "range": false
@@ -385,7 +385,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.75, sum by (le) (increase(web_vital_inp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__range]))) * 1000",
+          "expr": "(histogram_quantile(0.75, sum by (le) (increase(web_vital_inp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__range]))) * 1000) >= 0",
           "refId": "A",
           "instant": true,
           "range": false
@@ -451,7 +451,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.75, sum by (le) (increase(web_vital_cls_bucket{country=~\"$country\",device=~\"$device\"}[$__range])))",
+          "expr": "(histogram_quantile(0.75, sum by (le) (increase(web_vital_cls_bucket{country=~\"$country\",device=~\"$device\"}[$__range])))) >= 0",
           "refId": "A",
           "instant": true,
           "range": false
@@ -590,7 +590,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "0.15 * (100 / (1 + (histogram_quantile(0.75, sum by (le) (rate(web_vital_fcp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__rate_interval]))) / 3) ^ 4.27))\n+ 0.3 * (100 / (1 + (histogram_quantile(0.75, sum by (le) (rate(web_vital_lcp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__rate_interval]))) / 4) ^ 4.641))\n+ 0.3 * (100 / (1 + (histogram_quantile(0.75, sum by (le) (rate(web_vital_inp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__rate_interval]))) / 0.5) ^ 2.381))\n+ 0.25 * (100 / (1 + (histogram_quantile(0.75, sum by (le) (rate(web_vital_cls_bucket{country=~\"$country\",device=~\"$device\"}[$__rate_interval]))) / 0.25) ^ 2.381))",
+          "expr": "(0.15 * (100 / (1 + (histogram_quantile(0.75, sum by (le) (rate(web_vital_fcp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__rate_interval]))) / 3) ^ 4.27))\n+ 0.3 * (100 / (1 + (histogram_quantile(0.75, sum by (le) (rate(web_vital_lcp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__rate_interval]))) / 4) ^ 4.641))\n+ 0.3 * (100 / (1 + (histogram_quantile(0.75, sum by (le) (rate(web_vital_inp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__rate_interval]))) / 0.5) ^ 2.381))\n+ 0.25 * (100 / (1 + (histogram_quantile(0.75, sum by (le) (rate(web_vital_cls_bucket{country=~\"$country\",device=~\"$device\"}[$__rate_interval]))) / 0.25) ^ 2.381))) >= 0",
           "refId": "A",
           "legendFormat": "RES"
         }
@@ -658,7 +658,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.75, sum by (le) (rate(web_vital_ttfb_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__rate_interval])))",
+          "expr": "(histogram_quantile(0.75, sum by (le) (rate(web_vital_ttfb_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__rate_interval])))) >= 0",
           "refId": "A",
           "legendFormat": "P75"
         },
@@ -667,7 +667,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.9, sum by (le) (rate(web_vital_ttfb_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__rate_interval])))",
+          "expr": "(histogram_quantile(0.9, sum by (le) (rate(web_vital_ttfb_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__rate_interval])))) >= 0",
           "refId": "B",
           "legendFormat": "P90"
         },
@@ -676,7 +676,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(web_vital_ttfb_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__rate_interval])))",
+          "expr": "(histogram_quantile(0.95, sum by (le) (rate(web_vital_ttfb_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__rate_interval])))) >= 0",
           "refId": "C",
           "legendFormat": "P95"
         },
@@ -685,7 +685,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.99, sum by (le) (rate(web_vital_ttfb_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__rate_interval])))",
+          "expr": "(histogram_quantile(0.99, sum by (le) (rate(web_vital_ttfb_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__rate_interval])))) >= 0",
           "refId": "D",
           "legendFormat": "P99"
         }
@@ -753,7 +753,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.75, sum by (le) (rate(web_vital_fcp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__rate_interval])))",
+          "expr": "(histogram_quantile(0.75, sum by (le) (rate(web_vital_fcp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__rate_interval])))) >= 0",
           "refId": "A",
           "legendFormat": "P75"
         },
@@ -762,7 +762,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.9, sum by (le) (rate(web_vital_fcp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__rate_interval])))",
+          "expr": "(histogram_quantile(0.9, sum by (le) (rate(web_vital_fcp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__rate_interval])))) >= 0",
           "refId": "B",
           "legendFormat": "P90"
         },
@@ -771,7 +771,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(web_vital_fcp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__rate_interval])))",
+          "expr": "(histogram_quantile(0.95, sum by (le) (rate(web_vital_fcp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__rate_interval])))) >= 0",
           "refId": "C",
           "legendFormat": "P95"
         },
@@ -780,7 +780,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.99, sum by (le) (rate(web_vital_fcp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__rate_interval])))",
+          "expr": "(histogram_quantile(0.99, sum by (le) (rate(web_vital_fcp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__rate_interval])))) >= 0",
           "refId": "D",
           "legendFormat": "P99"
         }
@@ -848,7 +848,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.75, sum by (le) (rate(web_vital_lcp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__rate_interval])))",
+          "expr": "(histogram_quantile(0.75, sum by (le) (rate(web_vital_lcp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__rate_interval])))) >= 0",
           "refId": "A",
           "legendFormat": "P75"
         },
@@ -857,7 +857,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.9, sum by (le) (rate(web_vital_lcp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__rate_interval])))",
+          "expr": "(histogram_quantile(0.9, sum by (le) (rate(web_vital_lcp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__rate_interval])))) >= 0",
           "refId": "B",
           "legendFormat": "P90"
         },
@@ -866,7 +866,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(web_vital_lcp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__rate_interval])))",
+          "expr": "(histogram_quantile(0.95, sum by (le) (rate(web_vital_lcp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__rate_interval])))) >= 0",
           "refId": "C",
           "legendFormat": "P95"
         },
@@ -875,7 +875,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.99, sum by (le) (rate(web_vital_lcp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__rate_interval])))",
+          "expr": "(histogram_quantile(0.99, sum by (le) (rate(web_vital_lcp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__rate_interval])))) >= 0",
           "refId": "D",
           "legendFormat": "P99"
         }
@@ -943,7 +943,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.75, sum by (le) (rate(web_vital_inp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__rate_interval]))) * 1000",
+          "expr": "(histogram_quantile(0.75, sum by (le) (rate(web_vital_inp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__rate_interval]))) * 1000) >= 0",
           "refId": "A",
           "legendFormat": "P75"
         },
@@ -952,7 +952,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.9, sum by (le) (rate(web_vital_inp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__rate_interval]))) * 1000",
+          "expr": "(histogram_quantile(0.9, sum by (le) (rate(web_vital_inp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__rate_interval]))) * 1000) >= 0",
           "refId": "B",
           "legendFormat": "P90"
         },
@@ -961,7 +961,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(web_vital_inp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__rate_interval]))) * 1000",
+          "expr": "(histogram_quantile(0.95, sum by (le) (rate(web_vital_inp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__rate_interval]))) * 1000) >= 0",
           "refId": "C",
           "legendFormat": "P95"
         },
@@ -970,7 +970,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.99, sum by (le) (rate(web_vital_inp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__rate_interval]))) * 1000",
+          "expr": "(histogram_quantile(0.99, sum by (le) (rate(web_vital_inp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__rate_interval]))) * 1000) >= 0",
           "refId": "D",
           "legendFormat": "P99"
         }
@@ -1038,7 +1038,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.75, sum by (le) (rate(web_vital_cls_bucket{country=~\"$country\",device=~\"$device\"}[$__rate_interval])))",
+          "expr": "(histogram_quantile(0.75, sum by (le) (rate(web_vital_cls_bucket{country=~\"$country\",device=~\"$device\"}[$__rate_interval])))) >= 0",
           "refId": "A",
           "legendFormat": "P75"
         },
@@ -1047,7 +1047,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.9, sum by (le) (rate(web_vital_cls_bucket{country=~\"$country\",device=~\"$device\"}[$__rate_interval])))",
+          "expr": "(histogram_quantile(0.9, sum by (le) (rate(web_vital_cls_bucket{country=~\"$country\",device=~\"$device\"}[$__rate_interval])))) >= 0",
           "refId": "B",
           "legendFormat": "P90"
         },
@@ -1056,7 +1056,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(web_vital_cls_bucket{country=~\"$country\",device=~\"$device\"}[$__rate_interval])))",
+          "expr": "(histogram_quantile(0.95, sum by (le) (rate(web_vital_cls_bucket{country=~\"$country\",device=~\"$device\"}[$__rate_interval])))) >= 0",
           "refId": "C",
           "legendFormat": "P95"
         },
@@ -1065,7 +1065,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.99, sum by (le) (rate(web_vital_cls_bucket{country=~\"$country\",device=~\"$device\"}[$__rate_interval])))",
+          "expr": "(histogram_quantile(0.99, sum by (le) (rate(web_vital_cls_bucket{country=~\"$country\",device=~\"$device\"}[$__rate_interval])))) >= 0",
           "refId": "D",
           "legendFormat": "P99"
         }
@@ -1147,7 +1147,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "0.15 * (100 / (1 + (histogram_quantile(0.75, sum by (le, country) (increase(web_vital_fcp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__range]))) / 3) ^ 4.27))\n+ 0.3 * (100 / (1 + (histogram_quantile(0.75, sum by (le, country) (increase(web_vital_lcp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__range]))) / 4) ^ 4.641))\n+ 0.3 * (100 / (1 + (histogram_quantile(0.75, sum by (le, country) (increase(web_vital_inp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__range]))) / 0.5) ^ 2.381))\n+ 0.25 * (100 / (1 + (histogram_quantile(0.75, sum by (le, country) (increase(web_vital_cls_bucket{country=~\"$country\",device=~\"$device\"}[$__range]))) / 0.25) ^ 2.381))",
+          "expr": "(0.15 * (100 / (1 + (histogram_quantile(0.75, sum by (le, country) (increase(web_vital_fcp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__range]))) / 3) ^ 4.27))\n+ 0.3 * (100 / (1 + (histogram_quantile(0.75, sum by (le, country) (increase(web_vital_lcp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__range]))) / 4) ^ 4.641))\n+ 0.3 * (100 / (1 + (histogram_quantile(0.75, sum by (le, country) (increase(web_vital_inp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__range]))) / 0.5) ^ 2.381))\n+ 0.25 * (100 / (1 + (histogram_quantile(0.75, sum by (le, country) (increase(web_vital_cls_bucket{country=~\"$country\",device=~\"$device\"}[$__range]))) / 0.25) ^ 2.381))) >= 0",
           "refId": "A",
           "instant": true,
           "range": false,
@@ -1158,7 +1158,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.75, sum by (le, country) (increase(web_vital_lcp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__range])))",
+          "expr": "(histogram_quantile(0.75, sum by (le, country) (increase(web_vital_lcp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__range])))) >= 0",
           "refId": "B",
           "instant": true,
           "range": false,
@@ -1169,7 +1169,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.75, sum by (le, country) (increase(web_vital_inp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__range]))) * 1000",
+          "expr": "(histogram_quantile(0.75, sum by (le, country) (increase(web_vital_inp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__range]))) * 1000) >= 0",
           "refId": "C",
           "instant": true,
           "range": false,
@@ -1180,7 +1180,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.75, sum by (le, country) (increase(web_vital_cls_bucket{country=~\"$country\",device=~\"$device\"}[$__range])))",
+          "expr": "(histogram_quantile(0.75, sum by (le, country) (increase(web_vital_cls_bucket{country=~\"$country\",device=~\"$device\"}[$__range])))) >= 0",
           "refId": "D",
           "instant": true,
           "range": false,
@@ -1191,7 +1191,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (country) (increase(web_vital_fcp_seconds_count{country=~\"$country\",device=~\"$device\"}[$__range]))",
+          "expr": "(sum by (country) (increase(web_vital_fcp_seconds_count{country=~\"$country\",device=~\"$device\"}[$__range]))) > 0",
           "refId": "E",
           "instant": true,
           "range": false,
@@ -1443,7 +1443,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "0.15 * (100 / (1 + (histogram_quantile(0.75, sum by (le, country) (increase(web_vital_fcp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__range]))) / 3) ^ 4.27))\n+ 0.3 * (100 / (1 + (histogram_quantile(0.75, sum by (le, country) (increase(web_vital_lcp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__range]))) / 4) ^ 4.641))\n+ 0.3 * (100 / (1 + (histogram_quantile(0.75, sum by (le, country) (increase(web_vital_inp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__range]))) / 0.5) ^ 2.381))\n+ 0.25 * (100 / (1 + (histogram_quantile(0.75, sum by (le, country) (increase(web_vital_cls_bucket{country=~\"$country\",device=~\"$device\"}[$__range]))) / 0.25) ^ 2.381))",
+          "expr": "(0.15 * (100 / (1 + (histogram_quantile(0.75, sum by (le, country) (increase(web_vital_fcp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__range]))) / 3) ^ 4.27))\n+ 0.3 * (100 / (1 + (histogram_quantile(0.75, sum by (le, country) (increase(web_vital_lcp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__range]))) / 4) ^ 4.641))\n+ 0.3 * (100 / (1 + (histogram_quantile(0.75, sum by (le, country) (increase(web_vital_inp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__range]))) / 0.5) ^ 2.381))\n+ 0.25 * (100 / (1 + (histogram_quantile(0.75, sum by (le, country) (increase(web_vital_cls_bucket{country=~\"$country\",device=~\"$device\"}[$__range]))) / 0.25) ^ 2.381))) >= 0",
           "refId": "A",
           "instant": true,
           "range": false,
@@ -1520,7 +1520,13 @@
             }
           }
         ]
-      }
+      },
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        }
+      ]
     },
     {
       "type": "row",
@@ -1556,7 +1562,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "0.15 * (100 / (1 + (histogram_quantile(0.75, sum by (le, route) (increase(web_vital_route_fcp_seconds_bucket{device=~\"$device\"}[$__range]))) / 3) ^ 4.27))\n+ 0.3 * (100 / (1 + (histogram_quantile(0.75, sum by (le, route) (increase(web_vital_route_lcp_seconds_bucket{device=~\"$device\"}[$__range]))) / 4) ^ 4.641))\n+ 0.3 * (100 / (1 + (histogram_quantile(0.75, sum by (le, route) (increase(web_vital_route_inp_seconds_bucket{device=~\"$device\"}[$__range]))) / 0.5) ^ 2.381))\n+ 0.25 * (100 / (1 + (histogram_quantile(0.75, sum by (le, route) (increase(web_vital_route_cls_bucket{device=~\"$device\"}[$__range]))) / 0.25) ^ 2.381))",
+          "expr": "(0.15 * (100 / (1 + (histogram_quantile(0.75, sum by (le, route) (increase(web_vital_route_fcp_seconds_bucket{device=~\"$device\"}[$__range]))) / 3) ^ 4.27))\n+ 0.3 * (100 / (1 + (histogram_quantile(0.75, sum by (le, route) (increase(web_vital_route_lcp_seconds_bucket{device=~\"$device\"}[$__range]))) / 4) ^ 4.641))\n+ 0.3 * (100 / (1 + (histogram_quantile(0.75, sum by (le, route) (increase(web_vital_route_inp_seconds_bucket{device=~\"$device\"}[$__range]))) / 0.5) ^ 2.381))\n+ 0.25 * (100 / (1 + (histogram_quantile(0.75, sum by (le, route) (increase(web_vital_route_cls_bucket{device=~\"$device\"}[$__range]))) / 0.25) ^ 2.381))) >= 0",
           "refId": "A",
           "instant": true,
           "range": false,
@@ -1567,7 +1573,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.75, sum by (le, route) (increase(web_vital_route_ttfb_seconds_bucket{device=~\"$device\"}[$__range])))",
+          "expr": "(histogram_quantile(0.75, sum by (le, route) (increase(web_vital_route_ttfb_seconds_bucket{device=~\"$device\"}[$__range])))) >= 0",
           "refId": "B",
           "instant": true,
           "range": false,
@@ -1578,7 +1584,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.75, sum by (le, route) (increase(web_vital_route_fcp_seconds_bucket{device=~\"$device\"}[$__range])))",
+          "expr": "(histogram_quantile(0.75, sum by (le, route) (increase(web_vital_route_fcp_seconds_bucket{device=~\"$device\"}[$__range])))) >= 0",
           "refId": "C",
           "instant": true,
           "range": false,
@@ -1589,7 +1595,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.75, sum by (le, route) (increase(web_vital_route_lcp_seconds_bucket{device=~\"$device\"}[$__range])))",
+          "expr": "(histogram_quantile(0.75, sum by (le, route) (increase(web_vital_route_lcp_seconds_bucket{device=~\"$device\"}[$__range])))) >= 0",
           "refId": "D",
           "instant": true,
           "range": false,
@@ -1600,7 +1606,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.75, sum by (le, route) (increase(web_vital_route_inp_seconds_bucket{device=~\"$device\"}[$__range]))) * 1000",
+          "expr": "(histogram_quantile(0.75, sum by (le, route) (increase(web_vital_route_inp_seconds_bucket{device=~\"$device\"}[$__range]))) * 1000) >= 0",
           "refId": "E",
           "instant": true,
           "range": false,
@@ -1611,7 +1617,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.75, sum by (le, route) (increase(web_vital_route_cls_bucket{device=~\"$device\"}[$__range])))",
+          "expr": "(histogram_quantile(0.75, sum by (le, route) (increase(web_vital_route_cls_bucket{device=~\"$device\"}[$__range])))) >= 0",
           "refId": "F",
           "instant": true,
           "range": false,
@@ -1622,7 +1628,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (route) (increase(web_vital_route_fcp_seconds_count{device=~\"$device\"}[$__range]))",
+          "expr": "(sum by (route) (increase(web_vital_route_fcp_seconds_count{device=~\"$device\"}[$__range]))) > 0",
           "refId": "G",
           "instant": true,
           "range": false,
@@ -1973,7 +1979,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "0.15 * (100 / (1 + (histogram_quantile(0.75, sum by (le, device) (increase(web_vital_fcp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__range]))) / 3) ^ 4.27))\n+ 0.3 * (100 / (1 + (histogram_quantile(0.75, sum by (le, device) (increase(web_vital_lcp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__range]))) / 4) ^ 4.641))\n+ 0.3 * (100 / (1 + (histogram_quantile(0.75, sum by (le, device) (increase(web_vital_inp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__range]))) / 0.5) ^ 2.381))\n+ 0.25 * (100 / (1 + (histogram_quantile(0.75, sum by (le, device) (increase(web_vital_cls_bucket{country=~\"$country\",device=~\"$device\"}[$__range]))) / 0.25) ^ 2.381))",
+          "expr": "(0.15 * (100 / (1 + (histogram_quantile(0.75, sum by (le, device) (increase(web_vital_fcp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__range]))) / 3) ^ 4.27))\n+ 0.3 * (100 / (1 + (histogram_quantile(0.75, sum by (le, device) (increase(web_vital_lcp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__range]))) / 4) ^ 4.641))\n+ 0.3 * (100 / (1 + (histogram_quantile(0.75, sum by (le, device) (increase(web_vital_inp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__range]))) / 0.5) ^ 2.381))\n+ 0.25 * (100 / (1 + (histogram_quantile(0.75, sum by (le, device) (increase(web_vital_cls_bucket{country=~\"$country\",device=~\"$device\"}[$__range]))) / 0.25) ^ 2.381))) >= 0",
           "refId": "A",
           "instant": true,
           "range": false,
@@ -2042,7 +2048,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "0.15 * (100 / (1 + (histogram_quantile(0.75, sum by (le, device) (increase(web_vital_fcp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__range]))) / 3) ^ 4.27))\n+ 0.3 * (100 / (1 + (histogram_quantile(0.75, sum by (le, device) (increase(web_vital_lcp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__range]))) / 4) ^ 4.641))\n+ 0.3 * (100 / (1 + (histogram_quantile(0.75, sum by (le, device) (increase(web_vital_inp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__range]))) / 0.5) ^ 2.381))\n+ 0.25 * (100 / (1 + (histogram_quantile(0.75, sum by (le, device) (increase(web_vital_cls_bucket{country=~\"$country\",device=~\"$device\"}[$__range]))) / 0.25) ^ 2.381))",
+          "expr": "(0.15 * (100 / (1 + (histogram_quantile(0.75, sum by (le, device) (increase(web_vital_fcp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__range]))) / 3) ^ 4.27))\n+ 0.3 * (100 / (1 + (histogram_quantile(0.75, sum by (le, device) (increase(web_vital_lcp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__range]))) / 4) ^ 4.641))\n+ 0.3 * (100 / (1 + (histogram_quantile(0.75, sum by (le, device) (increase(web_vital_inp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__range]))) / 0.5) ^ 2.381))\n+ 0.25 * (100 / (1 + (histogram_quantile(0.75, sum by (le, device) (increase(web_vital_cls_bucket{country=~\"$country\",device=~\"$device\"}[$__range]))) / 0.25) ^ 2.381))) >= 0",
           "refId": "A",
           "instant": true,
           "range": false,
@@ -2053,7 +2059,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.75, sum by (le, device) (increase(web_vital_ttfb_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__range])))",
+          "expr": "(histogram_quantile(0.75, sum by (le, device) (increase(web_vital_ttfb_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__range])))) >= 0",
           "refId": "B",
           "instant": true,
           "range": false,
@@ -2064,7 +2070,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.75, sum by (le, device) (increase(web_vital_fcp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__range])))",
+          "expr": "(histogram_quantile(0.75, sum by (le, device) (increase(web_vital_fcp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__range])))) >= 0",
           "refId": "C",
           "instant": true,
           "range": false,
@@ -2075,7 +2081,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.75, sum by (le, device) (increase(web_vital_lcp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__range])))",
+          "expr": "(histogram_quantile(0.75, sum by (le, device) (increase(web_vital_lcp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__range])))) >= 0",
           "refId": "D",
           "instant": true,
           "range": false,
@@ -2086,7 +2092,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.75, sum by (le, device) (increase(web_vital_inp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__range]))) * 1000",
+          "expr": "(histogram_quantile(0.75, sum by (le, device) (increase(web_vital_inp_seconds_bucket{country=~\"$country\",device=~\"$device\"}[$__range]))) * 1000) >= 0",
           "refId": "E",
           "instant": true,
           "range": false,
@@ -2097,7 +2103,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.75, sum by (le, device) (increase(web_vital_cls_bucket{country=~\"$country\",device=~\"$device\"}[$__range])))",
+          "expr": "(histogram_quantile(0.75, sum by (le, device) (increase(web_vital_cls_bucket{country=~\"$country\",device=~\"$device\"}[$__range])))) >= 0",
           "refId": "F",
           "instant": true,
           "range": false,
@@ -2108,7 +2114,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (device) (increase(web_vital_fcp_seconds_count{country=~\"$country\",device=~\"$device\"}[$__range]))",
+          "expr": "(sum by (device) (increase(web_vital_fcp_seconds_count{country=~\"$country\",device=~\"$device\"}[$__range]))) > 0",
           "refId": "G",
           "instant": true,
           "range": false,
