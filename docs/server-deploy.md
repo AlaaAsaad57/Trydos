@@ -181,19 +181,20 @@ as required, optional, or `[build]`. The main rules:
    Cloudflare (proxied record) or a TLS certificate on nginx must serve the
    domain over `https://`. The SSH tunnel is fine without it: browsers treat
    `http://localhost` as secure.
-2. **Set `X-Forwarded-For` to the real client IP only.** The OTP limit
-   (`utils/server/otpIdentity.ts` line 256), the paid AI routes
-   (`utils/server/paidRouteGuard.ts` line 47) and the search log take the
-   **first** `X-Forwarded-For` value as the visitor IP. The other nginx blocks
-   on this server use `$proxy_add_x_forwarded_for`. That value keeps whatever
-   the client sent and adds the real IP at the end. So a client can send a
-   fake first value and get a new rate limit on every call. On Vercel this
-   did not happen, because Vercel writes the header itself.
-   - Without Cloudflare in front, use
-     `proxy_set_header X-Forwarded-For $remote_addr;`
-   - With Cloudflare in front, use `$http_cf_connecting_ip`, and accept
-     connections only from Cloudflare's IP ranges. Otherwise a client can fake
-     `CF-Connecting-IP` too.
+2. **Set `X-Real-IP` to the real client IP.** The OTP limit
+   (`utils/server/otpIdentity.ts`), the paid AI routes and the guest
+   registration limit (`utils/server/paidRouteGuard.ts`, `clientIp`) and the
+   search log read **`X-Real-IP` first**. They use the first
+   `X-Forwarded-For` value only when `X-Real-IP` is missing. nginx's
+   `$proxy_add_x_forwarded_for` keeps whatever the client sent and adds the
+   real IP at the end, so a client can fake the first `X-Forwarded-For` value.
+   `X-Real-IP` is safe only because nginx writes it:
+   - `proxy_set_header X-Real-IP $remote_addr;`
+   - With Cloudflare in front, also turn on `real_ip` (`real_ip_header
+     CF-Connecting-IP;` plus a `set_real_ip_from` line for each Cloudflare
+     range). Then `$remote_addr` is the visitor, not the Cloudflare edge. Do
+     not trust `CF-Connecting-IP` from any other address, or a client can fake
+     it.
 3. Add the nginx `server` block: the storefront domain → `127.0.0.1:3000` (or
    the chosen `STOREFRONT_PORT`). Copy the other blocks in
    `/etc/nginx/conf.d/ramaaz-projects.conf`, but with the header from point 2,
@@ -216,10 +217,12 @@ by `MediaServing` (Vercel deployments ignore `Dockerfile` and `server.mjs`):
 - **Metrics:** `GET http://127.0.0.1:3000/metrics` exposes Prometheus metrics
   (`http_requests_total`, `http_request_duration_seconds`, and Node runtime
   metrics) with normalized `route` templates. Prometheus runs on another host
-  (`ramaaz-stg-monitor-01`), so it cannot read `127.0.0.1:3000`. The admin
-  must choose how it reads `/metrics` (ops task A in
-  `docs/observability-ops-brief.md`). After that, update
-  `observability/prometheus/targets/trydos-storefront.json` to match.
+  (`ramaaz-stg-monitor-01`, `10.70.10.10`), so it cannot read
+  `127.0.0.1:3000`. So nginx gives it a private port: `10.70.10.30:9105`
+  (`/etc/nginx/conf.d/storefront-metrics-private.conf`). Only `10.70.10.10`
+  may read `/metrics` there; every other caller gets `403`. The scrape target
+  is `observability/prometheus/targets/trydos-storefront.json`. Its live copy
+  is `/etc/prometheus/targets/trydos-storefront.json` on the monitor host.
 - **Speed metrics (web vitals):** the browser sends `POST /vitals`, and
   `server.mjs` answers `204`. `/metrics` shows the values as `web_vital_*`
   histograms. Turn it on with `NEXT_PUBLIC_SPEED_METRICS_ENDPOINT=/vitals` in
@@ -234,21 +237,33 @@ by `MediaServing` (Vercel deployments ignore `Dockerfile` and `server.mjs`):
   `utils/server/backendCallMetrics.mjs`. Dashboard to import into Grafana:
   `observability/grafana/backend-requests.json`.
 - **Health check:** `GET http://127.0.0.1:3000/health` returns `200 {"status":"ok"}`.
-- **Logs:** `docker-compose.yml` keeps `driver: json-file` (`20m` x 5) and
-  carries container labels (`service`, `stack`, `env`, `role`) for the host log
-  shipper (Promtail / Grafana Alloy) to tail and push to Loki. Set `APP_ENV=staging`,
+- **Logs:** `docker-compose.yml` keeps `driver: json-file` (`20m` x 5). Grafana
+  Alloy on the host reads the container log files and sends them to Loki. Alloy
+  sets its own Loki labels and ignores the compose `labels:`:
+  - app lines: `container="trydos-storefront"`, `project="trydos"`,
+    `service="storefront"`, `runtime="frontend"`. Query them with
+    `{container="trydos-storefront"} | json`.
+  - nginx access lines (`/var/log/nginx/storefront-access.json.log`):
+    `job="nginx"`, `service="trydos-storefront"`.
+
+  So `{service="trydos-storefront"}` finds **only nginx lines**, never the app's
+  own lines. Set `APP_ENV=staging`,
   `LOG_FORMAT=json`, and `REQ_LOG=1` in `.env.server` so both HTTP access logs
   and backend call logs emit single-line JSON linked by `request_id`. Leave
   `REQ_LOG_BODY` unset: then only failed calls carry bodies. With it on, every
   call writes its bodies, and they can hold personal data.
 
-### State on the staging server (checked 2026-12-05)
+### State on the staging server (checked 2026-12-10)
 
 | Item | State |
 |---|---|
-| nginx blocks `/metrics` | **No.** `/etc/nginx/conf.d/new-trydos.conf` has only `location /`, so `https://new-trydosv3.ramaaz.dev/metrics` is public. |
-| Prometheus reads `/metrics` | No. The port listens on `127.0.0.1` only. |
-| Alloy ships our logs to Loki | No. Alloy follows the `host`, `inventory` and `social` runtimes, not `frontenddev`. |
-| Only Cloudflare can reach nginx | No. A call straight to `212.68.36.107` with the storefront host name gets `200`, so a caller can skip Cloudflare and fake `CF-Connecting-IP`. |
+| nginx blocks `/metrics` | **Yes.** `new-trydos.conf` has `location = /metrics { return 404; }`. |
+| Prometheus reads `/metrics` | **Yes.** Through the private port `10.70.10.30:9105`, open to `10.70.10.10` only. |
+| Alloy ships our logs to Loki | **Yes.** Runtime `frontend`. Labels are in **Logs** above. |
+| nginx JSON access log + `X-Request-ID` | **Yes.** nginx passes `X-Request-ID $request_id` to the app and returns it. The log has no client IP, user agent or country. |
+| Real client IP | **Yes.** nginx takes it from `CF-Connecting-IP`, but only from Cloudflare's IP ranges (`storefront-cloudflare-realip.inc`). |
+| A client cannot fake its IP for the rate limits | **Yes.** nginx sets `X-Real-IP $remote_addr` after `real_ip`, and the app reads `X-Real-IP` first (point 2 in "What the admin must do"). `X-Forwarded-For` still starts with what the client sent, so no code may read its first value before `X-Real-IP`. |
+| Only Cloudflare can reach nginx | **No.** A call straight to `212.68.36.107` gets `200`. Such a call cannot fake `CF-Connecting-IP` any more (see "Real client IP"). |
+| Media `/metrics` blocked | **No.** `https://new-mediav3.ramaaz.dev/metrics` answers `200`. |
 
-All of these need the admin. The `/vitals` rate limit is in the app (`utils/server/speedMetrics.mjs`), so nginx needs no `limit_req`. The full list is in `docs/observability-ops-brief.md`.
+nginx also limits `POST /vitals` to 5 calls a second per client IP (burst 10, then `429`), in `00-storefront-vitals-limit.conf`. The app has its own `/vitals` limit too (`utils/server/speedMetrics.mjs`). The open items need the admin. The full list is in `docs/observability-ops-brief.md`.

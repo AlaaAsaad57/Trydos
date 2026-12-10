@@ -287,22 +287,24 @@ limit, 502, timeout) and the real client IP. Please:
 
 ### How we will use it (for reference)
 
-Example LogQL queries for the Grafana Explore page:
+Example LogQL queries for the Grafana Explore page. Alloy labels the app lines
+`container="trydos-storefront"` (`service="storefront"`), and the nginx lines
+`job="nginx"`, `service="trydos-storefront"`:
 
 ```logql
 # Every failed backend call, with the answer the client got
-{service="trydos-storefront"} | json | message="backend request completed" | status_code >= 400
+{container="trydos-storefront"} | json | message="backend request completed" | status_code >= 400
 
 # Which endpoints fail most in the last hour
 sum by (target_service, path, status_code) (
-  count_over_time({service="trydos-storefront"} | json | status_code >= 400 [1h])
+  count_over_time({container="trydos-storefront"} | json | message="backend request completed" | status_code >= 400 [1h])
 )
 
 # All failed calls for one shopper
-{service="trydos-storefront"} | json | user_id="422" | status_code >= 400
+{container="trydos-storefront"} | json | user_id="422" | status_code >= 400
 
 # Every line of one request (nginx + app)
-{service="trydos-storefront"} |= "<request_id>"
+{service=~"storefront|trydos-storefront"} |= "<request_id>"
 ```
 
 ---

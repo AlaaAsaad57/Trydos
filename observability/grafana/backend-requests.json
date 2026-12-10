@@ -355,7 +355,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "{service=\"trydos-storefront\"} |= \"$request_id\" | json | message=\"backend request completed\" | status_code >= 400 or status_code = 0 | target_service=~\"$service\" | user_id=~\"$user_id\""
+          "expr": "{container=\"trydos-storefront\"} |= \"$request_id\" | json | message=\"backend request completed\" | status_code >= 400 or status_code = 0 | target_service=~\"$service\" | user_id=~\"$user_id\""
         }
       ],
       "options": {
