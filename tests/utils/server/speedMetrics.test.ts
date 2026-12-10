@@ -175,6 +175,20 @@ describe("speed metrics handler — recording", () => {
     ).toContain('web_vital_lcp_seconds_count{country="XX",device="mobile"} 1');
   });
 
+  it("reads CF-IPCountry when nginx real_ip already turned X-Real-IP into the visitor", async () => {
+    // With real_ip, nginx takes the visitor's IP from CF-Connecting-IP (only
+    // when the peer is a Cloudflare edge). Then X-Real-IP is the visitor, never
+    // an edge, and it equals CF-Connecting-IP.
+    send(
+      { path: "/sy-en", metrics: [{ name: "LCP", value: 2000 }] },
+      { "x-real-ip": VISITOR, "cf-connecting-ip": VISITOR, "cf-ipcountry": "SY" },
+    );
+    expect(
+      await metricText("web_vital_lcp_seconds"),
+      "behind nginx real_ip, a Cloudflare visitor from SY was stored as XX",
+    ).toContain('web_vital_lcp_seconds_count{country="SY",device="mobile"} 1');
+  });
+
   it("ignores CF-IPCountry when nginx is not in front (local run)", async () => {
     send(
       { path: "/sy-en", metrics: [{ name: "LCP", value: 2000 }] },
