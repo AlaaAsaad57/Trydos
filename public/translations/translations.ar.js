@@ -3462,6 +3462,8 @@ const translations = {
   "1 item": "1 قطعة",
   "usd": "دولار",
   "Map borders are not available for this country": "حدود الخريطة غير متوفرة لهذا البلد",
+  "Search by meaning (test)": "البحث بالمعنى (تجريبي)",
+  "Search by meaning is not available now. Showing word search results.": "البحث بالمعنى غير متاح الآن. نعرض نتائج البحث بالكلمات.",
 };
 
 export default translations;

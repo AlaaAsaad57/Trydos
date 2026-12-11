@@ -5,7 +5,13 @@
 // comparison is random. The call itself is replaced here.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { EmbeddingError, embedImage, toUnitLength } from "utils/server/imageEmbedding";
+import {
+  EmbeddingError,
+  embedImage,
+  embedSearchText,
+  SEARCH_QUERY_PREFIX,
+  toUnitLength,
+} from "utils/server/imageEmbedding";
 
 const fetchMock = vi.fn();
 const picture = Buffer.from([1, 2, 3]);
@@ -82,6 +88,25 @@ describe("embedImage", () => {
     expect((await failure()).kind, "a 3072-number vector was accepted").toBe("bad-vector");
     modelSends([...Array.from({ length: 767 }, () => 1), "x"]);
     expect((await failure()).kind, "a vector with a non-number was accepted").toBe("bad-vector");
+  });
+});
+
+describe("embedSearchText", () => {
+  it("sends the guide's search prefix before the words, as one text part with no task_type", async () => {
+    await embedSearchText("فستان أحمر");
+    const { url, body } = sent();
+    expect(url, "the wrong model was called").toContain("/models/gemini-embedding-2:embedContent");
+    expect(body.output_dimensionality, "the size must be 768").toBe(768);
+    expect(body.content.parts, "the text was not sent as one text part").toEqual([
+      { text: "task: search result | query: فستان أحمر" },
+    ]);
+    expect(SEARCH_QUERY_PREFIX, "the prefix must match the guide exactly").toBe("task: search result | query: ");
+    expect(body.task_type, "task_type must not be sent").toBeUndefined();
+  });
+
+  it("refuses a bad answer the same way as a photo", async () => {
+    modelSends({ error: { message: "quota" } }, 429);
+    await expect(embedSearchText("red dress"), "a 429 was not refused").rejects.toMatchObject({ kind: "quota" });
   });
 });
 

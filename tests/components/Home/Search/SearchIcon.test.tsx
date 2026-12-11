@@ -405,6 +405,38 @@ describe("SearchIcon", () => {
     expect(screen.getByText("product Dress").dataset.openOnColor, "a search with no color must open on the product's first color").toBe("false");
   });
 
+  it("sends the search-by-meaning switch with each search, remembers it, and says when the keyword search answered", async () => {
+    localStorage.removeItem("search:semantic-test");
+    const sentSemantic = () => GetSearchData.mock.calls.at(-1)![0].semantic;
+    const fellBackNote = () => document.querySelector('[data-pw="semanticSearchFellBack"]');
+    GetSearchData.mockResolvedValue({ products: [], total_size: 0, searchMethod: "keyword" });
+    await renderWithProviders(<SearchIcon language="en" country="sy" />, { store: store() });
+    await open();
+    await type("dress");
+    expect(sentSemantic(), "the switch was on before the shopper ticked it").toBe(false);
+    expect(fellBackNote(), "the fallback note showed while the switch was off").toBeNull();
+
+    // GetSearchData (catalog read on Elasticsearch) answers by meaning.
+    GetSearchData.mockResolvedValue({
+      products: [{ product_id: 3, name: "Red dress", color: "Red" }],
+      total_size: 1,
+      searchMethod: "semantic",
+    });
+    const box = document.querySelector<HTMLInputElement>('[data-pw="semanticSearchSwitch"] input');
+    expect(box, "the search-by-meaning switch is missing").not.toBeNull();
+    await act(async () => fireEvent.click(box!));
+    await settle();
+    expect(sentSemantic(), "ticking the switch did not search by meaning").toBe(true);
+    expect(localStorage.getItem("search:semantic-test"), "the switch was not remembered in this browser").toBe("1");
+    expect(screen.getByText("product Red dress").dataset.openOnColor, "a result by meaning must open on its photo's color").toBe("true");
+    expect(fellBackNote(), "the fallback note showed while the search by meaning answered").toBeNull();
+
+    // GetSearchData fell back to the keyword search (model or catalogue failed).
+    GetSearchData.mockResolvedValue({ products: [], total_size: 0, searchMethod: "keyword" });
+    await type("red dress");
+    expect(fellBackNote(), "no note said the keyword search answered while the switch was on").not.toBeNull();
+  });
+
   it("shows a toast when the color and size analysis fails, and the search still shows products", async () => {
     // GetSearchData (core/gateway catalog read) sends the analyser error back as a string.
     GetSearchData.mockResolvedValue({

@@ -54,7 +54,7 @@ export const minSimilarity = () => {
 
 /** The fields a result card needs. Never the vectors: each product carries up
  *  to dozens of 768-number lists, and full `_source` would download them all. */
-const SIMILAR_PRODUCT_FIELDS = [
+export const SIMILAR_PRODUCT_FIELDS = [
   "id",
   "images",
   "thumbnail",
@@ -161,10 +161,13 @@ const CHIPS_PER_LIST = 10;
  *  gets the shopper rules and the filters, without categories, like text
  *  search. Never send an empty condition there: the chips would then show
  *  hidden products' categories. */
-function buildPhotoChipAggregations(
+export function buildPhotoChipAggregations(
   language: string,
   country: string,
   filters: PhotoSearchFilters,
+  /** How many chips per list. Semantic text search pages its chips: 10 per
+   *  page, so page 2 asks for 20 and shows the second 10. */
+  chipsSize: number = CHIPS_PER_LIST,
 ) {
   const related = buildBaseConditions(
     {
@@ -177,7 +180,7 @@ function buildPhotoChipAggregations(
     country,
   );
   return {
-    ...buildAggregations([], [], language, CHIPS_PER_LIST, related.must, related.must_not),
+    ...buildAggregations([], [], language, chipsSize, related.must, related.must_not),
     child_results: {
       filter: { match_all: {} },
       aggs: buildChildCategoryAggregations(language),
@@ -186,12 +189,17 @@ function buildPhotoChipAggregations(
 }
 
 /** Chip lists out of a photo search answer, in the text search shape. */
-export function toPhotoSearchChips(aggregations: any, filters: PhotoSearchFilters = {}) {
+export function toPhotoSearchChips(
+  aggregations: any,
+  filters: PhotoSearchFilters = {},
+  filtersOffset = 1,
+) {
   return shapeSearchChips({
     aggregations: aggregations?.filtered_results,
     childAggregations: aggregations?.child_results,
     relatedAggregations: aggregations?.global_related_scope?.related_filtered_results,
     selectedCategories: filters.categories,
+    filtersOffset,
   });
 }
 

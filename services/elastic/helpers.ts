@@ -1320,7 +1320,8 @@ export function computeFlashActive(
  *  `qaView` is the QA-mode switch, and it defaults to `false` — which is the
  *  filtered, shopper-facing behaviour. Every one of the eight call sites keeps
  *  that default except one: `GetSearchData` in `serverRequests/Search.tsx`,
- *  which passes what `qaMode()` read off the request. A caller that passed a
+ *  which passes what `qaMode()` read off the request (to its keyword query
+ *  and to `services/elastic/semanticTextSearch.ts`). A caller that passed a
  *  literal `true` would unfilter search for every customer, so nothing ever
  *  should. */
 export function buildBaseConditions(
