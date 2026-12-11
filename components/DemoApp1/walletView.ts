@@ -1,5 +1,6 @@
 import { formatAmount } from "services/wallet/core/money";
 import type {
+  CashIn,
   CashOut,
   RdbLink,
   WalletEntry as ApiEntry,
@@ -127,5 +128,24 @@ export function receiptFromCashOut(
     status: cashOut.status === "paid" ? t("succeeded") : "",
     sender: "",
     receiver: link?.masked_name ?? "",
+  };
+}
+
+/**
+ * A top-up from rdb that was added, on the receipt: what reached the wallet
+ * (`net`, after the fee), its reference, "succeeded". A top-up carries no
+ * receipt number, sender or receiver, so they stay empty.
+ */
+export function receiptFromCashIn(cashIn: CashIn, t: T, language: string): ReceiptView {
+  return {
+    number: "",
+    date: receiptDate(cashIn.paid_at, language),
+    reference: cashIn.reference,
+    amount: plain(cashIn.net),
+    code: cashIn.currency_code,
+    type: `${t("receive")} | ${t("Cash Deposit")}`,
+    status: cashIn.status === "credited" ? t("succeeded") : "",
+    sender: "",
+    receiver: "",
   };
 }

@@ -84,6 +84,12 @@ export const WALLET_LIVE_LABELS = [
   "Checked by Trydos",
   "Removed",
   "Load more",
+  // The flows drawn with the design's parts (walletLiveParts.tsx).
+  "Cash-out opens 72 hours later",
+  "Request code",
+  "Link code",
+  "No commission",
+  "Commission",
 ] as const;
 
 /** Sentences: English shows them as written (KEEP_CASE). */
@@ -103,4 +109,10 @@ export const WALLET_LIVE_SENTENCES = [
   "Not sent, the money is back in your wallet",
   "The wallet is not available right now",
   "No cash-outs yet",
+  "Write it exactly as on your ID. It locks once saved.",
+  "We send a code to your WhatsApp.",
+  "You can trust 2 devices.",
+  "A new device waits 72 hours before its first cash-out.",
+  "Scan the code or open the link in the {bank} app.",
+  "The code works for 10 minutes.",
 ] as const;

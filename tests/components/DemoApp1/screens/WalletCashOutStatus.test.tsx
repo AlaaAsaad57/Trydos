@@ -1,7 +1,7 @@
 // The state of a cash-out to rdb (CashOutStatusSheet in
 // components/DemoApp1/screens/WalletLiveSheets.tsx). A paid cash-out is shown on
-// the design's receipt (XD `Home Page – 18`); the other states keep the
-// hand-built sheet, which has no board. The sheet frame and the receipt are
+// the design's receipt (XD `Home Page – 18`); the other states use the
+// design's parts (walletLiveParts.tsx). The sheet frame and the receipt are
 // stubbed so a test can read what the shopper would see.
 import React from "react";
 import { render } from "@testing-library/react";
@@ -13,6 +13,9 @@ vi.mock("components/DemoApp1/Demo1Shell", () => ({
 vi.mock("components/DemoApp1/ui", () => ({
   Sheet: ({ open, children, testId }: any) => (open ? <section data-pw={testId}>{children}</section> : null),
   Txt: ({ children, "data-pw": pw }: any) => <span data-pw={pw}>{children}</span>,
+  Box: ({ children, "data-pw": pw }: any) => <div data-pw={pw}>{children}</div>,
+  Icon: () => null,
+  Stroke: () => null,
   Under: ({ children }: any) => <div>{children}</div>,
   Field: () => null,
   FieldInput: () => null,
@@ -78,7 +81,7 @@ describe("the state of a cash-out to rdb", () => {
     expect(q("wallet-flow-cash-out"), "the hand-built sheet is still open over the receipt").toBeNull();
   });
 
-  it("keeps the hand-built screen while the cash-out is sending", () => {
+  it("keeps the state screen, not the receipt, while the cash-out is sending", () => {
     show({ ...PAID, status: "submitting", receipt_number: null, paid_at: null });
     expect(q("wallet-flow-cash-out-status")?.textContent, "a sending cash-out lost its state line").toBe("Sending…");
     expect(q("demo-wallet-receipt"), "a cash-out still sending has no receipt yet").toBeNull();

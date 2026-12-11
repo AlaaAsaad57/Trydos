@@ -2,22 +2,36 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import RdbPinInputs from "components/Login/Enhanced/ui/RdbPinInputs";
-import CustomQRCode from "components/Login/Enhanced/ui/CustomQRCode";
 import { useDemoNav } from "../Demo1Shell";
 import { NATIVE_WALLET_KEYBOARD } from "../../DemoApp/demoKeyboard";
 import { C, SHEET, UNDER_BAR, fill, gapTo, lineBox } from "../demo1Layout";
 import { Field, FieldInput, Sheet, Txt, Under, fromCentre, useCanvasEnd } from "../ui";
 import type { XdIconName } from "../../DemoApp/xdIcons";
 import type { DemoKey } from "../../DemoApp/demoKeys";
-import {
-  Brand,
-  SheetButton,
-  SheetTitle,
-  WithBank,
-} from "./WalletCashOutSheet";
+import { Brand, SheetTitle, WithBank } from "./WalletCashOutSheet";
 import * as api from "services/wallet/core/api";
 import WalletReceipt from "./WalletReceipt";
-import { receiptFromCashOut } from "../walletView";
+import { receiptFromCashIn, receiptFromCashOut } from "../walletView";
+import {
+  AgreeButtons,
+  BackButton,
+  Bottom,
+  CodeHead,
+  CodePicture,
+  DarkButton,
+  DepositCaption,
+  FieldPair,
+  GreyField,
+  IconActions,
+  Notice,
+  OrangeNote,
+  OrangeText,
+  Rules,
+  SmallAction,
+  SmallLine,
+  StateBlock,
+  TimeLeft,
+} from "./walletLiveParts";
 import { formatAmount } from "services/wallet/core/money";
 import {
   registerThisDevice,
@@ -44,11 +58,13 @@ import {
  * the first-use setup, the approval of one action with the PIN (a step-up),
  * the top-up code from RDB (S2), the RDB link, and a cash-out to RDB (S5).
  *
- * The XD file draws none of these steps, so they are built from the wallet
- * sheets' own parts: the sheet from y 90 with its 50 px corners, the title
- * row and the brand, the code boxes of the withdrawal request
- * (`RdbPinInputs`), the 60 px buttons and the grey fields. They open over the
- * Cash In and Cash Out sheets (`Z`).
+ * The XD file draws none of these steps. Owner's rule (2026-12-11): they use
+ * the design's parts first (walletLiveParts.tsx): the sheet from y 90 with
+ * its 50 px corners, the title row and the brand, the rules and "I Agree" of
+ * `Home Page – 39`, the code page of `– 101`, the QR and the notes of `– 24`
+ * and `– 26`, the time left and the orange words of `– 37`, the grey fields
+ * and small actions of `– 25`, the states of `– 30`, and the receipt of
+ * `– 18`. They open over the Cash In and Cash Out sheets (`Z`).
  */
 
 /** The sheets' top, as every wallet step after the first. */
@@ -190,23 +206,10 @@ export function Para({
   );
 }
 
-/** A 30 px Bold title, as "verification !" on the withdrawal request. */
-export function Heading({ children, mt = 32 }: { children: React.ReactNode; mt?: number }) {
-  return (
-    <Txt size={30} weight="bold" ml={40} mt={mt} as="h2">
-      {children}
-    </Txt>
-  );
-}
-
-/** The red line under the code boxes, for a refusal. */
+/** A refusal, in the orange words of `Home Page – 37`. */
 export function Problem({ text }: { text: string | null }) {
   if (!text) return null;
-  return (
-    <Para mt={12} color={C.red} testId="wallet-flow-problem">
-      {text}
-    </Para>
-  );
+  return <OrangeText testId="wallet-flow-problem">{text}</OrangeText>;
 }
 
 /** The six code boxes, centred as on the withdrawal request. */
@@ -244,81 +247,9 @@ export function Boxes({
   );
 }
 
-/** The buttons at the end of a step, 35 px above the board's end. */
-export function Actions({ children }: { children: React.ReactNode }) {
-  return (
-    <div
-      className="flex flex-col shrink-0 mt-auto"
-      style={{ paddingTop: 24, paddingBottom: 35, gap: 8 }}
-    >
-      {children}
-    </div>
-  );
-}
-
-/** A grey field with a label and a value, as the recipient fields. */
-export function InfoRow({
-  label,
-  children,
-  mt = 8,
-  testId,
-}: {
-  label: string;
-  children: React.ReactNode;
-  mt?: number;
-  testId: string;
-}) {
-  return (
-    <div
-      data-pw={testId}
-      className="flex flex-col shrink-0"
-      style={{
-        marginTop: mt,
-        marginInline: 20,
-        minHeight: 55,
-        borderRadius: 15,
-        background: C.card,
-        padding: "8px 12px 8px",
-      }}
-    >
-      <Txt size={12} color={C.grey}>
-        {label}
-      </Txt>
-      <Txt size={14} mt={4} style={{ overflowWrap: "anywhere" }}>
-        {children}
-      </Txt>
-    </div>
-  );
-}
-
-/** A big code, spaced, centred: the top-up's and the link's. */
-function BigCode({ code, testId }: { code: string; testId: string }) {
-  return (
-    <Txt
-      center
-      size={30}
-      weight="bold"
-      mt={24}
-      data-pw={testId}
-      style={{ letterSpacing: 4, direction: "ltr" }}
-    >
-      {code}
-    </Txt>
-  );
-}
-
-/** A QR code, 232 px, centred. */
-function Qr({ value, testId }: { value: string; testId: string }) {
-  return (
-    <div
-      data-pw={testId}
-      className="flex justify-center shrink-0"
-      style={{ marginTop: 20 }}
-    >
-      <CustomQRCode value={value} size={232} />
-    </div>
-  );
-}
+/** "Within 29:59 minutes" (`Home Page – 37`). */
+const withinText = (t: (key: DemoKey) => string, seconds: number) =>
+  t("Within {time} minutes").replace("{time}", clock(seconds));
 
 /** The line a tab shows in place of a way that is not open yet. */
 export function SoonLine({ testId }: { testId: string }) {
@@ -352,29 +283,23 @@ export function MessageSheet({
       testId="wallet-flow-message"
       z={Z_MESSAGE}
     >
-      <Para mt={40} testId="wallet-flow-message-text">
-        {text}
-      </Para>
-      <Actions>
-        <SheetButton
-          label={t("Close")}
-          fill={C.inkSoft}
-          onClick={onClose}
-          testId="wallet-flow-message-close"
-        />
-      </Actions>
+      <StateBlock title={text} testId="wallet-flow-message-text" />
+      <Bottom>
+        <BackButton label={t("Close")} onClick={onClose} testId="wallet-flow-message-close" />
+      </Bottom>
     </FlowSheet>
   );
 }
 
 // ---------- First use: the legal name and this device ----------
 
-type SetupStep = "name" | "device" | "code" | "devices" | "trusted";
+type SetupStep = "rules" | "name" | "device" | "code" | "devices" | "trusted";
 
 /**
  * The first use, before an action that needs it (a link, a cash-out): the
- * legal name, then this browser as a trusted device (a code on WhatsApp).
- * Each step shows only when it is missing. `onDone` runs when both are there.
+ * rules of `Home Page – 39` (what comes and why), then the legal name, then
+ * this browser as a trusted device (a code on WhatsApp). The name and the
+ * device show only when they are missing. `onDone` runs when both are there.
  */
 export function SetupSheet({
   open,
@@ -396,7 +321,7 @@ export function SetupSheet({
 }) {
   const { t, locale } = useDemoNav();
   const first: SetupStep = needName ? "name" : "device";
-  const [step, setStep] = useState<SetupStep>(first);
+  const [step, setStep] = useState<SetupStep>("rules");
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
   const [sent, setSent] = useState<CodeSent | null>(null);
@@ -408,7 +333,7 @@ export function SetupSheet({
 
   useEffect(() => {
     if (!open) return;
-    setStep(first);
+    setStep("rules");
     setName("");
     setCode("");
     setSent(null);
@@ -483,12 +408,46 @@ export function SetupSheet({
       title={t("Wallet")}
       testId="wallet-flow-setup"
     >
+      {step === "rules" && (
+        <>
+          <Rules
+            title={t("Your transactions are safe")}
+            testId="wallet-flow-setup-rules"
+            rules={[
+              {
+                text: t("Your legal name"),
+                ok: true,
+                notes: [{ text: t("Write it exactly as on your ID. It locks once saved."), ok: false }],
+              },
+              {
+                text: t("Trust this device"),
+                ok: true,
+                notes: [
+                  { text: t("We send a code to your WhatsApp."), ok: true },
+                  { text: t("You can trust 2 devices."), ok: true },
+                ],
+              },
+              {
+                text: t("Cash-out opens 72 hours later"),
+                ok: false,
+                notes: [{ text: t("A new device waits 72 hours before its first cash-out."), ok: false }],
+              },
+            ]}
+          />
+          <AgreeButtons
+            agree={t("I agree")}
+            cancel={t("I disagree & cancel")}
+            onAgree={() => setStep(first)}
+            onCancel={onClose}
+            testId="wallet-flow-setup-agree"
+          />
+        </>
+      )}
+
       {step === "name" && (
         <>
-          <Heading>{t("Your legal name")}</Heading>
-          <Para>
-            {t("Write your full name exactly as it is on your ID. You cannot change it later.")}
-          </Para>
+          <CodeHead title={t("Your legal name")} />
+          {/* The field in use of `Home Page – 25`. */}
           <Field
             mt={20}
             ml={20}
@@ -504,42 +463,47 @@ export function SetupSheet({
               testId="wallet-flow-legal-name-input"
             />
           </Field>
+          {/* The orange note of `Home Page – 27`. */}
+          <OrangeNote>
+            {t("Write your full name exactly as it is on your ID. You cannot change it later.")}
+          </OrangeNote>
           <Problem text={problem} />
-          <Actions>
-            <SheetButton
+          <Bottom>
+            <DarkButton
               label={t("Save")}
-              fill={busy || name.trim().split(/\s+/).length < 2 ? C.hint : C.purple}
-              onClick={
-                busy || name.trim().split(/\s+/).length < 2 ? undefined : saveName
-              }
+              disabled={busy || name.trim().split(/\s+/).length < 2}
+              onClick={saveName}
               testId="wallet-flow-legal-name-save"
             />
-          </Actions>
+          </Bottom>
         </>
       )}
 
       {step === "device" && (
         <>
-          <Heading>{t("Trust this device")}</Heading>
-          <Para>
-            {t("To keep your money safe, we send a code to your WhatsApp to trust this device.")}
-          </Para>
+          <CodeHead
+            title={t("Trust this device")}
+            under={t("To keep your money safe, we send a code to your WhatsApp to trust this device.")}
+          />
           <Problem text={problem} />
-          <Actions>
-            <SheetButton
+          <Bottom>
+            <DarkButton
               label={t("Send code")}
-              fill={busy ? C.hint : C.purple}
-              onClick={busy ? undefined : sendCode}
+              disabled={busy}
+              onClick={sendCode}
               testId="wallet-flow-device-send"
             />
-          </Actions>
+          </Bottom>
         </>
       )}
 
       {step === "code" && (
         <>
-          <Heading>{t("verification !")}</Heading>
-          <Para>{t("enter verification code sent to your WhatsApp")}</Para>
+          <CodeHead
+            over={t("Trust this device")}
+            title={t("verification !")}
+            under={t("enter verification code sent to your WhatsApp")}
+          />
           <Boxes
             id="device-code"
             value={code}
@@ -554,41 +518,26 @@ export function SetupSheet({
 
       {step === "devices" && (
         <>
-          <Heading>{t("Your devices")}</Heading>
-          <Problem text={problem} />
+          <CodeHead title={t("Your devices")} />
+          {problem && <OrangeNote testId="wallet-flow-problem">{problem}</OrangeNote>}
           {list
             .filter((d) => d.status === "active")
-            .map((d) => (
+            .map((d, i) => (
               <div
                 key={d.id}
                 data-pw={`wallet-flow-device-${d.id}`}
-                className="flex items-center shrink-0"
-                style={{
-                  marginTop: 8,
-                  marginInline: 20,
-                  minHeight: 55,
-                  borderRadius: 15,
-                  background: C.card,
-                  padding: "0 12px",
-                }}
+                className="flex flex-col shrink-0"
+                style={{ marginTop: i === 0 ? 16 : 12 }}
               >
-                <div className="flex flex-col">
-                  <Txt size={14} weight="medium">
-                    {d.label || d.platform}
-                  </Txt>
-                  <Txt size={11} color={C.grey}>
-                    {whenText(d.registered_at, locale)}
-                  </Txt>
-                </div>
-                <button
-                  type="button"
+                <GreyField mt={0} label={d.label || d.platform}>
+                  {whenText(d.registered_at, locale)}
+                </GreyField>
+                <SmallAction
+                  label={`- ${t("Remove")}`}
                   disabled={busy}
                   onClick={() => remove(d.id)}
-                  className="shrink-0 cursor-pointer"
-                  style={{ marginInlineStart: "auto", color: C.red, fontSize: 14 }}
-                >
-                  {t("Remove")}
-                </button>
+                  testId={`wallet-flow-device-remove-${d.id}`}
+                />
               </div>
             ))}
         </>
@@ -596,23 +545,25 @@ export function SetupSheet({
 
       {step === "trusted" && (
         <>
-          <Heading>{t("This device is trusted")}</Heading>
-          {cooling && (
-            <Para testId="wallet-flow-device-cooling">
-              {t("For your safety, cash out opens on {date}.").replace(
+          <StateBlock
+            icon="shieldSafe"
+            title={t("This device is trusted")}
+            value={cooling ? whenText(cooling, locale) : undefined}
+            testId={cooling ? "wallet-flow-device-cooling" : undefined}
+          >
+            {cooling &&
+              t("For your safety, cash out opens on {date}.").replace(
                 "{date}",
                 whenText(cooling, locale),
               )}
-            </Para>
-          )}
-          <Actions>
-            <SheetButton
+          </StateBlock>
+          <Bottom>
+            <DarkButton
               label={t("Continue")}
-              fill={C.purple}
               onClick={() => onDone(cooling)}
               testId="wallet-flow-device-continue"
             />
-          </Actions>
+          </Bottom>
         </>
       )}
     </FlowSheet>
@@ -829,14 +780,14 @@ export function ApproveSheet({
 
       {words[step] && (
         <>
-          <Heading>{t("verification !")}</Heading>
-          <Txt size={16} weight="medium" ml={40} mt={12}>
-            {t(words[step])}
-          </Txt>
+          {/* The code page of `Home Page – 101`. */}
+          <CodeHead
+            over={request ? t(request.title) : undefined}
+            title={t("verification !")}
+            under={t(words[step])}
+          />
           {(step === "create" || step === "resetPin") && (
-            <Para mt={8} color={C.grey}>
-              {t("6 digits that are not easy to guess.")}
-            </Para>
+            <SmallLine color={C.grey}>{t("6 digits that are not easy to guess.")}</SmallLine>
           )}
           <Boxes
             id={step}
@@ -853,8 +804,8 @@ export function ApproveSheet({
               data-pw="wallet-flow-forgot-pin"
               disabled={busy}
               onClick={forgot}
-              className="shrink-0 self-center cursor-pointer"
-              style={{ marginTop: 20, fontSize: 14, color: C.blue }}
+              className="shrink-0 self-start cursor-pointer"
+              style={{ marginTop: 20, marginLeft: 40, fontSize: 12, color: C.blue }}
             >
               {t("Forgot your PIN?")}
             </button>
@@ -865,17 +816,16 @@ export function ApproveSheet({
       {step === "failed" && (
         <>
           <Problem text={problem ?? fallback} />
-          <Actions>
-            <SheetButton
+          <Bottom>
+            <DarkButton
               label={t("Try again")}
-              fill={C.purple}
               onClick={() => {
                 setProblem(null);
                 start();
               }}
               testId="wallet-flow-approve-retry"
             />
-          </Actions>
+          </Bottom>
         </>
       )}
     </FlowSheet>
@@ -894,9 +844,13 @@ const CASH_IN_WORDS: Record<string, DemoKey> = {
 };
 
 /**
- * A top-up from RDB, after it is made: the 10-digit code to type in the RDB
- * app, its QR, a button that opens the RDB app on this phone, and the time
- * left. The sheet reads the top-up every 4 s while it waits for the payment.
+ * A top-up from RDB, after it is made, drawn as the deposit code of `Home
+ * Page – 26`: the QR with "trydos Deposit 5 USD" under it, the time left
+ * (`– 37`), the code to type in the RDB app and the state as grey fields, the
+ * note, and the actions (open the RDB app, copy the code). The sheet reads the
+ * top-up every 4 s while it waits for the payment. An added top-up is shown on
+ * the design's receipt (`– 18`); one that ended without it, in the orange
+ * words of `– 37`.
  */
 export function TopUpSheet({
   cashIn,
@@ -909,7 +863,9 @@ export function TopUpSheet({
   onClose: () => void;
 }) {
   const { t, locale } = useDemoNav();
-  const open = cashIn !== null;
+  const language = locale.split("-")[1] || "en";
+  const credited = cashIn?.status === "credited";
+  const open = cashIn !== null && !credited;
   const waiting = cashIn?.status === "awaiting_payment";
   const now = useNow(open && waiting);
   const [busy, setBusy] = useState(false);
@@ -942,93 +898,102 @@ export function TopUpSheet({
 
   const payload = cashIn?.client_payload;
   const left = secondsTo(cashIn?.expires_at, now);
-  const credited = cashIn?.status === "credited";
-  const clearsLater =
-    credited && cashIn?.clearing_at && new Date(cashIn.clearing_at).getTime() > now;
+  const state = cashIn ? t(CASH_IN_WORDS[cashIn.status] ?? "Waiting for payment…") : "";
 
   return (
-    <FlowSheet
-      open={open}
-      onClose={onClose}
-      icon="cashInBig"
-      title={t("Cash In")}
-      testId="wallet-flow-topup"
-    >
-      {cashIn && (
-        <>
-          <Txt size={16} ml={40} mt={32} style={{ whiteSpace: "pre" }}>
-            <span className="font-bold">{formatAmount(cashIn.amount)}</span>
-            {` ${cashIn.currency_code}`}
-          </Txt>
-          <Txt
-            size={16}
-            weight="medium"
-            ml={40}
-            mt={8}
-            color={waiting ? C.ink : credited ? C.purple : C.grey}
-            data-pw="wallet-flow-topup-status"
-          >
-            {t(CASH_IN_WORDS[cashIn.status] ?? "Waiting for payment…")}
-          </Txt>
-          {clearsLater && (
-            <Para mt={8} color={C.grey}>
-              {t("Available for cash out on {date}").replace(
-                "{date}",
-                whenText(cashIn.clearing_at, locale),
-              )}
-            </Para>
-          )}
-          {cashIn.status === "failed" && cashIn.failure_reason && (
-            <Para mt={8} color={C.grey}>
-              {cashIn.failure_reason}
-            </Para>
-          )}
-
-          {waiting && payload && (
-            <>
-              <Para>
-                <WithBank text={t("Type this code in the {bank} app, or scan it.")} />
-              </Para>
-              <BigCode code={payload.short_code} testId="wallet-flow-topup-code" />
-              <Qr value={payload.qr_payload} testId="wallet-flow-topup-qr" />
-              <Txt center size={14} mt={16} color={C.grey}>
-                {`${t("Code expires in")} ${clock(left)}`}
-              </Txt>
-            </>
-          )}
-          {waiting && !payload && <Para>{t("Please wait…")}</Para>}
-          <Problem text={problem} />
-
-          <Actions>
+    <>
+      <WalletReceipt
+        open={credited}
+        onClose={onClose}
+        view={credited && cashIn ? receiptFromCashIn(cashIn, t, language) : undefined}
+      />
+      <FlowSheet
+        open={open}
+        onClose={onClose}
+        icon="cashInBig"
+        title={t("Cash In")}
+        testId="wallet-flow-topup"
+      >
+        {cashIn && (
+          <>
             {waiting && payload && (
-              <SheetButton
-                label={<WithBank text={t("Open the {bank} app")} />}
-                fill={C.purple}
-                onClick={() => {
-                  window.location.href = payload.deep_link;
-                }}
-                testId="wallet-flow-topup-open-app"
-              />
+              <>
+                <CodePicture
+                  value={payload.qr_payload}
+                  caption={
+                    <DepositCaption
+                      text={`${t("Deposit")} ${formatAmount(cashIn.amount)} ${cashIn.currency_code}`}
+                    />
+                  }
+                  testId="wallet-flow-topup-qr"
+                />
+                <TimeLeft text={withinText(t, left)} testId="wallet-flow-topup-left" />
+                <GreyField mt={16} label={t("Request code")} valueTestId="wallet-flow-topup-code">
+                  {payload.short_code}
+                </GreyField>
+              </>
             )}
-            {waiting ? (
-              <SheetButton
-                label={t("Cancel")}
-                fill={busy ? C.hint : C.inkSoft}
-                onClick={busy ? undefined : cancel}
-                testId="wallet-flow-topup-cancel"
-              />
-            ) : (
-              <SheetButton
-                label={t("Done")}
-                fill={C.inkSoft}
-                onClick={onClose}
-                testId="wallet-flow-topup-done"
-              />
+            <FieldPair>
+              <GreyField half label={t("amount")}>
+                {`${formatAmount(cashIn.amount)} ${cashIn.currency_code}`}
+              </GreyField>
+              <GreyField half label={t("Status")} valueTestId="wallet-flow-topup-status">
+                {state}
+              </GreyField>
+            </FieldPair>
+            {waiting && !payload && <Para>{t("Please wait…")}</Para>}
+            {waiting && payload && (
+              <>
+                <Notice>
+                  <WithBank text={t("Type this code in the {bank} app, or scan it.")} />
+                </Notice>
+                <IconActions
+                  actions={[
+                    {
+                      icon: "infoRequest",
+                      label: <WithBank text={t("Open the {bank} app")} />,
+                      onClick: () => {
+                        window.location.href = payload.deep_link;
+                      },
+                      testId: "wallet-flow-topup-open-app",
+                    },
+                    {
+                      icon: "infoCopy",
+                      label: t("copy"),
+                      onClick: () => {
+                        navigator.clipboard?.writeText(payload.short_code).catch(() => undefined);
+                      },
+                      testId: "wallet-flow-topup-copy",
+                    },
+                  ]}
+                />
+              </>
             )}
-          </Actions>
-        </>
-      )}
-    </FlowSheet>
+            {!waiting && (
+              <OrangeText>
+                {cashIn.status === "failed" && cashIn.failure_reason
+                  ? `${state}. ${cashIn.failure_reason}`
+                  : state}
+              </OrangeText>
+            )}
+            <Problem text={problem} />
+
+            <Bottom>
+              {waiting ? (
+                <BackButton
+                  label={t("Cancel")}
+                  disabled={busy}
+                  onClick={cancel}
+                  testId="wallet-flow-topup-cancel"
+                />
+              ) : (
+                <BackButton label={t("Done")} onClick={onClose} testId="wallet-flow-topup-done" />
+              )}
+            </Bottom>
+          </>
+        )}
+      </FlowSheet>
+    </>
   );
 }
 
@@ -1103,109 +1068,121 @@ export function LinkSheet({
     <FlowSheet
       open={open}
       onClose={onClose}
-      icon="qrDark"
+      icon="cashInBig"
       title={t("Wallet")}
       testId="wallet-flow-link"
     >
       {!link && (
         <>
-          <Heading>
-            <WithBank text={t("Link your {bank} account")} />
-          </Heading>
-          <Para>
-            <WithBank
-              text={t(
-                "You approve the link in the {bank} app with your {bank} passcode. Use the same phone number in Trydos and {bank}.",
-              )}
-            />
-          </Para>
-          {ended && (
-            <Para color={C.red}>{t("The request ended. Please try again.")}</Para>
-          )}
+          <Rules
+            title={<WithBank text={t("Link your {bank} account")} />}
+            testId="wallet-flow-link-rules"
+            rules={[
+              {
+                text: <WithBank text={t("Scan the code or open the link in the {bank} app.")} />,
+                ok: true,
+                notes: [{ text: t("The code works for 10 minutes."), ok: false }],
+              },
+              {
+                text: <WithBank text={t("Approve in the {bank} app")} />,
+                ok: true,
+                notes: [
+                  {
+                    text: (
+                      <WithBank
+                        text={t(
+                          "You approve the link in the {bank} app with your {bank} passcode. Use the same phone number in Trydos and {bank}.",
+                        )}
+                      />
+                    ),
+                    ok: true,
+                  },
+                ],
+              },
+            ]}
+          />
+          {ended && <OrangeText>{t("The request ended. Please try again.")}</OrangeText>}
           <Problem text={problem} />
-          <Actions>
-            <SheetButton
-              label={<WithBank text={t("Link my {bank} account")} />}
-              fill={C.purple}
-              onClick={onStart}
-              testId="wallet-flow-link-start"
-            />
-          </Actions>
+          <AgreeButtons
+            agree={<WithBank text={t("Link my {bank} account")} />}
+            cancel={t("Cancel")}
+            onAgree={onStart}
+            onCancel={onClose}
+            testId="wallet-flow-link-start"
+          />
         </>
       )}
 
       {pending && (
         <>
-          <Heading>
-            <WithBank text={t("Approve in the {bank} app")} />
-          </Heading>
-          <Para>
+          {link.qr_payload && (
+            <CodePicture value={link.qr_payload} caption={t("Link code")} testId="wallet-flow-link-qr" />
+          )}
+          <TimeLeft text={withinText(t, secondsTo(link.expires_at, now))} />
+          {link.link_code && (
+            <GreyField mt={16} label={t("Link code")} valueTestId="wallet-flow-link-code">
+              {link.link_code}
+            </GreyField>
+          )}
+          <Notice>
             <WithBank text={t("Open the {bank} app on this phone, or scan the code with it.")} />
-          </Para>
-          {link.qr_payload && <Qr value={link.qr_payload} testId="wallet-flow-link-qr" />}
-          {link.link_code && <BigCode code={link.link_code} testId="wallet-flow-link-code" />}
-          <Txt center size={14} mt={16} color={C.grey}>
-            {`${t("Code expires in")} ${clock(secondsTo(link.expires_at, now))}`}
-          </Txt>
+          </Notice>
           <Problem text={problem} />
-          <Actions>
-            {link.deep_link && (
-              <SheetButton
-                label={<WithBank text={t("Open the {bank} app")} />}
-                fill={C.purple}
-                onClick={() => {
-                  window.location.href = link.deep_link;
-                }}
-                testId="wallet-flow-link-open-app"
-              />
-            )}
-            {/* The guide: open `web_url` exactly as given, and only when it is set.
-                A new tab keeps this sheet open, so it still sees the approval. */}
-            {link.web_url && /^https:\/\//i.test(link.web_url) && (
-              <SheetButton
-                label={<WithBank text={t("Open the {bank} website")} />}
-                fill={C.inkSoft}
-                onClick={() => {
-                  window.open(link.web_url,"_blank", "noopener,noreferrer");
-                }}
-                testId="wallet-flow-link-open-web"
-              />
-            )}
-          </Actions>
+          {(link.deep_link || (link.web_url && /^https:\/\//i.test(link.web_url))) && (
+            <Txt center size={12} mt={16}>
+              {t("Or try direct link to")}
+            </Txt>
+          )}
+          {link.deep_link && (
+            <SmallAction
+              label={<WithBank text={t("Open the {bank} app")} />}
+              onClick={() => {
+                window.location.href = link.deep_link;
+              }}
+              testId="wallet-flow-link-open-app"
+            />
+          )}
+          {/* The guide: open `web_url` exactly as given, and only when it is set.
+              A new tab keeps this sheet open, so it still sees the approval. */}
+          {link.web_url && /^https:\/\//i.test(link.web_url) && (
+            <SmallAction
+              label={<WithBank text={t("Open the {bank} website")} />}
+              onClick={() => {
+                window.open(link.web_url, "_blank", "noopener,noreferrer");
+              }}
+              testId="wallet-flow-link-open-web"
+            />
+          )}
+          <div className="shrink-0" style={{ height: 35 }} />
         </>
       )}
 
       {link?.status === "active" && (
         <>
-          <Heading>
-            <WithBank text={t("Your {bank} account is linked")} />
-          </Heading>
-          <InfoRow
-            mt={20}
-            label={t("Account name")}
-            testId="wallet-flow-link-name"
-          >
-            {link.masked_name || "—"}
-          </InfoRow>
+          {/* The grey fields of `Home Page – 25`. The backend sends no rdb client ID. */}
+          <GreyField mt={24} label={t("Account name")} testId="wallet-flow-link-name">
+            {link.masked_name ?? ""}
+          </GreyField>
+          <GreyField label={<WithBank text={t("{bank} client ID")} />} />
           {opensLater && (
-            <Para testId="wallet-flow-link-opens">
+            <OrangeNote testId="wallet-flow-link-opens">
               <WithBank
                 text={t("Cash out to {bank} opens on {date}").replace(
                   "{date}",
                   whenText(link.first_payout_allowed_at, locale),
                 )}
               />
-            </Para>
+            </OrangeNote>
           )}
+          <Notice title={<WithBank text={t("Your {bank} account is linked")} />} />
           <Problem text={problem} />
-          <Actions>
-            <SheetButton
-              label={t("Remove link")}
-              fill={busy ? C.hint : C.inkSoft}
-              onClick={busy ? undefined : remove}
-              testId="wallet-flow-link-remove"
-            />
-          </Actions>
+          <SmallAction
+            mt={12}
+            label={`- ${t("Remove link")}`}
+            disabled={busy}
+            onClick={remove}
+            testId="wallet-flow-link-remove"
+          />
         </>
       )}
     </FlowSheet>
@@ -1250,6 +1227,7 @@ export function CashOutStatusSheet({
   const paid = cashOut?.status === "paid";
   const open = cashOut !== null && !paid;
   const final = cashOut ? CASH_OUT_FINAL.has(cashOut.status) : true;
+  const now = useNow(open && cashOut?.status === "pending_approval");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -1294,49 +1272,49 @@ export function CashOutStatusSheet({
     >
       {cashOut && (
         <>
-          <Txt size={16} ml={40} mt={32} style={{ whiteSpace: "pre" }}>
-            <span className="font-bold">{formatAmount(cashOut.amount)}</span>
-            {` ${cashOut.currency_code}`}
-          </Txt>
-          <Txt
-            size={16}
-            weight="medium"
-            ml={40}
-            mt={8}
-            color={cashOut.status === "paid" ? C.purple : final ? C.grey : C.ink}
-            data-pw="wallet-flow-cash-out-status"
-          >
-            <WithBank
-              text={t(CASH_OUT_WORDS[cashOut.status] ?? "Processing…")}
-            />
-          </Txt>
+          {/* The request of `Home Page – 24`: its grey fields, then its note. */}
+          <GreyField mt={24} label={t("Account name")}>
+            {link?.masked_name ?? ""}
+          </GreyField>
+          <FieldPair>
+            <GreyField half label={t("amount")}>
+              {`${formatAmount(cashOut.amount)} ${cashOut.currency_code}`}
+            </GreyField>
+            <GreyField half label={t("Reference")} testId="wallet-flow-cash-out-reference">
+              {cashOut.reference}
+            </GreyField>
+          </FieldPair>
           {cashOut.receipt_number && (
-            <InfoRow mt={20} label={t("Receipt")} testId="wallet-flow-cash-out-receipt">
+            <GreyField label={t("Receipt")} testId="wallet-flow-cash-out-receipt">
               {cashOut.receipt_number}
-            </InfoRow>
+            </GreyField>
           )}
-          <InfoRow label={t("Reference")} testId="wallet-flow-cash-out-reference">
-            {cashOut.reference}
-          </InfoRow>
+          {cashOut.status === "pending_approval" && cashOut.expires_at && (
+            <TimeLeft mt={12} text={withinText(t, secondsTo(cashOut.expires_at, now))} />
+          )}
+          {final ? (
+            <OrangeText testId="wallet-flow-cash-out-status">
+              <WithBank text={t(CASH_OUT_WORDS[cashOut.status] ?? "Processing…")} />
+            </OrangeText>
+          ) : (
+            <Notice testId="wallet-flow-cash-out-status">
+              <WithBank text={t(CASH_OUT_WORDS[cashOut.status] ?? "Processing…")} />
+            </Notice>
+          )}
           <Problem text={problem} />
-          <Actions>
+          <Bottom>
             {cashOut.status === "pending_approval" && (
-              <SheetButton
+              <BackButton
                 label={t("Cancel")}
-                fill={busy ? C.hint : C.inkSoft}
-                onClick={busy ? undefined : cancel}
+                disabled={busy}
+                onClick={cancel}
                 testId="wallet-flow-cash-out-cancel"
               />
             )}
             {final && (
-              <SheetButton
-                label={t("Done")}
-                fill={C.inkSoft}
-                onClick={onClose}
-                testId="wallet-flow-cash-out-done"
-              />
+              <BackButton label={t("Done")} onClick={onClose} testId="wallet-flow-cash-out-done" />
             )}
-          </Actions>
+          </Bottom>
         </>
       )}
     </FlowSheet>

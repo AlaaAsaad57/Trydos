@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 import {
   bankRowsView,
+  receiptFromCashIn,
   receiptFromCashOut,
   receiptFromLine,
 } from "components/DemoApp1/walletView";
@@ -119,5 +120,41 @@ describe("receiptFromCashOut", () => {
   it("leaves the receiver empty with no link", () => {
     const r = receiptFromCashOut(PAID, null, t, "en");
     expect(r.receiver, "no link: the receiver is empty").toBe("");
+  });
+});
+
+describe("receiptFromCashIn", () => {
+  const CREDITED = {
+    reference: "CI-55F02A",
+    status: "credited",
+    channel: "rdb_from_account",
+    pay_mode: "code",
+    currency_code: "USD",
+    amount: "5.00000000",
+    fee: "0.50000000",
+    net: "4.50000000",
+    client_payload: null,
+    expires_at: "2026-12-10T14:30:00Z",
+    paid_at: "2026-12-10T14:20:00Z",
+    clearing_at: null,
+    late_payment: false,
+    failure_reason: null,
+  } as any;
+
+  it("fills the receipt of a top-up that was added: what reached the wallet, its reference, succeeded", () => {
+    const r = receiptFromCashIn(CREDITED, t, "en");
+    expect(r.amount, "the receipt shows the paid amount, not what reached the wallet after the fee").toBe("4.50");
+    expect(r.code, "the currency is missing").toBe("USD");
+    expect(r.reference, "the top-up's reference is missing").toBe("CI-55F02A");
+    expect(r.type, "the type is not receive | Cash Deposit").toBe("receive | Cash Deposit");
+    expect(r.status, "an added top-up does not read succeeded").toBe("succeeded");
+    expect(r.date, "the date is not the time it was paid").toMatch(/^10\.december \| \d\d:\d\d$/);
+  });
+
+  it("leaves empty what a top-up does not carry: the number, the sender and the receiver", () => {
+    const r = receiptFromCashIn(CREDITED, t, "en");
+    expect(r.number, "a top-up has no receipt number, so the number must stay empty").toBe("");
+    expect(r.sender, "the backend sends no sender, so it must stay empty").toBe("");
+    expect(r.receiver, "the backend sends no receiver, so it must stay empty").toBe("");
   });
 });

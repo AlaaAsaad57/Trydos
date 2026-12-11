@@ -1,20 +1,35 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { motion } from "framer-motion";
 import { useDemoNav } from "../Demo1Shell";
-import { C, fill } from "../demo1Layout";
-import { MenuRow, Txt } from "../ui";
+import { C, fill, gapTo, textBottom } from "../demo1Layout";
+import { Icon, Txt } from "../ui";
+import { lineDate, lineLook } from "../walletView";
 import type { XdIconName } from "../../DemoApp/xdIcons";
 import type { DemoKey } from "../../DemoApp/demoKeys";
 import type { WalletCurrency } from "../../DemoApp/demoWallet";
-import { SheetButton, Tab, WithBank } from "./WalletCashOutSheet";
+import { Tab, WithBank } from "./WalletCashOutSheet";
 import {
-  Actions,
+  BackButton,
+  Bottom,
+  CodeHead,
+  DarkButton,
+  GreyField,
+  OrangeNote,
+  RowTag,
+  SmallAction,
+  SmallLine,
+  StateBlock,
+  WayCard,
+  WayInfo,
+  WayRow,
+  WayTile,
+} from "./walletLiveParts";
+import {
   Boxes,
   CASH_OUT_WORDS,
   FlowSheet,
-  Heading,
-  InfoRow,
   Para,
   Problem,
   whenText,
@@ -59,7 +74,9 @@ const MENU: { tool: WalletTool | "link"; icon: XdIconName; size: 18 | 30; label:
 
 /**
  * Under the statement of the real wallet: "Load more" and the old wallet's
- * history (`include_legacy`), then the menu of the wallet's own pages.
+ * history (`include_legacy`) as the small actions of `Home Page – 25`, then
+ * the wallet's own pages as a row of actions with a picture over a label, as
+ * Wallet Info draws its actions (`Home Page – 23`).
  */
 export function WalletMenu({ currency }: { currency: WalletCurrency | null }) {
   const { t } = useDemoNav();
@@ -76,112 +93,50 @@ export function WalletMenu({ currency }: { currency: WalletCurrency | null }) {
 
   return (
     <div className="flex flex-col shrink-0" data-pw="wallet-menu">
-      <div
-        className="flex shrink-0 items-center"
-        style={{ marginTop: 12, marginInline: 12, gap: 8 }}
-      >
-        {live.hasMore(currency) && (
-          <SmallButton
-            label={t("Load more")}
-            onClick={busy ? undefined : more}
-            testId="wallet-statement-more"
-          />
-        )}
-        <SmallButton
-          label={t(live.legacy ? "Hide old history" : "Show old history")}
-          onClick={() => live.setLegacy(!live.legacy)}
-          testId="wallet-statement-legacy"
+      {live.hasMore(currency) && (
+        <SmallAction
+          mt={12}
+          label={t("Load more")}
+          disabled={busy}
+          onClick={more}
+          testId="wallet-statement-more"
         />
-      </div>
+      )}
+      <SmallAction
+        mt={8}
+        label={t(live.legacy ? "Hide old history" : "Show old history")}
+        onClick={() => live.setLegacy(!live.legacy)}
+        testId="wallet-statement-legacy"
+      />
 
       <Txt size={11} weight="medium" ml={24} mt={24}>
         {t("Wallet settings")}
       </Txt>
-      {MENU.map((row, i) => (
-        <MenuRow
-          key={row.tool}
-          mt={i === 0 ? 12 : 4}
-          icon={row.icon}
-          iconSize={row.size}
-          label={bank(row.label)}
-          textX={66}
-          testId={`wallet-menu-${row.tool}`}
-          onClick={() =>
-            row.tool === "link" ? live.openLink() : live.openTool(row.tool)
-          }
-        />
-      ))}
+      <div
+        className="grid shrink-0"
+        style={{ gridTemplateColumns: "repeat(3, 1fr)", rowGap: 20, marginTop: 16, marginInline: 20 }}
+      >
+        {MENU.map((row) => (
+          <motion.button
+            key={row.tool}
+            type="button"
+            data-pw={`wallet-menu-${row.tool}`}
+            onClick={() =>
+              row.tool === "link" ? live.openLink() : live.openTool(row.tool)
+            }
+            whileTap={{ scale: 0.96 }}
+            className="flex flex-col items-center shrink-0 cursor-pointer"
+          >
+            <div className="flex items-center justify-center" style={{ height: 30 }}>
+              <Icon name={row.icon} />
+            </div>
+            <Txt center size={11} mt={8} style={{ whiteSpace: "normal" }}>
+              {bank(row.label)}
+            </Txt>
+          </motion.button>
+        ))}
+      </div>
       <div className="shrink-0" style={{ height: 40 }} />
-    </div>
-  );
-}
-
-/** A small grey button, 32 tall: "Load more", "Show old history". */
-function SmallButton({
-  label,
-  onClick,
-  testId,
-}: {
-  label: string;
-  onClick?: () => void;
-  testId: string;
-}) {
-  return (
-    <button
-      type="button"
-      data-pw={testId}
-      onClick={onClick}
-      className="shrink-0 cursor-pointer"
-      style={{
-        height: 32,
-        padding: "0 14px",
-        borderRadius: 10,
-        background: C.field,
-        border: `1px solid ${C.line}`,
-        fontSize: 12,
-        color: onClick ? C.ink : C.hint,
-      }}
-    >
-      {label}
-    </button>
-  );
-}
-
-/** A grey box 12 px from both edges, as a statement line. */
-function Card({
-  children,
-  mt = 8,
-  onClick,
-  muted = false,
-  testId,
-}: {
-  children: React.ReactNode;
-  mt?: number;
-  onClick?: () => void;
-  muted?: boolean;
-  testId: string;
-}) {
-  return (
-    <div
-      data-pw={testId}
-      role={onClick ? "button" : undefined}
-      tabIndex={onClick ? 0 : undefined}
-      onClick={onClick}
-      onKeyDown={(e) => {
-        if (onClick && (e.key === "Enter" || e.key === " ")) onClick();
-      }}
-      className={`flex flex-col shrink-0 ${onClick ? "cursor-pointer" : ""}`}
-      style={{
-        marginTop: mt,
-        marginInline: 20,
-        borderRadius: 15,
-        background: C.card,
-        border: `1px solid ${C.line}`,
-        padding: "10px 12px",
-        opacity: muted ? 0.55 : 1,
-      }}
-    >
-      {children}
     </div>
   );
 }
@@ -225,21 +180,36 @@ const limits = (channel: WalletChannel) =>
  */
 const METHODS_CURRENCY = "USD";
 
+/** The way the design draws as the trydos | rdb card; the other ways are tiles. */
+const BRAND_WAY = "rdb";
+
+/** The channel a way's card speaks for: the first usable one, else the first. */
+const mainChannel = (way: WalletMethod) =>
+  way.channels?.find((channel) => channel.usable) ?? way.channels?.[0] ?? null;
+
 /**
- * The ways to cash in and to cash out, as the backend lists them: each tile
- * with its words and its state, and each of its channels with its limits,
- * its fee, and whether it can be used now (`usable`).
+ * The ways to cash in and to cash out, drawn with the parts of `Home Page –
+ * 22` (owner's rule, 2026-12-11: the design's parts first):
+ *   - the rdb way is the trydos | rdb card: "Recommended" when the backend
+ *     recommends it (`is_recommended`), and the pill under the brand reads
+ *     badge . limits . commission (a fee of 0 is "No commission");
+ *   - every other way is a 125 px tile, "Soon available" when it is not open;
+ *   - the grey card under them shows the chosen way: its name, its
+ *     `info_text` (empty when the backend sends none), one 366 x 38 row per
+ *     channel, and "More Info" (`more_info_url`).
  */
 function MethodsSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t } = useDemoNav();
   const [direction, setDirection] = useState<MethodDirection>("cash_in");
   const [tiles, setTiles] = useState<WalletMethod[] | null>(null);
+  const [chosen, setChosen] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
     let gone = false;
     setTiles(null);
+    setChosen(null);
     setProblem(null);
     api.getMethods(direction, METHODS_CURRENCY).then((res) => {
       if (gone) return;
@@ -251,12 +221,24 @@ function MethodsSheet({ open, onClose }: { open: boolean; onClose: () => void })
     };
   }, [open, direction]);
 
-  const fee = (channel: WalletChannel) =>
-    channel.fee_type === "none" || !channel.fee
-      ? t("No fee")
+  /** "No commission" (no fee, or 0), "1.50% Commission", "0.50 USD Commission". */
+  const commission = (channel: WalletChannel) =>
+    channel.fee_type === "none" || !channel.fee || Number(channel.fee) === 0
+      ? t("No commission")
       : channel.fee_type === "percent"
-        ? `${t("Fee")} ${formatAmount(channel.fee)}%`
-        : `${t("Fee")} ${formatAmount(channel.fee)} ${METHODS_CURRENCY}`;
+        ? `${formatAmount(channel.fee)}% ${t("Commission")}`
+        : `${formatAmount(channel.fee)} ${METHODS_CURRENCY} ${t("Commission")}`;
+
+  /** Limits . commission of a channel, with the currency asked for. */
+  const terms = (channel: WalletChannel) =>
+    [limits(channel) && `${limits(channel)} ${METHODS_CURRENCY}`, commission(channel)]
+      .filter(Boolean)
+      .join(" . ");
+
+  const brand = tiles?.find((way) => way.code === BRAND_WAY) ?? null;
+  const others = tiles?.filter((way) => way.code !== BRAND_WAY) ?? [];
+  const shown =
+    tiles?.find((way) => way.code === chosen) ?? brand ?? others[0] ?? null;
 
   return (
     <FlowSheet
@@ -282,6 +264,7 @@ function MethodsSheet({ open, onClose }: { open: boolean; onClose: () => void })
         <Tab
           chosen={direction === "cash_out"}
           fill={C.card}
+          chosenFill={C.yellow}
           ml={4}
           onClick={() => setDirection("cash_out")}
           testId="wallet-tool-methods-out"
@@ -291,85 +274,83 @@ function MethodsSheet({ open, onClose }: { open: boolean; onClose: () => void })
       </div>
       <Problem text={problem} />
       {tiles === null && !problem && <Para mt={24}>{t("Please wait…")}</Para>}
-      {tiles?.map((tile) => (
-        <Card key={tile.code} mt={12} testId={`wallet-tool-method-${tile.code}`}>
-          <div className="flex items-center">
-            <Txt size={14} weight="medium">
-              {tile.name}
-            </Txt>
-            {tile.status === "coming_soon" ? (
-              <Tag text={t("Soon available")} color={C.grey} />
-            ) : tile.badge ? (
-              <Tag text={tile.badge} color={C.purple} />
-            ) : null}
-          </div>
-          {(tile.tagline || tile.description) && (
-            <Txt size={12} color={C.grey} mt={4}>
-              {tile.tagline || tile.description}
-            </Txt>
-          )}
-          {tile.channels?.map((channel) => (
-            <div
-              key={channel.code}
-              data-pw={`wallet-tool-channel-${channel.code}`}
-              data-usable={channel.usable ? "true" : "false"}
-              className="flex flex-col"
-              style={{
-                marginTop: 8,
-                paddingTop: 8,
-                borderTop: `1px solid ${C.line}`,
-                opacity: channel.usable ? 1 : 0.5,
-              }}
-            >
-              <div className="flex items-center">
-                <Txt size={13} weight="medium">
-                  {channel.code.split("_").join(" ")}
-                </Txt>
-                {!channel.usable && <Tag text={t("Not available")} color={C.grey} />}
-              </div>
-              <Txt size={12} color={C.grey} mt={2}>
-                {[
-                  limits(channel) && `${limits(channel)} ${METHODS_CURRENCY}`,
-                  fee(channel),
-                  channel.whole_units_only ? t("Whole amounts only") : "",
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </Txt>
-            </div>
+
+      {brand && (
+        <WayCard
+          recommended={!!brand.is_recommended}
+          pill={[brand.badge, mainChannel(brand) && terms(mainChannel(brand)!)]
+            .filter(Boolean)
+            .join(" . ")}
+          onClick={() => setChosen(brand.code)}
+          testId={`wallet-tool-method-${brand.code}`}
+        />
+      )}
+
+      {others.length > 0 && (
+        <div
+          className="flex shrink-0 overflow-x-auto overflow-y-hidden overscroll-x-contain"
+          style={{ marginTop: 8, paddingTop: 1, paddingInline: 20, gap: 8, scrollbarWidth: "none" }}
+        >
+          {others.map((way) => (
+            <WayTile
+              key={way.code}
+              code={way.code}
+              name={way.name}
+              icon={way.icon}
+              soon={way.status !== "active"}
+              chosen={shown?.code === way.code}
+              onClick={() => setChosen(way.code)}
+              testId={`wallet-tool-method-${way.code}`}
+            />
           ))}
-        </Card>
-      ))}
+        </div>
+      )}
+
+      {shown && (
+        <WayInfo
+          title={shown.name}
+          text={shown.info_text ?? ""}
+          testId="wallet-tool-method-info"
+        >
+          {shown.channels?.map((channel) => (
+            <WayRow
+              key={channel.code}
+              muted={!channel.usable}
+              testId={`wallet-tool-channel-${channel.code}`}
+              data={{ "data-usable": channel.usable ? "true" : "false" }}
+            >
+              {`${channel.code.split("_").join(" ")} . ${terms(channel)}`}
+              {!channel.usable && <RowTag>{t("Soon available")}</RowTag>}
+            </WayRow>
+          ))}
+          <WayRow
+            testId="wallet-tool-method-more"
+            onClick={
+              shown.more_info_url && /^https:\/\//i.test(shown.more_info_url)
+                ? () => window.open(shown.more_info_url!, "_blank", "noopener,noreferrer")
+                : undefined
+            }
+          >
+            {t("More Info")}
+          </WayRow>
+        </WayInfo>
+      )}
       <div className="shrink-0" style={{ height: 24 }} />
     </FlowSheet>
   );
 }
 
-/** A small tag after a title. */
-function Tag({ text, color }: { text: string; color: string }) {
-  return (
-    <span
-      className="shrink-0"
-      style={{
-        marginInlineStart: 8,
-        padding: "1px 8px",
-        borderRadius: 8,
-        border: `1px solid ${color}`,
-        color,
-        fontSize: 10,
-      }}
-    >
-      {text}
-    </span>
-  );
-}
-
 // ---------- The cash-out history (`GET wallet/cash-out`) ----------
 
-/** Every cash-out, newest first, page by page. A tap opens its state. */
+/**
+ * Every cash-out, newest first, page by page, as the statement's lines
+ * (`Home Page – 17`): the picture and arrow, "Cash Out" with its date and
+ * reference, the amount and its state. A tap opens its state.
+ */
 function HistorySheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t, locale } = useDemoNav();
   const live = useWalletLive();
+  const language = locale.split("-")[1] || "en";
   const [items, setItems] = useState<CashOut[] | null>(null);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
@@ -409,43 +390,58 @@ function HistorySheet({ open, onClose }: { open: boolean; onClose: () => void })
         </Para>
       )}
       {items?.map((item, i) => (
-        <Card
+        <div
           key={item.reference}
-          mt={i === 0 ? 24 : 8}
+          data-pw={`wallet-tool-history-${item.reference}`}
+          role="button"
+          tabIndex={0}
           onClick={() => live?.showCashOut(item)}
-          testId={`wallet-tool-history-${item.reference}`}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") live?.showCashOut(item);
+          }}
+          className="flex items-start shrink-0 cursor-pointer"
+          style={{
+            marginTop: i === 0 ? 24 : 6,
+            marginInline: 12,
+            height: 50,
+            borderRadius: 15,
+            background: C.card,
+          }}
         >
-          <div className="flex items-center">
-            <Txt size={14} style={{ whiteSpace: "pre" }}>
-              <span className="font-bold">{formatAmount(item.amount)}</span>
-              {` ${item.currency_code}`}
+          <div className="flex flex-col shrink-0" style={{ marginLeft: 12 }}>
+            <Icon name={lineLook("cash_out").icon} mt={8} />
+            <Icon name="arrowUp" mt={28 - (8 + 16)} ml={1} />
+          </div>
+          <div className="flex flex-col shrink-0" style={{ marginLeft: 8 }}>
+            <Txt size={13} weight="medium" mt={gapTo(0, 21, 13)}>
+              {t(lineLook("cash_out").title)}
             </Txt>
-            <Txt size={11} color={C.grey} className="ml-auto">
-              {whenText(item.created_at, locale)}
+            <Txt size={11} mt={gapTo(textBottom(21, 13), 39, 11)} style={{ whiteSpace: "pre" }}>
+              <span className="font-light">{lineDate(item.created_at, language)}</span>
+              {` | ${item.reference}`}
             </Txt>
           </div>
-          <Txt
-            size={12}
-            mt={4}
-            color={item.status === "paid" ? C.purple : C.grey}
-          >
-            <WithBank text={t(CASH_OUT_WORDS[item.status] ?? "Processing…")} />
-          </Txt>
-          <Txt size={11} color={C.grey} mt={2}>
-            {`${t("Reference")} ${item.reference}`}
-          </Txt>
-        </Card>
+          <div className="flex flex-col items-end shrink-0 ml-auto" style={{ marginRight: 12 }}>
+            <Txt size={13} weight="light" mt={gapTo(0, 21, 13)} style={{ whiteSpace: "pre" }}>
+              <span className="font-medium">{formatAmount(item.amount)}</span>
+              {` ${item.currency_code === "USD" ? "$" : item.currency_code}`}
+            </Txt>
+            <Txt size={11} weight="light" mt={gapTo(textBottom(21, 13), 39, 11)} style={{ whiteSpace: "pre" }}>
+              <WithBank text={t(CASH_OUT_WORDS[item.status] ?? "Processing…")} />
+            </Txt>
+          </div>
+        </div>
       ))}
-      <Actions>
-        {items && items.length < total && (
-          <SheetButton
-            label={t("Load more")}
-            fill={busy ? C.hint : C.inkSoft}
-            onClick={busy ? undefined : () => load(page + 1)}
-            testId="wallet-tool-history-more"
-          />
-        )}
-      </Actions>
+      {items && items.length < total && (
+        <SmallAction
+          mt={12}
+          label={t("Load more")}
+          disabled={busy}
+          onClick={() => load(page + 1)}
+          testId="wallet-tool-history-more"
+        />
+      )}
+      <div className="shrink-0" style={{ height: 35 }} />
     </FlowSheet>
   );
 }
@@ -453,9 +449,11 @@ function HistorySheet({ open, onClose }: { open: boolean; onClose: () => void })
 // ---------- The trusted devices (`GET` / `DELETE wallet/devices`) ----------
 
 /**
- * Every device, newest first: this browser marked, the 72 h cash-out wait of
- * a new one, "Remove" on an active one, and "Trust this device" when this
- * browser is not one yet.
+ * Every device, newest first, as the grey fields of `Home Page – 25`: the
+ * device and when it was trusted, "This device" or "Removed" as a tag, the
+ * 72 h cash-out wait of a new one as the orange note of `– 27`, and
+ * "- Remove" (the small action of `– 25`) on an active one. "Trust this
+ * device" when this browser is not one yet.
  */
 function DevicesSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t, locale } = useDemoNav();
@@ -504,50 +502,47 @@ function DevicesSheet({ open, onClose }: { open: boolean; onClose: () => void })
           device.cooling_until &&
           new Date(device.cooling_until).getTime() > Date.now();
         return (
-          <Card
+          <div
             key={device.id}
-            mt={i === 0 ? 24 : 8}
-            muted={!active}
-            testId={`wallet-tool-device-${device.id}`}
+            data-pw={`wallet-tool-device-${device.id}`}
+            className="flex flex-col shrink-0"
+            style={{ marginTop: i === 0 ? 24 : 16, opacity: active ? 1 : 0.55 }}
           >
-            <div className="flex items-center">
-              <Txt size={14} weight="medium">
-                {device.label || device.platform}
-              </Txt>
-              {mine && <Tag text={t("This device")} color={C.purple} />}
-              {!active && <Tag text={t("Removed")} color={C.grey} />}
-              {active && (
-                <button
-                  type="button"
-                  data-pw={`wallet-tool-device-remove-${device.id}`}
-                  disabled={busy}
-                  onClick={() => remove(device.id)}
-                  className="shrink-0 cursor-pointer"
-                  style={{ marginInlineStart: "auto", color: C.red, fontSize: 13 }}
-                >
-                  {t("Remove")}
-                </button>
-              )}
-            </div>
-            <Txt size={11} color={C.grey} mt={4}>
+            <GreyField
+              mt={0}
+              label={
+                <>
+                  {device.label || device.platform}
+                  {mine && <RowTag>{t("This device")}</RowTag>}
+                  {!active && <RowTag>{t("Removed")}</RowTag>}
+                </>
+              }
+            >
               {`${device.platform} · ${whenText(device.registered_at, locale)}`}
-            </Txt>
+            </GreyField>
             {waiting && (
-              <Txt size={11} color={C.orange} mt={2}>
+              <OrangeNote mt={8}>
                 {t("For your safety, cash out opens on {date}.").replace(
                   "{date}",
                   whenText(device.cooling_until, locale),
                 )}
-              </Txt>
+              </OrangeNote>
             )}
-          </Card>
+            {active && (
+              <SmallAction
+                label={`- ${t("Remove")}`}
+                disabled={busy}
+                onClick={() => remove(device.id)}
+                testId={`wallet-tool-device-remove-${device.id}`}
+              />
+            )}
+          </div>
         );
       })}
-      <Actions>
+      <Bottom>
         {live && !live.trusted && (
-          <SheetButton
+          <DarkButton
             label={t("Trust this device")}
-            fill={C.purple}
             onClick={() => {
               onClose();
               live.ready(() => undefined);
@@ -555,7 +550,7 @@ function DevicesSheet({ open, onClose }: { open: boolean; onClose: () => void })
             testId="wallet-tool-devices-trust"
           />
         )}
-      </Actions>
+      </Bottom>
     </FlowSheet>
   );
 }
@@ -671,14 +666,9 @@ function ChangePinSheet({ open, onClose }: { open: boolean; onClose: () => void 
     >
       {words[step] && (
         <>
-          <Heading>{t("verification !")}</Heading>
-          <Txt size={16} weight="medium" ml={40} mt={12}>
-            {t(words[step])}
-          </Txt>
+          <CodeHead title={t("verification !")} under={t(words[step])} />
           {(step === "new" || step === "resetPin") && (
-            <Para mt={8} color={C.grey}>
-              {t("6 digits that are not easy to guess.")}
-            </Para>
+            <SmallLine color={C.grey}>{t("6 digits that are not easy to guess.")}</SmallLine>
           )}
           <Boxes
             id={`pin-${step}`}
@@ -695,8 +685,8 @@ function ChangePinSheet({ open, onClose }: { open: boolean; onClose: () => void 
               data-pw="wallet-tool-pin-forgot"
               disabled={busy}
               onClick={forgot}
-              className="shrink-0 self-center cursor-pointer"
-              style={{ marginTop: 20, fontSize: 14, color: C.blue }}
+              className="shrink-0 self-start cursor-pointer"
+              style={{ marginTop: 20, marginLeft: 40, fontSize: 12, color: C.blue }}
             >
               {t("Forgot your PIN?")}
             </button>
@@ -705,15 +695,10 @@ function ChangePinSheet({ open, onClose }: { open: boolean; onClose: () => void 
       )}
       {step === "done" && (
         <>
-          <Heading>{t("Your PIN is changed")}</Heading>
-          <Actions>
-            <SheetButton
-              label={t("Done")}
-              fill={C.inkSoft}
-              onClick={onClose}
-              testId="wallet-tool-pin-done"
-            />
-          </Actions>
+          <StateBlock icon="shieldSafe" title={t("Your PIN is changed")} />
+          <Bottom>
+            <BackButton label={t("Done")} onClick={onClose} testId="wallet-tool-pin-done" />
+          </Bottom>
         </>
       )}
     </FlowSheet>
@@ -764,35 +749,35 @@ function LegalNameSheet({ open, onClose }: { open: boolean; onClose: () => void 
       title={t("My legal name")}
       testId="wallet-tool-name"
     >
-      <InfoRow mt={24} label={t("Full name (Exact ID)")} testId="wallet-tool-name-value">
-        {full ?? profile?.legal_name_masked ?? "—"}
-      </InfoRow>
-      <InfoRow label={t("Status")} testId="wallet-tool-name-status">
+      {/* The name field of Wallet Info (`Home Page – 23`): its eye shows the full name. */}
+      <GreyField
+        mt={24}
+        label={t("Full name (Exact ID)")}
+        mark={
+          profile?.legal_name_locked && full === null
+            ? { onClick: busy ? undefined : reveal, testId: "wallet-tool-name-reveal" }
+            : undefined
+        }
+        testId="wallet-tool-name-value"
+      >
+        {full ?? profile?.legal_name_masked ?? ""}
+      </GreyField>
+      <GreyField label={t("Status")} testId="wallet-tool-name-status">
         {t(NAME_STATUS[profile?.legal_name_status ?? "none"] ?? "Not set")}
-      </InfoRow>
+      </GreyField>
       {profile?.legal_name_script && (
-        <InfoRow label={t("Script")} testId="wallet-tool-name-script">
+        <GreyField label={t("Script")} testId="wallet-tool-name-script">
           {t(profile.legal_name_script === "arabic" ? "Arabic letters" : "Latin letters")}
-        </InfoRow>
+        </GreyField>
       )}
-      <InfoRow label={t("Trydos client ID")} testId="wallet-tool-name-client">
-        {profile?.client_number_display ?? "—"}
-      </InfoRow>
+      <GreyField label={t("Trydos client ID")} testId="wallet-tool-name-client">
+        {profile?.client_number_display ?? ""}
+      </GreyField>
       <Problem text={problem} />
-      <Actions>
-        {profile?.legal_name_locked ? (
-          full === null && (
-            <SheetButton
-              label={t("Show full name")}
-              fill={busy ? C.hint : C.inkSoft}
-              onClick={busy ? undefined : reveal}
-              testId="wallet-tool-name-reveal"
-            />
-          )
-        ) : (
-          <SheetButton
+      <Bottom>
+        {!profile?.legal_name_locked && (
+          <DarkButton
             label={t("Add your legal name")}
-            fill={C.purple}
             onClick={() => {
               onClose();
               live?.setupName();
@@ -800,7 +785,7 @@ function LegalNameSheet({ open, onClose }: { open: boolean; onClose: () => void 
             testId="wallet-tool-name-add"
           />
         )}
-      </Actions>
+      </Bottom>
     </FlowSheet>
   );
 }

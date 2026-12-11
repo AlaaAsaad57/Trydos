@@ -18,6 +18,7 @@ import WalletReceipt, { RECEIPT_GLASS } from "./WalletReceipt";
 import { useWalletLive } from "../walletLiveContext";
 import { CurrencyMark, iconOf } from "../CurrencyMark";
 import type { ReceiptView } from "../walletView";
+import { OrangeNote } from "./walletLiveParts";
 import { WalletMenu } from "./WalletLiveTools";
 
 /**
@@ -181,9 +182,10 @@ export default function WalletScreen() {
       {/* The backend's words when the wallet cannot be used (switched off,
           a phone not verified). */}
       {live?.notice && (
-        <Txt size={12} color={C.grey} ml={24} mt={8} data-pw="wallet-notice">
+        // The orange note of `Home Page – 20` (owner's rule: the design's parts first).
+        <OrangeNote mt={8} testId="wallet-notice">
           {live.notice}
-        </Txt>
+        </OrangeNote>
       )}
 
       {/* The page column clips the cards that wait beside the screen. */}

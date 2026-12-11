@@ -14,6 +14,9 @@ vi.mock("components/DemoApp1/Demo1Shell", () => ({
 }));
 vi.mock("components/DemoApp1/ui", () => ({
   Txt: ({ children, "data-pw": pw }: any) => <span data-pw={pw}>{children}</span>,
+  Box: ({ children, "data-pw": pw }: any) => <div data-pw={pw}>{children}</div>,
+  Icon: () => null,
+  Stroke: () => null,
   MenuRow: ({ label, onClick, testId }: any) => (
     <button data-pw={testId} onClick={onClick}>
       {label}
@@ -28,6 +31,7 @@ vi.mock("components/DemoApp1/screens/WalletCashOutSheet", async (importOriginal)
       {label}
     </button>
   ),
+  Brand: () => null,
   Tab: ({ children, onClick, testId }: any) => (
     <button data-pw={testId} onClick={onClick}>
       {children}
@@ -169,50 +173,110 @@ describe("the ways to pay", () => {
     { code: "crypto", name: "Crypto", status: "coming_soon", channels: [] },
   ];
 
-  it("lists each tile and channel, with limits, fee, and what cannot be used", async () => {
-    (api.getMethods as any).mockResolvedValue(ok(tiles));
+  // The rule (owner, 2026-12-11): the design's parts first (XD `Home Page – 22`).
+  // The rdb way is the trydos | rdb card: "Recommended" when the backend
+  // recommends it, and its pill reads badge . limits . commission.
+  it("draws the rdb way as the design's card, with Recommended and badge . limits . commission", async () => {
+    (api.getMethods as any).mockResolvedValue(
+      ok([{ ...tiles[0], is_recommended: true, badge: "Easy . Fast" }, tiles[1]]),
+    );
     open("methods");
 
-    await waitFor(() => expect(q("wallet-tool-method-rdb"), "the RDB tile is missing").not.toBeNull());
+    await waitFor(() => expect(q("wallet-tool-method-rdb"), "the trydos | rdb card is missing").not.toBeNull());
     expect((api.getMethods as any).mock.calls[0], "the ways to cash in were not asked for in dollars").toEqual([
       "cash_in",
       "USD",
     ]);
-    const usable = q("wallet-tool-channel-rdb_from_account")!;
-    expect(usable.dataset.usable, "a usable channel is drawn as not usable").toBe("true");
-    expect(usable.textContent, "the channel's limits or fee are missing").toContain("1 – 2,000 USD · No fee");
-    const closed = q("wallet-tool-channel-rdb_counter_deposit")!;
-    expect(closed.dataset.usable, "a channel that cannot be used is drawn as usable").toBe("false");
-    expect(closed.textContent, "a closed channel does not say so").toContain("Not available");
-    expect(closed.textContent, "the percent fee or the whole-amounts rule is missing").toContain(
-      "Fee 1.50% · Whole amounts only",
-    );
-    expect(q("wallet-tool-method-crypto")!.textContent, "a coming-soon tile does not say so").toContain(
-      "Soon available",
+    expect(q("wallet-tool-method-rdb-recommended"), "a recommended way has no Recommended tag").not.toBeNull();
+    expect(q("wallet-tool-method-rdb-pill")?.textContent, "the pill does not read badge . limits . commission").toBe(
+      "Easy . Fast . 1 – 2,000 USD . No commission",
     );
   });
 
-  it("labels a channel of several currencies with the currency it asked for only", async () => {
-    // The core backend answers min, max and fee in the currency asked for (USD),
-    // even when the channel also serves SYP.
+  it("shows no Recommended for a way the backend does not recommend, and a pill without a badge", async () => {
     (api.getMethods as any).mockResolvedValue(
       ok([
         {
           code: "rdb",
           name: "RDB",
           status: "active",
+          is_recommended: false,
+          badge: null,
           channels: [
-            { code: "rdb_to_account", usable: true, min: "1", max: "2000", fee_type: "fixed", fee: "0.5", currencies: ["SYP", "USD"], whole_units_only: false },
+            { code: "rdb_to_account", usable: true, min: "1", max: "10", fee_type: "fixed", fee: "0.5", currencies: ["SYP", "USD"], whole_units_only: false },
           ],
         },
       ]),
     );
     open("methods");
 
-    await waitFor(() => expect(q("wallet-tool-channel-rdb_to_account"), "the RDB channel is missing").not.toBeNull());
-    const line = q("wallet-tool-channel-rdb_to_account")!.textContent;
-    expect(line, "the USD limits or the USD fee are not labelled USD").toContain("1 – 2,000 USD · Fee 0.50 USD");
-    expect(line, "the USD amounts are labelled with SYP too").not.toContain("SYP");
+    await waitFor(() => expect(q("wallet-tool-method-rdb"), "the trydos | rdb card is missing").not.toBeNull());
+    expect(q("wallet-tool-method-rdb-recommended"), "a way that is not recommended has the Recommended tag").toBeNull();
+    // The core backend answers min, max and fee in the currency asked for (USD),
+    // even when the channel also serves SYP.
+    expect(q("wallet-tool-method-rdb-pill")?.textContent, "the pill does not read limits . commission in USD").toBe(
+      "1 – 10 USD . 0.50 USD Commission",
+    );
+  });
+
+  it("reads a fee of 0 as No commission", async () => {
+    (api.getMethods as any).mockResolvedValue(
+      ok([
+        {
+          code: "rdb",
+          name: "RDB",
+          status: "active",
+          channels: [{ code: "rdb_to_account", usable: true, min: "1", max: "10", fee_type: "fixed", fee: "0.00000000", currencies: ["USD"], whole_units_only: false }],
+        },
+      ]),
+    );
+    open("methods");
+
+    await waitFor(() => expect(q("wallet-tool-method-rdb-pill"), "the pill is missing").not.toBeNull());
+    expect(q("wallet-tool-method-rdb-pill")!.textContent, "a fee of 0 is not read as No commission").toBe(
+      "1 – 10 USD . No commission",
+    );
+  });
+
+  it("lists the chosen way's channels in the grey card, with Soon available on one that cannot be used", async () => {
+    (api.getMethods as any).mockResolvedValue(ok(tiles));
+    open("methods");
+
+    await waitFor(() => expect(q("wallet-tool-channel-rdb_from_account"), "the rdb channel is missing").not.toBeNull());
+    const usable = q("wallet-tool-channel-rdb_from_account")!;
+    expect(usable.dataset.usable, "a usable channel is drawn as not usable").toBe("true");
+    expect(usable.textContent, "the channel's limits or commission are missing").toContain(
+      "rdb from account . 1 – 2,000 USD . No commission",
+    );
+    const closed = q("wallet-tool-channel-rdb_counter_deposit")!;
+    expect(closed.dataset.usable, "a channel that cannot be used is drawn as usable").toBe("false");
+    expect(closed.textContent, "a channel that cannot be used has no Soon available tag").toContain("Soon available");
+    expect(closed.textContent, "the percent commission is missing").toContain("1.50% Commission");
+  });
+
+  it("draws the other ways as tiles, Soon available when not open, and a tap shows that way", async () => {
+    (api.getMethods as any).mockResolvedValue(
+      ok([
+        tiles[0],
+        {
+          code: "crypto",
+          name: "Crypto",
+          status: "coming_soon",
+          info_text: "Pay with USDT",
+          channels: [{ code: "crypto_usdt", usable: false, min: "1", max: "500", fee_type: "none", fee: null, currencies: ["USD"], whole_units_only: true }],
+        },
+      ]),
+    );
+    open("methods");
+
+    await waitFor(() => expect(q("wallet-tool-method-crypto"), "the crypto tile is missing").not.toBeNull());
+    expect(q("wallet-tool-method-crypto-soon"), "a way that is not open has no Soon available tag").not.toBeNull();
+    expect(q("wallet-tool-method-rdb-soon"), "an open way has the Soon available tag").toBeNull();
+    fireEvent.click(q("wallet-tool-method-crypto")!);
+    expect(q("wallet-tool-method-info")?.textContent, "a tap on the crypto tile did not show the crypto way").toContain(
+      "Pay with USDT",
+    );
+    expect(q("wallet-tool-channel-crypto_usdt"), "the crypto way's channel is not listed").not.toBeNull();
   });
 
   it("asks for the ways to cash out on the other tab", async () => {
@@ -254,7 +318,7 @@ describe("the cash-out history", () => {
     expect(
       q("wallet-tool-history-CO-1")!.textContent,
       "a refused cash-out's words got the bank's name added at their end",
-    ).toContain("Not sent, the money is back in your walletReference CO-1");
+    ).toMatch(/Not sent, the money is back in your wallet$/);
     expect((api.getCashOuts as any).mock.calls[1], "the second page was not asked for").toEqual([{ page: 2 }]);
     expect(q("wallet-tool-history-more"), "Load more stays after the last page").toBeNull();
 
