@@ -13,7 +13,6 @@ vi.mock("services/wallet/core/api", () => ({
 
 import * as api from "services/wallet/core/api";
 import {
-  moreThan,
   toCards,
   toEntries,
   useWalletData,
@@ -62,10 +61,47 @@ describe("the wallet's balance cards", () => {
     expect(cards[0].code, "the dollar card lost its currency code").toBe("USD");
   });
 
-  it("leaves out a currency the design has no card for", () => {
-    expect(toCards([balance("EUR", "10")]), "a card was drawn for a currency the design lacks").toEqual(
-      [],
-    );
+  // The owner's rule (2026-12-10): every currency the backend returns is shown.
+  it("gives a card to every currency the backend returns", () => {
+    const cards = toCards([balance("USD", "1"), balance("SYP", "2"), balance("EUR", "3")]);
+    const codes = cards.map((c) => c.code);
+    expect(codes, "the backend returned USD, so USD needs a card").toContain("USD");
+    expect(codes, "the backend returned SYP, so SYP needs a card").toContain("SYP");
+    expect(codes, "the backend returned EUR, so EUR needs a card").toContain("EUR");
+  });
+
+  it("keeps the backend's order", () => {
+    const cards = toCards([balance("EUR", "3"), balance("USD", "1")]);
+    expect(cards[0]?.code, "the first card is not the backend's first currency").toBe("EUR");
+    expect(cards[1]?.code, "the second card is not the backend's second currency").toBe("USD");
+  });
+
+  it("keeps the design card for a currency the design draws", () => {
+    const [usd] = toCards([balance("USD", "1")]);
+    expect(usd.icon, "the dollar card lost the design's dollar picture").toBe("dollarWhite");
+    expect(usd.symbol, "a design card must not get a text symbol").toBeUndefined();
+    expect(usd.text, "a design card must keep the design's own words").toBeUndefined();
+  });
+
+  it("names a currency with no design card from Intl", () => {
+    const [eur] = toCards([balance("EUR", "3")], "en", (k) => k);
+    expect(eur.currency, "the card's currency id is the code in small letters").toBe("eur");
+    expect(eur.symbol, "the EUR card shows the euro sign in place of a picture").toBe("€");
+    expect(eur.text?.name, "the EUR card is named by Intl").toBe("Euro");
+    expect(eur.text?.total, "the line above the cards names EUR").toBe("your total EUR balance");
+    expect(eur.text?.list, "the list title names EUR").toBe("All EUR Transactions");
+  });
+
+  it("never names a currency in Latin Kurdish", () => {
+    const [eur] = toCards([balance("EUR", "3")], "ku", (k) => k);
+    expect(eur.text?.name, "the app's Kurdish is Sorani; Intl's ku is Latin Kurmanji").not.toBe("ewro");
+    expect(eur.text?.name, "the Kurdish card has no name at all").toBeTruthy();
+  });
+
+  it("falls back to the code when Intl has no name", () => {
+    const [odd] = toCards([balance("XTS", "3")], "ckb", (k) => k);
+    expect(odd.text?.name, "a currency with no Intl name must still be named").toBeTruthy();
+    expect(odd.symbol, "a currency with no Intl symbol must still show a mark").toBeTruthy();
   });
 });
 
@@ -92,6 +128,21 @@ describe("the wallet's statement lines", () => {
     expect(entry.note, "the order number is missing").toBe("#512");
   });
 
+  it("writes USD lines with the design's $ unit", () => {
+    const [entry] = toEntries([line()], "en");
+    expect(entry.unit, "the design writes a dollar line as 1000 $").toBe("$");
+  });
+
+  it("writes a line of a currency with no design unit with its code", () => {
+    const [entry] = toEntries([line({ currency_code: "EUR" })], "en");
+    expect(entry.unit, "an EUR line must name its currency").toBe("EUR");
+  });
+
+  it("opens a receipt from every line", () => {
+    const [entry] = toEntries([line()], "en");
+    expect(entry.receipt, "a tap on a real line must open the receipt (– 18)").toBe(true);
+  });
+
   it("greys a line that is still clearing and says when it is free", () => {
     const [entry] = toEntries(
       [line({ clearing_at: "2026-03-05T13:59:00Z" })],
@@ -102,13 +153,6 @@ describe("the wallet's statement lines", () => {
     expect(entry.muted, "a clearing line is not grey").toBe(true);
     expect(entry.status, "a clearing line does not say it is waiting").toBe("Waiting Due in");
     expect(entry.due?.month, "the clearing month is missing").toContain("2026");
-  });
-});
-
-describe("comparing a cash-out amount with what can leave", () => {
-  it("is more only when it is more", () => {
-    expect(moreThan("25.01", "25.00000000"), "a cent over was not caught").toBe(true);
-    expect(moreThan("25", "25.00000000"), "the whole amount was refused").toBe(false);
   });
 });
 
@@ -146,6 +190,36 @@ describe("paging the statement", () => {
       "the second page's line is missing or out of order",
     ).toEqual(["2", "1", "3"]);
     expect(result.current.hasMore("usd"), "a full statement still offers more").toBe(false);
+  });
+
+  it("shows no card when the backend returns no currency", async () => {
+    (api.getBalances as any).mockResolvedValue(ok([]));
+    (api.getStatement as any).mockResolvedValue(page([], 0));
+    const { result } = renderHook(() => useWalletData("en", "off"));
+    await waitFor(() => expect(result.current.loading, "the first load never ended").toBe(false));
+
+    expect(result.current.cards, "no currency from the backend must mean no card").toEqual([]);
+    expect(api.getBalance, "the wallet asked for USD on its own; it must show only what the backend returns").not.toHaveBeenCalled();
+  });
+
+  it("reads the statement of a currency with no design card", async () => {
+    (api.getBalances as any).mockResolvedValue(ok([balance("EUR", "3")]));
+    (api.getStatement as any).mockResolvedValue(page([1], 1));
+    const { result } = renderHook(() => useWalletData("en", "off"));
+    await waitFor(() => expect(result.current.loading, "the first load never ended").toBe(false));
+
+    expect((api.getStatement as any).mock.calls[0]?.[0], "the EUR statement was not asked for").toBe("EUR");
+    expect(result.current.entriesFor("eur")[0]?.id, "the EUR line is missing").toBe("1");
+  });
+
+  it("finds a line's receipt by its id", async () => {
+    (api.getStatement as any).mockResolvedValue(page([1], 1));
+    const { result } = renderHook(() => useWalletData("en", "off"));
+    await waitFor(() => expect(result.current.loading, "the first load never ended").toBe(false));
+
+    const receipt = result.current.receiptFor("1", (k) => k, "en");
+    expect(receipt?.amount, "the receipt of line 1 has the wrong amount").toBe("25.00");
+    expect(result.current.receiptFor("nope", (k) => k, "en"), "an unknown line has a receipt").toBeNull();
   });
 
   it("asks again from page 1 with the old history when it is turned on", async () => {

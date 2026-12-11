@@ -1,11 +1,14 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { useDemoNav } from "../Demo1Shell";
 import { useDemoDataMaybe } from "../../DemoApp/DemoData";
 import { useWalletLive } from "../walletLiveContext";
+import { markOf } from "../CurrencyMark";
 import CustomQRCode from "components/Login/Enhanced/ui/CustomQRCode";
+import * as api from "services/wallet/core/api";
+import { isRefusal } from "services/wallet/core/types";
 import {
   C,
   SHEET,
@@ -88,8 +91,24 @@ export default function WalletInfoSheet({
         phone: live.profile?.phone_masked ?? "",
       }
     : (demo?.profile ?? { clientId: "", name: "", phone: "" });
+  /**
+   * The real wallet's eye (the design's eye beside the name): the full legal
+   * name from the core backend, until the eye is tapped again or the sheet
+   * closes. A refusal keeps the masked name.
+   */
+  const [fullName, setFullName] = useState<string | null>(null);
+  useEffect(() => {
+    if (!open) setFullName(null);
+  }, [open]);
+  const toggleName = async () => {
+    if (fullName !== null) return setFullName(null);
+    const res = await api.revealLegalName();
+    if (!isRefusal(res) && res.data?.legal_name) setFullName(res.data.legal_name);
+  };
   // The file shows a client with a name; a new demo client has none yet.
-  const name = live ? profile.name : profile.name || WALLET_RECIPIENT.name;
+  const name = live
+    ? (fullName ?? profile.name)
+    : profile.name || WALLET_RECIPIENT.name;
 
   const act = (id: (typeof ACTIONS)[number]["id"]) => {
     if (id === "copy")
@@ -117,7 +136,7 @@ export default function WalletInfoSheet({
         <SheetTitle
           top={TOP}
           icon="qrDark"
-          mark={balance.mark}
+          mark={markOf(balance)}
           label={t("Wallet Info")}
         />
         <Txt
@@ -185,6 +204,7 @@ export default function WalletInfoSheet({
             label={t("Trydos client Name")}
             testId="demo-wallet-info-name"
             mark
+            onMark={live ? toggleName : undefined}
           >
             {name}
           </InfoField>
@@ -266,6 +286,7 @@ export function InfoField({
   children,
   medium = false,
   mark = false,
+  onMark,
   testId,
 }: {
   mt: number;
@@ -274,6 +295,8 @@ export function InfoField({
   /** The file writes the ID and the phone number Medium, the name Regular. */
   medium?: boolean;
   mark?: boolean;
+  /** The real wallet only: the eye is a button. */
+  onMark?: () => void;
   testId: string;
 }) {
   return (
@@ -301,8 +324,19 @@ export function InfoField({
           {children}
         </Txt>
       </div>
-      {mark && (
+      {mark && !onMark && (
         <Icon name="eyeGrey" mt={20 - 8} style={{ marginLeft: "auto" }} />
+      )}
+      {mark && onMark && (
+        <button
+          type="button"
+          data-pw={`${testId}-eye`}
+          onClick={onMark}
+          className="shrink-0 cursor-pointer"
+          style={{ marginLeft: "auto", marginTop: 20 - 8, padding: 0 }}
+        >
+          <Icon name="eyeGrey" />
+        </button>
       )}
     </Box>
   );

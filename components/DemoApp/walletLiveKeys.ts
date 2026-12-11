@@ -9,6 +9,11 @@
 
 /** Labels, titles and states: English shows them with a capital on every word. */
 export const WALLET_LIVE_LABELS = [
+  // The receipt of a real line or cash-out (`Home Page – 18`): money out.
+  "send",
+  // The cards of a currency the design has no card for (`{currency}` = its code).
+  "your total {currency} balance",
+  "All {currency} Transactions",
   "Linked",
   "Not linked",
   "Waiting for approval",

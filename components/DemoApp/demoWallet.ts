@@ -9,10 +9,24 @@ import type { XdIconName } from "./xdIcons";
  * The titles and the statuses are the app's own words, so they are keys.
  */
 
-export type WalletCurrency = "usd" | "syp";
+/**
+ * The design draws USD and SYP. The real wallet shows every currency the core
+ * backend returns, so any other code (in small letters) is a currency too.
+ */
+export type WalletCurrency = "usd" | "syp" | (string & {});
 
 export type WalletBalance = {
   currency: WalletCurrency;
+  /**
+   * The real wallet only, for a currency the design has no card for: its sign
+   * ("€"), drawn as text in place of `icon` and `mark`.
+   */
+  symbol?: string;
+  /**
+   * The real wallet only, for a currency the design has no card for: the
+   * words already in the page's language, in place of `name`, `total`, `list`.
+   */
+  text?: { name: string; total: string; list: string };
   icon: XdIconName;
   /** The currency's mark beside a sheet's title, 20 px. */
   mark: XdIconName;

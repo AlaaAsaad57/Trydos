@@ -5,7 +5,7 @@ For the backend team and the testers. Date: 2026-12-02.
 The web app now uses the wallet endpoints of `trydos-wallet-app-integration.md`
 (`/api/v1/customer/wallet/…` on the core backend), in the new design.
 
-- **Branch:** `ticket/wallet-rdb-s2-s5` (cut from `development`).
+- **Branch:** `development` (merged from `ticket/wallet-rdb-s2-s5` on 2026-12-07). It stays on `development` only: it is a test tool for the backend team.
 - **Not built:** section 12 of the guide ("Not now": branches, deposit card, deposit
   requests, counter cash-out).
 
@@ -49,10 +49,6 @@ buttons answer `wallet_disabled`, `method_disabled` or `step_up_unavailable`.
 The card opens the wallet page. Its address is **`/sy-en/settings/wallet`**
 (locally: `http://localhost:3000/sy-en/settings/wallet`), so you can also open it
 directly.
-
-> The small balance on the "RDB Wallet" card still comes from the old wallet
-> service (`WALLET_BACKEND_URL`), not from the new wallet. It may show "--" or a
-> different amount. The wallet page shows the real balance.
 
 ### What is on the wallet page
 
@@ -266,6 +262,11 @@ balance.
 This part compares the real wallet at `/settings/wallet` with the XD boards. The
 `/demo` wallet did not change: it still matches the design and uses the mock data.
 
+**Rule since 2026-12-11:** where the XD file has a board, the real wallet draws the
+board. A field the backend does not send shows **empty**: the row stays, with no
+value, and is never hidden or guessed. The screens with no board are listed in
+`docs/wallet-screens-needing-design.md`.
+
 ### 3.1 Built, but not in the design
 
 The XD file has no board for these. They are built from the wallet sheets' own
@@ -292,16 +293,15 @@ parts:
 
 | Board | Design | Real wallet now |
 |---|---|---|
-| **– 11 / – 17**, balance cards | a USD card and an SYP card | only the currencies the backend returns; today USD only |
+| **– 11 / – 17**, balance cards | a USD card and an SYP card | a card for every currency the backend returns, in its order; none when it returns none. USD and SYP use the design's cards; another currency (for example EUR) uses the same layout with its sign (`€`). Today the backend returns USD only |
 | **– 11 / – 17**, card amount | one amount | `available_for_spend`; what can be cashed out shows only in the cash-out form |
-| **– 11 / – 17**, statement lines | titles such as "Cash Deposit" and "Cash in request"; a note ("Jamilya Center Office 20019rf"); statuses Success, Blocked, Waiting | the title comes from `entry_type`; the note is only the order number (`#5120`); the only status is "Waiting Due in", for money still clearing, because the backend sends no status, note or reference (question 8) |
-| **– 26**, "From My rdb", first row | "rdb client ID: 100-708 American dollars" | "rdb Account" with the link state (masked name, "Waiting for approval" or "Not linked"); a tap opens the link screen |
-| **– 26**, phone and name rows | the phone and the full name | `phone_masked`, and the masked RDB or legal name |
-| **– 26**, the tab it opens on | "Cash Deposit" | "From My rdb" |
-| **– 35 / – 36**, "To My rdb" form | the app's own number keypad; "Available 1000 USD" in the field's label line; an "Edit" look when saved; the button shows only when the form is ready; an orange line and "Enter Amount" when the amount is too big (– 20) | a new form: the phone's own keyboard; "Available 100.50 USD" on a line under the field; no "Edit" look; the button is always there, grey until ready; "Your Balance Is Insufficient" in orange when the amount is too big |
+| **– 11 / – 17**, statement lines | titles such as "Cash Deposit" and "Cash in request"; a note ("Jamilya Center Office 20019rf"); statuses Success, Blocked, Waiting; "1000 $" | the title comes from `entry_type`; the note is only the order number (`#5120`); the only status is "Waiting Due in", for money still clearing, because the backend sends no status, note or reference (question 8). The amount is written as the design writes it ("25.00 $") |
+| **– 32**, "From My rdb", rows | "rdb Client ID 100-708 American Dollars", the phone, the full name | the design's rows. **rdb Client ID is empty**: the backend sends none. The phone is `phone_masked`, the name `legal_name_masked`. The link is reached from "My rdb Account" in the menu, or by a cash-out with no link |
+| **– 32**, the tab it opens on | "Cash Deposit" | "From My rdb" (the cash deposit is not open yet) |
+| **– 35 / – 36 / – 20**, "To My rdb" form | the design's form | the design's own form, with the same keyboard as `/demo`. "Available" is `available_for_cash_out`, and the too-big state (– 20) uses it too. **rdb Client ID is empty**. The "Cash Withdrawal" tab shows "Soon available" |
 | **– 19 / – 21**, the cash-out form's first tab | "Cash Withdrawal" | "To My rdb" |
 | **– 23**, Wallet Info QR | a drawn QR picture | a real QR of the client number; the format is our choice (question 11) |
-| **– 23**, Wallet Info name, ID and phone | the demo client | `legal_name_masked`, `client_number_display`, `phone_masked` |
+| **– 23**, Wallet Info name, ID and phone | the demo client | `legal_name_masked`, `client_number_display`, `phone_masked`. The design's eye beside the name shows the full legal name (`GET wallet/profile/legal-name`); a second tap masks it again |
 | **All boards**, English words | Apple's title or sentence style | a capital on every word ("Waiting For Payment…"); the English style work is on `ui-migrations` only |
 | **All boards**, Arabic and Kurdish | right to left | left to right; the right-to-left work (Stage 5a) is on `ui-migrations` only |
 
@@ -316,12 +316,21 @@ parts:
 | **– 33 / – 34 / – 37 / – 38 / – 39**, crypto top-up | network, fee, code, safety rules | the crypto tile does nothing; there is no backend for it |
 | **– 22 / – 21**, Sham Cash, Syriatel Cash, Irsal tiles | tiles | drawn, but a tap does nothing (the same on `/demo`) |
 | **– 22 / – 21**, "Available branches" and "More Info" | buttons | drawn, but a tap does nothing (the same on `/demo`) |
-| **– 18**, the receipt | opens from a statement line | not reachable: a real line has no receipt; the cash-out receipt number shows on the cash-out state screen instead |
 | **– 23**, "request" and "download" | actions | do nothing; "copy" and "share" work, with the client number |
 | **– 11 / – 17**, the eye beside "Your Total Balance" | hides the balance | drawn, but does nothing (the same on `/demo`) |
 | **– 22**, the Visa / Mastercard tile | "Soon Available" | the same, still "Soon Available" |
 
-### 3.4 Two more points
+### 3.4 The receipt (– 18)
+
+- **Every statement line opens the receipt.** A line has a date, an amount and a
+  type; its number, reference, status, sender and receiver are **empty**, because the
+  backend sends none (question 8). With no number, the QR's place stays empty.
+- **A paid cash-out to rdb is shown on the same receipt**: rdb's receipt number (and
+  its QR), the date, the reference, the amount, "send | Cash Out", "succeeded", and
+  the linked rdb account as the receiver. The other cash-out states keep the
+  hand-built screen.
+
+### 3.5 Two more points
 
 - **Loading, empty and error states have no boards.** While the wallet loads, the
   cards and the lines are empty, as decided before (D-33). A refusal shows the

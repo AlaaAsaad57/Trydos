@@ -7,6 +7,8 @@ import { C, WINDOW_COVER, fill, gapTo, lineBox, textBottom, top } from "../demo1
 import { Box, Icon, Layer, Txt, fromCentre } from "../ui";
 import type { XdIconName } from "../../DemoApp/xdIcons";
 import { WALLET_RECEIPT } from "../../DemoApp/demoWallet";
+import CustomQRCode from "components/Login/Enhanced/ui/CustomQRCode";
+import type { ReceiptView } from "../walletView";
 
 /**
  * Receipt — XD `Home Page – 18`. A white card 406 x 568 at (12, 149) with
@@ -35,12 +37,29 @@ export const RECEIPT_GLASS = "blur(15.37px) brightness(1.0041)";
 export default function WalletReceipt({
   open,
   onClose,
+  view,
 }: {
   open: boolean;
   onClose: () => void;
+  /**
+   * The real wallet's receipt: a field the core backend does not send is an
+   * empty string, and its cell stays on the card, empty. With no `view` the
+   * receipt is the design's own (/demo).
+   */
+  view?: ReceiptView;
 }) {
   const { t } = useDemoNav();
-  const receipt = WALLET_RECEIPT;
+  const receipt: ReceiptView = view ?? {
+    number: WALLET_RECEIPT.number,
+    date: WALLET_RECEIPT.date,
+    reference: WALLET_RECEIPT.reference,
+    amount: WALLET_RECEIPT.amount,
+    code: WALLET_RECEIPT.code,
+    type: `${t("receive")} | ${t("Cash Deposit")}`,
+    status: t("succeeded"),
+    sender: WALLET_RECEIPT.sender,
+    receiver: `${WALLET_RECEIPT.receiver} ${t("wallet")} ${WALLET_RECEIPT.code}`,
+  };
   return (
     <AnimatePresence>
       {open && (
@@ -108,11 +127,28 @@ export default function WalletReceipt({
                 {t("receipt")}
               </Txt>
               {/* The code at x 180, kept at that distance from the card's centre. */}
-              <Icon
-                name="receiptQr"
-                mt={277 - textBottom(255, 40)}
-                style={{ marginLeft: fromCentre(180 - 12, 406) }}
-              />
+              {view ? (
+                // The real receipt: a code of its number, in the drawn code's
+                // 69.72 px box; the box stays empty when there is no number.
+                <div
+                  data-pw="demo-wallet-receipt-qr-room"
+                  className="shrink-0"
+                  style={{
+                    marginTop: 277 - textBottom(255, 40),
+                    marginLeft: fromCentre(180 - 12, 406),
+                    width: 69.72,
+                    height: 69.72,
+                  }}
+                >
+                  {view.number && <CustomQRCode value={view.number} size={69.72} />}
+                </div>
+              ) : (
+                <Icon
+                  name="receiptQr"
+                  mt={277 - textBottom(255, 40)}
+                  style={{ marginLeft: fromCentre(180 - 12, 406) }}
+                />
+              )}
               <Txt
                 center
                 nudge={0.5}
@@ -154,16 +190,17 @@ export default function WalletReceipt({
                   testId="type"
                   marks={["receiptCash", "receiptArrow"]}
                 >
-                  {`${t("receive")} | ${t("Cash Deposit")}`}
+                  {receipt.type}
                 </Cell>
                 <Cell
                   w={126}
                   ml={4}
                   label={t("Status")}
                   testId="status"
-                  marks={["receiptDone"]}
+                  // No "done" mark beside an empty status.
+                  marks={receipt.status ? ["receiptDone"] : undefined}
                 >
-                  {t("succeeded")}
+                  {receipt.status}
                 </Cell>
               </div>
               <div
@@ -179,7 +216,7 @@ export default function WalletReceipt({
                 style={{ marginTop: 4, marginLeft: 12, width: fill(12) }}
               >
                 <Cell w={382} label={t("Receiver")} testId="receiver">
-                  {`${receipt.receiver} ${t("wallet")} ${receipt.code}`}
+                  {receipt.receiver}
                 </Cell>
               </div>
 
@@ -214,7 +251,7 @@ export default function WalletReceipt({
                   off={0.5}
                   testId="demo-wallet-receipt-share"
                   onClick={() => {
-                    if (navigator.share)
+                    if (receipt.number && navigator.share)
                       navigator.share({ text: receipt.number }).catch(() => {});
                   }}
                 />

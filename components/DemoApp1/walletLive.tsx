@@ -75,6 +75,7 @@ export function WalletLiveProvider({ children }: { children: React.ReactNode }) 
   const data = useWalletData(
     language,
     t("The wallet is not available right now"),
+    t,
   );
   const [message, setMessage] = useState<string | null>(null);
   const [setup, setSetup] = useState<Setup | null>(null);
@@ -249,6 +250,7 @@ export function WalletLiveProvider({ children }: { children: React.ReactNode }) 
       />
       <CashOutStatusSheet
         cashOut={cashOut}
+        link={data.link}
         onChange={(next) => {
           setCashOut(next);
           if (next.status !== lastOut.current) data.reload();

@@ -43,8 +43,11 @@ import {
   RequestReady,
   type WithdrawalRequest,
 } from "./WalletWithdrawalRequest";
-import { LiveCashOutForm } from "./WalletLiveSheets";
+import { SoonLine } from "./WalletLiveSheets";
+import { bankRowsView, type BankRowsView } from "../walletView";
+import { formatAmount } from "services/wallet/core/money";
 import { useWalletLive } from "../walletLiveContext";
+import { CurrencyMark, markOf, type CurrencyMarkValue } from "../CurrencyMark";
 
 /**
  * Cash Out — XD `Home Page – 21` (the ways to cash out), `– 19`, `– 20`,
@@ -143,7 +146,7 @@ export function SheetTitle({
   top: number;
   icon: XdIconName;
   /** The currency's mark. */
-  mark: XdIconName;
+  mark: CurrencyMarkValue;
   label: string;
   /** Bold on every sheet but the ways to cash in (`Home Page – 22`): Medium. */
   weight?: "bold" | "medium";
@@ -160,7 +163,7 @@ export function SheetTitle({
     >
       <div className="flex items-start">
         <Icon name={icon} ml={24} />
-        <Icon name={mark} mt={5} ml={58 - (24 + 30)} />
+        <CurrencyMark value={mark} color={C.ink} mt={5} ml={58 - (24 + 30)} />
       </div>
       <Txt size={24} weight={weight} as="h2" style={offCentre(nudge)}>
         {label}
@@ -169,7 +172,7 @@ export function SheetTitle({
   );
 }
 
-function Title({ top, mark }: { top: number; mark: XdIconName }) {
+function Title({ top, mark }: { top: number; mark: CurrencyMarkValue }) {
   const { t } = useDemoNav();
   return (
     <SheetTitle top={top} icon="cashOutBig" mark={mark} label={t("Cash Out")} />
@@ -199,8 +202,30 @@ export default function WalletCashOutSheet({
    */
   const [hold, setHold] = useState<number | null>(null);
   const held = step === "form" ? hold : null;
-  /** The real wallet (null on /demo) draws its own form: S5, to the linked RDB account. */
+  /**
+   * The real wallet (null on /demo): the design's form, opened on "To My rdb",
+   * with what can leave the wallet and the cash-out to the linked rdb account
+   * (S5). The cash tab is not open yet.
+   */
   const live = useWalletLive();
+  /** When "Withdrawal To rdb" last started a cash-out: a double tap starts one. */
+  const lastSend = useRef(0);
+  const liveForm = live
+    ? {
+        startTab: "bank" as const,
+        // 2 decimals with no thousands comma: the form reads a comma as the
+        // decimal point, as the design writes "1000".
+        available: formatAmount(live.cashOutMax(balance.currency)).replace(/,/g, ""),
+        rows: bankRowsView(live.profile),
+        cashTab: <SoonLine testId="wallet-cash-out-cash-soon" />,
+        onBank: () => {
+          const now = Date.now();
+          if (live.busy || now - lastSend.current < 1500) return;
+          lastSend.current = now;
+          live.cashOut(amount, balance.currency);
+        },
+      }
+    : {};
 
   const request: WithdrawalRequest = {
     amount,
@@ -208,7 +233,7 @@ export default function WalletCashOutSheet({
   };
   const head = (
     <>
-      <Title top={TOP.form} mark={balance.mark} />
+      <Title top={TOP.form} mark={markOf(balance)} />
       <Brand size={24} mt={gapTo(TOP.form + 24 + lineBox(24), 180, 24)} />
     </>
   );
@@ -259,11 +284,11 @@ export default function WalletCashOutSheet({
             transition={{ duration: 0.15 }}
           >
             {step === "ways" && (
-              <Ways mark={balance.mark} onPick={() => setStep("form")} />
+              <Ways mark={markOf(balance)} onPick={() => setStep("form")} />
             )}
-            {step === "form" && live && <LiveCashOutForm balance={balance} />}
-            {step === "form" && !live && (
+            {step === "form" && (
               <Form
+                {...liveForm}
                 balance={balance}
                 amount={amount}
                 setAmount={setAmount}
@@ -321,7 +346,7 @@ export default function WalletCashOutSheet({
  *   - the grey card 390 x 188 at (20, 707) with its two 366 x 38 buttons.
  * The lines of the cards and the tiles sit ON the edge (XD's centre stroke).
  */
-function Ways({ mark, onPick }: { mark: XdIconName; onPick: () => void }) {
+function Ways({ mark, onPick }: { mark: CurrencyMarkValue; onPick: () => void }) {
   const { t } = useDemoNav();
   const top = TOP.ways;
   return (
@@ -656,6 +681,11 @@ function Form({
   onHold,
   onNow,
   onRequest,
+  startTab = "cash",
+  available,
+  rows,
+  onBank,
+  cashTab,
 }: {
   balance: WalletBalance;
   amount: string;
@@ -668,12 +698,23 @@ function Form({
   onNow: () => void;
   /** "Withdrawal Request": on to the code (`Home Page – 101`). */
   onRequest: () => void;
+  // The real wallet only (/demo gives none of these, and draws the file):
+  /** The tab the form opens on. */
+  startTab?: "cash" | "bank";
+  /** What can leave the wallet (`available_for_cash_out`); the card's amount by default. */
+  available?: string;
+  /** The rows of "To My rdb" from the core backend; empty values stay empty. */
+  rows?: BankRowsView;
+  /** "Withdrawal To rdb": the cash-out. */
+  onBank?: () => void;
+  /** Drawn under the tabs in place of the cash tab's fields. */
+  cashTab?: React.ReactNode;
 }) {
   const { t } = useDemoNav();
   const top = TOP.form;
   const [active, setActive] = useState<InUse>(null);
   /** The chosen tab: cash from a center, or to the client's own account. */
-  const [tab, setTab] = useState<"cash" | "bank">("cash");
+  const [tab, setTab] = useState<"cash" | "bank">(startTab);
   const toBank = tab === "bank";
   /** The authorized recipient is part of the cash tab only. */
   const named = toBank ? null : authorized;
@@ -753,7 +794,13 @@ function Form({
   /** The amount field was empty when it last went into use. */
   const [fromEmpty, setFromEmpty] = useState(false);
   /** `Home Page – 20`: more than the balance holds. */
-  const short = toNumber(amount) > toNumber(balance.amount);
+  const most = available ?? balance.amount;
+  const short = toNumber(amount) > toNumber(most);
+  // The rows of "To My rdb": the file's client, or the real wallet's own.
+  const bankId = toBank && rows ? rows.clientId : WALLET_BANK_ACCOUNT.id;
+  const phone =
+    toBank && rows ? rows.phone.replace(/^\+\s*/, "") : WALLET_RECIPIENT.phone;
+  const name = toBank && rows ? rows.name : WALLET_RECIPIENT.name;
   /** The look of `– 27` and `– 29`: `#FCFCFC`, "Edit" in the label. */
   const saved = amount !== "" && !typing && !short;
   const complete = !named || (named.phone !== "" && named.name.trim() !== "");
@@ -830,7 +877,7 @@ function Form({
 
   return (
     <>
-      <Title top={top} mark={balance.mark} />
+      <Title top={top} mark={markOf(balance)} />
       <Brand size={24} mt={gapTo(top + 24 + lineBox(24), 180, 24)} />
 
       {/* The two tabs share the row's width, 4 px apart: 193 each on a
@@ -876,6 +923,10 @@ function Form({
         testId={FORM_UNDER}
         minHeight={ready ? BOARD_END - (213 + 28) : undefined}
       >
+        {!toBank && cashTab ? (
+          cashTab
+        ) : (
+        <>
         {toBank && (
           <Recipient
             mt={245 - (213 + 28)}
@@ -883,10 +934,14 @@ function Form({
             testId="demo-wallet-bank-id"
           >
             {/* The number ends at x 81, the currency starts at 91. */}
-            <span className="font-medium">{WALLET_BANK_ACCOUNT.id}</span>
-            <span style={{ marginLeft: 91 - 81 }}>
-              {t(WALLET_BANK_ACCOUNT.currency[balance.currency])}
-            </span>
+            {bankId && (
+              <>
+                <span className="font-medium">{bankId}</span>
+                <span style={{ marginLeft: 91 - 81 }}>
+                  {WALLET_BANK_ACCOUNT.currency[balance.currency] ? t(WALLET_BANK_ACCOUNT.currency[balance.currency]) : ""}
+                </span>
+              </>
+            )}
           </Recipient>
         )}
         <Recipient
@@ -904,13 +959,17 @@ function Form({
           testId="demo-wallet-recipient-phone"
         >
           {/* "+" Bold at x 32, the number from x 44. */}
-          <span
-            className="font-bold inline-block"
-            style={{ minWidth: 44 - 32 }}
-          >
-            +
-          </span>
-          {WALLET_RECIPIENT.phone}
+          {phone && (
+            <>
+              <span
+                className="font-bold inline-block"
+                style={{ minWidth: 44 - 32 }}
+              >
+                +
+              </span>
+              {phone}
+            </>
+          )}
         </Recipient>
         <Recipient
           mt={4}
@@ -929,7 +988,7 @@ function Form({
           // in use.
           mark={!toBank && active === null}
         >
-          {WALLET_RECIPIENT.name}
+          {name}
         </Recipient>
 
         {toBank ? null : authorized ? (
@@ -1114,7 +1173,7 @@ function Form({
                   style={{ width: 398 - 291, whiteSpace: "pre" }}
                 >
                   {`${t("Available")} `}
-                  <span className="font-medium">{balance.amount}</span>
+                  <span className="font-medium">{most}</span>
                   {` ${balance.code}`}
                 </Txt>
               </>
@@ -1266,6 +1325,7 @@ function Form({
                 label={<WithBank text={t("Withdrawal To {bank}")} />}
                 nudge={0.5}
                 fill={C.inkSoft}
+                onClick={onBank}
                 testId="demo-wallet-withdraw-bank"
               />
             )}
@@ -1279,6 +1339,8 @@ function Form({
             className="shrink-0"
             style={{ height: end - room }}
           />
+        )}
+        </>
         )}
       </Under>
 
@@ -1341,7 +1403,7 @@ function Scan({
   const thanks = t("Thank you.");
   return (
     <>
-      <Title top={top} mark={balance.mark} />
+      <Title top={top} mark={markOf(balance)} />
       <Brand size={24} mt={gapTo(top + 24 + lineBox(24), 180, 24)} />
 
       <Under

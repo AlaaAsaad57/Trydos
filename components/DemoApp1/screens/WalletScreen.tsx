@@ -16,6 +16,8 @@ import WalletCashOutSheet from "./WalletCashOutSheet";
 import WalletInfoSheet from "./WalletInfoSheet";
 import WalletReceipt, { RECEIPT_GLASS } from "./WalletReceipt";
 import { useWalletLive } from "../walletLiveContext";
+import { CurrencyMark, iconOf } from "../CurrencyMark";
+import type { ReceiptView } from "../walletView";
 import { WalletMenu } from "./WalletLiveTools";
 
 /**
@@ -90,13 +92,16 @@ const CARD_SHADOW =
 const AMOUNT_SHADOW = "0 3px 3px rgba(0, 0, 0, 0.5)";
 
 export default function WalletScreen() {
-  const { t, back } = useDemoNav();
+  const { t, back, locale } = useDemoNav();
+  const language = locale.split("-")[1] || "en";
   /** The grown card's place in the row, or null for the two cards side by side (`Home Page – 11`). */
   const [grown, setGrown] = useState<number | null>(null);
   const [cashIn, setCashIn] = useState(false);
   const [cashOut, setCashOut] = useState(false);
   const [info, setInfo] = useState(false);
   const [receipt, setReceipt] = useState(false);
+  /** The real wallet's receipt of the tapped line; undefined on /demo. */
+  const [receiptView, setReceiptView] = useState<ReceiptView | undefined>();
   /** True while the row is being slid, so the slide's end is not read as a tap. */
   const sliding = useRef(false);
   /** The row the cards sit in: as wide as the page column. */
@@ -146,7 +151,11 @@ export default function WalletScreen() {
               />
             </>
           )}
-          <WalletReceipt open={receipt} onClose={() => setReceipt(false)} />
+          <WalletReceipt
+            open={receipt}
+            onClose={() => setReceipt(false)}
+            view={receiptView}
+          />
         </>
       }
     >
@@ -165,7 +174,7 @@ export default function WalletScreen() {
             transition: "min-width 0.35s",
           }}
         >
-          {t(balance ? balance.total : "your total balance")}
+          {balance?.text?.total ?? t(balance ? balance.total : "your total balance")}
         </Txt>
         <Icon name="eyeHidden" />
       </div>
@@ -261,7 +270,7 @@ export default function WalletScreen() {
       </div>
 
       <Txt size={11} weight="medium" ml={24} data-pw="demo-wallet-list-title">
-        {t(balance ? balance.list : "All Transactions")}
+        {balance?.text?.list ?? t(balance ? balance.list : "All Transactions")}
       </Txt>
 
       <AnimatePresence initial={false}>
@@ -277,7 +286,19 @@ export default function WalletScreen() {
             <EntryRow
               entry={entry}
               mt={i === 0 ? 287 - textBottom(272, 11) : 4}
-              onOpen={entry.receipt ? () => setReceipt(true) : undefined}
+              onOpen={
+                !entry.receipt
+                  ? undefined
+                  : live
+                    ? () => {
+                        // Every real line opens the design's receipt (– 18).
+                        const view = live.receiptFor(entry.id, t, language);
+                        if (!view) return;
+                        setReceiptView(view);
+                        setReceipt(true);
+                      }
+                    : () => setReceipt(true)
+              }
             />
           </motion.div>
         ))}
@@ -345,14 +366,14 @@ function BalanceCard({
       transition={GROW}
     >
       <div className="flex flex-col shrink-0">
-        <Icon name={balance.icon} />
+        <CurrencyMark value={iconOf(balance)} color={C.white} />
         <Txt
           size={11}
           weight="light"
           color={C.white}
           mt={gapTo(150 + 20, 187, 11)}
         >
-          {t(balance.name)}
+          {balance.text?.name ?? t(balance.name)}
         </Txt>
         <div
           className="flex items-start shrink-0"

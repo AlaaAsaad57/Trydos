@@ -5,23 +5,20 @@ import RdbPinInputs from "components/Login/Enhanced/ui/RdbPinInputs";
 import CustomQRCode from "components/Login/Enhanced/ui/CustomQRCode";
 import { useDemoNav } from "../Demo1Shell";
 import { NATIVE_WALLET_KEYBOARD } from "../../DemoApp/demoKeyboard";
-import { C, SHEET, UNDER_BAR, fill, gapTo, lineBox, textBottom } from "../demo1Layout";
+import { C, SHEET, UNDER_BAR, fill, gapTo, lineBox } from "../demo1Layout";
 import { Field, FieldInput, Sheet, Txt, Under, fromCentre, useCanvasEnd } from "../ui";
 import type { XdIconName } from "../../DemoApp/xdIcons";
 import type { DemoKey } from "../../DemoApp/demoKeys";
 import {
   Brand,
-  Recipient,
   SheetButton,
   SheetTitle,
-  Tab,
   WithBank,
 } from "./WalletCashOutSheet";
-import { WALLET_BRAND, type WalletBalance } from "../../DemoApp/demoWallet";
-import { moreThan } from "../useWalletData";
-import { useWalletLive } from "../walletLiveContext";
 import * as api from "services/wallet/core/api";
-import { formatAmount, isAmount } from "services/wallet/core/money";
+import WalletReceipt from "./WalletReceipt";
+import { receiptFromCashOut } from "../walletView";
+import { formatAmount } from "services/wallet/core/money";
 import {
   registerThisDevice,
   resetPin,
@@ -323,65 +320,6 @@ function Qr({ value, testId }: { value: string; testId: string }) {
   );
 }
 
-// ---------- The account rows of "From My rdb" and "To My rdb" ----------
-
-/**
- * The three rows of the "From My rdb" and "To My rdb" tabs, with the real
- * values: the RDB link (a tap opens the link screen), the shopper's phone,
- * and the name (the RDB account's, or the legal name). In the places the
- * file draws the client ID, phone and name fields (y 245, 304 and 363).
- */
-export function LiveBankRows({ testId }: { testId: string }) {
-  const live = useWalletLive();
-  const { t } = useDemoNav();
-  if (!live) return null;
-  const link = live.link;
-  const state =
-    link?.status === "active"
-      ? link.masked_name || t("Linked")
-      : link?.status === "pending"
-        ? t("Waiting for approval")
-        : t("Not linked");
-  return (
-    <>
-      <div
-        role="button"
-        tabIndex={0}
-        onClick={live.openLink}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === " ") live.openLink();
-        }}
-        className="flex flex-col shrink-0 cursor-pointer"
-        data-pw={`${testId}-link`}
-      >
-        <Recipient
-          mt={245 - (213 + 28)}
-          label={<WithBank text={t("{bank} account")} />}
-          testId={`${testId}-account`}
-        >
-          <span className="font-medium" style={{ color: link ? C.ink : C.blue }}>
-            {state}
-          </span>
-        </Recipient>
-      </div>
-      <Recipient
-        mt={304 - (245 + 55)}
-        label={<WithBank text={t("{bank} client phone number")} />}
-        testId={`${testId}-phone`}
-      >
-        <bdi dir="ltr">{live.profile?.phone_masked ?? ""}</bdi>
-      </Recipient>
-      <Recipient
-        mt={4}
-        label={<WithBank text={t("{bank} client Full name (Exact ID)")} />}
-        testId={`${testId}-name`}
-      >
-        {link?.masked_name ?? live.profile?.legal_name_masked ?? ""}
-      </Recipient>
-    </>
-  );
-}
-
 /** The line a tab shows in place of a way that is not open yet. */
 export function SoonLine({ testId }: { testId: string }) {
   const { t } = useDemoNav();
@@ -389,127 +327,6 @@ export function SoonLine({ testId }: { testId: string }) {
     <Txt center size={14} mt={60} color={C.grey} data-pw={testId}>
       {t("Soon available")}
     </Txt>
-  );
-}
-
-// ---------- The cash-out form of the real wallet ----------
-
-/** The sheet's top on the form step, as `Home Page – 35`. */
-const FORM_TOP = 90;
-
-/**
- * The Cash Out form of the real wallet (`Home Page – 35`, `– 36`): the two
- * tabs, and on "To My rdb" the account rows, the amount and "Withdrawal To
- * rdb". The amount may not be more than `available_for_cash_out`. "Cash
- * Withdrawal" (at a counter) is not open yet.
- *
- * The amount is typed with the phone's own keyboard (`inputMode`), as the
- * profile forms do.
- */
-export function LiveCashOutForm({ balance }: { balance: WalletBalance }) {
-  const { t } = useDemoNav();
-  const live = useWalletLive();
-  const [tab, setTab] = useState<"cash" | "bank">("bank");
-  const [amount, setAmount] = useState("");
-  if (!live) return null;
-  const max = live.cashOutMax(balance.currency);
-  const typed = isAmount(amount);
-  const short = typed && moreThan(amount, max);
-  const ready = typed && !short && !live.busy;
-  const withBank = (key: DemoKey) => t(key).split("{bank}").join(WALLET_BRAND.bank);
-
-  return (
-    <>
-      <SheetTitle
-        top={FORM_TOP}
-        icon="cashOutBig"
-        mark={balance.mark}
-        label={t("Cash Out")}
-      />
-      <Brand size={24} mt={gapTo(FORM_TOP + 24 + lineBox(24), 180, 24)} />
-      <div
-        className="flex shrink-0"
-        style={{
-          marginTop: 213 - textBottom(180, 24),
-          marginLeft: 20,
-          width: fill(20),
-        }}
-      >
-        <Tab
-          chosen={tab === "cash"}
-          fill={C.field}
-          onClick={() => setTab("cash")}
-          testId="wallet-cash-out-tab-cash"
-        >
-          {t("Cash Withdrawal")}
-        </Tab>
-        <Tab
-          chosen={tab === "bank"}
-          fill={C.card}
-          ml={4}
-          onClick={() => setTab("bank")}
-          testId="wallet-cash-out-tab-bank"
-        >
-          <WithBank text={t("To My {bank}")} />
-        </Tab>
-      </div>
-      <Under testId="wallet-cash-out-form-under" minHeight={930 - (213 + 28)}>
-        {tab === "bank" ? (
-          <>
-            <LiveBankRows testId="wallet-cash-out-bank" />
-            <Field
-              mt={422 - (363 + 55)}
-              ml={20}
-              w={fill(20)}
-              label={
-                short
-                  ? t("Your Balance is insufficient")
-                  : withBank("Enter withdrawal amount to your {bank}")
-              }
-              editing
-              testId="wallet-cash-out-amount"
-            >
-              <FieldInput
-                value={amount}
-                placeholder="0"
-                inputMode="decimal"
-                onChange={(v) => setAmount(v.replace(/[^0-9.]/g, ""))}
-                editing
-                color={short ? C.orange : C.ink}
-                testId="wallet-cash-out-amount-input"
-              />
-            </Field>
-            <Txt
-              size={12}
-              ml={32}
-              mt={8}
-              color={short ? C.orange : C.grey}
-              data-pw="wallet-cash-out-available"
-              style={{ whiteSpace: "pre" }}
-            >
-              {`${t("Available")} `}
-              <span className="font-medium">{formatAmount(max)}</span>
-              {` ${balance.code}`}
-            </Txt>
-            <div
-              className="flex flex-col shrink-0 mt-auto"
-              style={{ paddingTop: 8, paddingBottom: 930 - 895 }}
-            >
-              <SheetButton
-                label={<WithBank text={t("Withdrawal To {bank}")} />}
-                fill={ready ? C.inkSoft : C.hint}
-                onClick={
-                  ready ? () => live.cashOut(amount, balance.currency) : undefined
-                }
-                testId="wallet-cash-out-send"
-              />
-            </div>
-          </>
-        ) : (
-          <SoonLine testId="wallet-cash-out-cash-soon" />
-        )}
-      </Under>
-    </>
   );
 }
 
@@ -1417,15 +1234,21 @@ const CASH_OUT_FINAL = new Set(["paid", "rejected", "expired", "cancelled", "not
  */
 export function CashOutStatusSheet({
   cashOut,
+  link,
   onChange,
   onClose,
 }: {
   cashOut: CashOut | null;
+  /** The linked rdb account: the receiver on the receipt of a paid cash-out. */
+  link: RdbLink | null;
   onChange: (next: CashOut) => void;
   onClose: () => void;
 }) {
-  const { t } = useDemoNav();
-  const open = cashOut !== null;
+  const { t, locale } = useDemoNav();
+  const language = locale.split("-")[1] || "en";
+  /** A paid cash-out is shown on the design's receipt (`Home Page – 18`). */
+  const paid = cashOut?.status === "paid";
+  const open = cashOut !== null && !paid;
   const final = cashOut ? CASH_OUT_FINAL.has(cashOut.status) : true;
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -1456,6 +1279,12 @@ export function CashOutStatusSheet({
   };
 
   return (
+    <>
+    <WalletReceipt
+      open={paid}
+      onClose={onClose}
+      view={paid && cashOut ? receiptFromCashOut(cashOut, link, t, language) : undefined}
+    />
     <FlowSheet
       open={open}
       onClose={onClose}
@@ -1511,5 +1340,6 @@ export function CashOutStatusSheet({
         </>
       )}
     </FlowSheet>
+    </>
   );
 }

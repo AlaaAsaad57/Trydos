@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "services/wallet/core/api";
 import { readDeviceKey } from "services/wallet/core/deviceKey";
-import { formatAmount, toUnits } from "services/wallet/core/money";
+import { formatAmount } from "services/wallet/core/money";
 import {
   isRefusal,
   type RdbLink,
@@ -13,7 +13,7 @@ import {
   type WalletProfile,
 } from "services/wallet/core/types";
 import type { DemoKey } from "../DemoApp/demoKeys";
-import type { XdIconName } from "../DemoApp/xdIcons";
+import { lineDate, lineLook, receiptFromLine, type ReceiptView } from "./walletView";
 import {
   WALLET_BALANCES,
   type WalletBalance,
@@ -27,58 +27,81 @@ import {
  * screens get the values in the shapes they already draw: a balance card is
  * a `WalletBalance`, a statement line a `WalletEntry` (demoWallet.ts).
  *
- * The screens draw cards for the two currencies the design has (USD, SYP).
+ * Every currency the backend returns gets a card, in the backend's order: the
+ * design's card for USD and SYP, the same layout with the currency's sign for
+ * any other.
  */
 
 /** The design's card for each currency it draws. */
-const CARD_FOR: Record<WalletCurrency, WalletBalance> = Object.fromEntries(
+const CARD_FOR: Record<string, WalletBalance> = Object.fromEntries(
   WALLET_BALANCES.map((card) => [card.currency, card]),
-) as Record<WalletCurrency, WalletBalance>;
+);
 
-const isDesignCurrency = (code: string): code is WalletCurrency =>
-  code in CARD_FOR;
+/** How the design writes each currency after a statement amount ("1000 $"). */
+const UNIT_FOR: Record<string, string> = { usd: "$", syp: "SYP" };
 
-/**
- * The balance cards: the design's card for each currency, with the amount
- * the shopper can spend (`available_for_spend`). A currency the design has no
- * card for is left out.
- */
-export function toCards(balances: ApiBalance[]): WalletBalance[] {
-  return balances.flatMap((b) => {
-    const currency = b.currency_code.toLowerCase();
-    if (!isDesignCurrency(currency)) return [];
-    return [{ ...CARD_FOR[currency], amount: formatAmount(b.available_for_spend) }];
-  });
+/** Intl's locale for the page's language: the app's Kurdish is Sorani (ckb). */
+const intlLocale = (language: string) => (language === "ku" ? "ckb" : language);
+
+/** The currency's sign ("€"), or its code when Intl has none. */
+function currencySign(code: string, language: string) {
+  try {
+    const part = new Intl.NumberFormat(intlLocale(language), {
+      style: "currency",
+      currency: code,
+      currencyDisplay: "narrowSymbol",
+    })
+      .formatToParts(0)
+      .find((p) => p.type === "currency");
+    return part?.value || code;
+  } catch {
+    return code;
+  }
 }
 
-/** The picture and the title of each kind of statement line. */
-const LINE_LOOK: Record<string, { icon: XdIconName; title: DemoKey }> = {
-  order_payment: { icon: "txOrder", title: "Order Invoice Payment" },
-  order_partial_payment: { icon: "txOrder", title: "Order Invoice Payment" },
-  refund_order_cancelled: { icon: "txRefund", title: "Refund Order" },
-  refund_item_cancelled: { icon: "txRefund", title: "Refund Order" },
-  refund_return: { icon: "txRefund", title: "Refund Order" },
-  order_adjustment_debit: { icon: "txOrder", title: "Adjustment" },
-  order_adjustment_credit: { icon: "txOrder", title: "Adjustment" },
-  adjustment_credit: { icon: "txRequest", title: "Adjustment" },
-  adjustment_debit: { icon: "txRequest", title: "Adjustment" },
-  cash_in: { icon: "txDeposit", title: "Cash In" },
-  cash_in_fee: { icon: "txDeposit", title: "Cash In Fee" },
-  cash_out: { icon: "txWithdrawal", title: "Cash Out" },
-  cash_out_fee: { icon: "txWithdrawal", title: "Cash Out Fee" },
-  opening_balance: { icon: "txRequest", title: "Opening Balance" },
-  reversal: { icon: "txRefund", title: "Reversal" },
-};
+/** The currency's name ("Euro") in the page's language, or its code. */
+function currencyName(code: string, language: string) {
+  try {
+    return (
+      new Intl.DisplayNames([intlLocale(language)], { type: "currency" }).of(code) ||
+      code
+    );
+  } catch {
+    return code;
+  }
+}
 
-/** "03.march", as the design writes a line's date, in the page's language. */
-const lineDate = (iso: string, language: string) => {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  const month = new Intl.DateTimeFormat(language, { month: "long" })
-    .format(date)
-    .toLowerCase();
-  return `${String(date.getDate()).padStart(2, "0")}.${month}`;
-};
+/**
+ * The balance cards, one per currency the backend returns, with the amount
+ * the shopper can spend (`available_for_spend`). USD and SYP keep the design's
+ * card; another currency gets the dollar card's layout with its own sign and
+ * words (`symbol`, `text`).
+ */
+export function toCards(
+  balances: ApiBalance[],
+  language = "en",
+  t: (key: DemoKey) => string = (key) => key,
+): WalletBalance[] {
+  return balances.map((b) => {
+    const code = b.currency_code.toUpperCase();
+    const currency = code.toLowerCase();
+    const amount = formatAmount(b.available_for_spend);
+    const design = CARD_FOR[currency];
+    if (design) return { ...design, amount };
+    return {
+      ...CARD_FOR.usd,
+      currency,
+      code,
+      amount,
+      symbol: currencySign(code, language),
+      text: {
+        name: currencyName(code, language),
+        total: t("your total {currency} balance").split("{currency}").join(code),
+        list: t("All {currency} Transactions").split("{currency}").join(code),
+      },
+    };
+  });
+}
 
 /**
  * The statement lines, newest first, in the design's shape. A line whose
@@ -91,10 +114,7 @@ export function toEntries(
   now = Date.now(),
 ): WalletEntry[] {
   return lines.map((line, i) => {
-    const look = LINE_LOOK[line.entry_type] ?? {
-      icon: "txRequest" as XdIconName,
-      title: "Adjustment" as DemoKey,
-    };
+    const look = lineLook(line.entry_type);
     const credit = line.direction === "credit";
     const clearing = line.clearing_at ? new Date(line.clearing_at) : null;
     const waiting = !!clearing && clearing.getTime() > now;
@@ -107,8 +127,10 @@ export function toEntries(
       date: lineDate(line.created_at, language),
       note: line.order_id ? `#${line.order_id}` : "",
       amount: credit ? amount : `-${amount}`,
-      unit: line.currency_code,
+      unit: UNIT_FOR[line.currency_code.toLowerCase()] ?? line.currency_code,
       latest: i === 0,
+      // Every real line opens the receipt (`Home Page – 18`); its empty fields stay empty.
+      receipt: true,
       muted: waiting,
       ...(waiting && {
         status: "Waiting Due in" as DemoKey,
@@ -166,6 +188,12 @@ export type WalletData = {
   /** Reads the link again (the link screen polls it). */
   reloadLink: () => Promise<RdbLink | null>;
   setProfile: (profile: WalletProfile) => void;
+  /** The receipt of one statement line, by the line's id; null for an unknown id. */
+  receiptFor: (
+    entryId: string,
+    t: (key: DemoKey) => string,
+    language: string,
+  ) => ReceiptView | null;
 };
 
 /** The words to show for a refusal: the backend's, or a plain fallback. */
@@ -175,6 +203,7 @@ export const refusalText = (message: string, fallback: string) =>
 export function useWalletData(
   language: string,
   fallbackNotice: string,
+  t: (key: DemoKey) => string = (key) => key,
 ): WalletData {
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<string | null>(null);
@@ -238,19 +267,10 @@ export function useWalletData(
       return;
     }
     setNotice(null);
-    const list = Array.isArray(bal.data) ? bal.data : [];
-    // A shopper with no wallet yet still sees the dollar card, at zero.
-    const shown = list.length ? list : [];
-    if (!shown.length) {
-      const usd = await api.getBalance("USD");
-      if (usd.ok) shown.push(usd.data);
-    }
+    // Only what the backend returns: no currency, no card (owner, 2026-12-10).
+    const shown = Array.isArray(bal.data) ? bal.data : [];
     setBalances(shown);
-    await loadFirstPages(
-      shown
-        .map((b) => b.currency_code)
-        .filter((code) => isDesignCurrency(code.toLowerCase())),
-    );
+    await loadFirstPages(shown.map((b) => b.currency_code.toUpperCase()));
     if (alive.current) setLoading(false);
   }, [fallbackNotice, reloadLink]);
 
@@ -313,6 +333,17 @@ export function useWalletData(
     balances.find((b) => b.currency_code.toLowerCase() === currency)
       ?.available_for_cash_out ?? "0";
 
+  const receiptFor = (
+    entryId: string,
+    words: (key: DemoKey) => string,
+    lang: string,
+  ) => {
+    const line = Object.values(lines)
+      .flat()
+      .find((l) => String(l.id) === entryId);
+    return line ? receiptFromLine(line, words, lang) : null;
+  };
+
   const trusted =
     !!deviceId &&
     devices.some((d) => d.device_id === deviceId && d.status === "active");
@@ -321,7 +352,7 @@ export function useWalletData(
     loading,
     notice,
     balances,
-    cards: toCards(balances),
+    cards: toCards(balances, language, t),
     entriesFor,
     cashOutMax,
     hasMore,
@@ -336,9 +367,6 @@ export function useWalletData(
     reload,
     reloadLink,
     setProfile,
+    receiptFor,
   };
 }
-
-/** True when `amount` is more than `max` (both the backend's strings). */
-export const moreThan = (amount: string, max: string) =>
-  toUnits(amount) > toUnits(max);
