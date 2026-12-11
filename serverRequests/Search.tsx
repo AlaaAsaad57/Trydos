@@ -14,6 +14,7 @@ import {
   sortSyncColorImagesByFilteredColor,
 } from "services/elastic/helpers";
 import { catalog_index } from "services/elastic/INDEXES";
+import { semanticTextSearch } from "services/elastic/semanticTextSearch";
 import { LogServerError } from "utils/serverErrorReporter";
 // Full path, never a `utils/server` barrel — the barrel reaches the client
 // graph, and this module calls `next/headers`.
@@ -141,7 +142,49 @@ export async function GetSearchData({
   filters,
   noProducts,
   filters_offset,
+  semantic = false,
 }) {
+  // The "search by meaning" test switch in the search overlay
+  // (services/elastic/semanticTextSearch.ts). Any failure, or no result,
+  // falls back to the keyword search below with no error for the shopper
+  // (text-search-frontend-guide.md, section 7). No analyser call: the
+  // vector carries the colour words, and the photo pick shows the colour.
+  if (semantic && filters?.search_text) {
+    try {
+      const found = await semanticTextSearch({
+        text: filters.search_text,
+        language,
+        country,
+        filters,
+        filtersOffset: filters_offset,
+        qaView: await qaMode(),
+      });
+      if (found) {
+        return {
+          // kNN always returns its top `k`, so this is the number of cards,
+          // not the number of matching products (guide, section 4).
+          total_size: found.products.length,
+          products: found.products,
+          related_categories: found.chips.related_categories,
+          brands: found.chips.brands,
+          boutiques: found.chips.boutiques,
+          categories: found.chips.categories,
+          isAnalyzed: false,
+          applied: filters,
+          searchMethod: "semantic",
+        };
+      }
+    } catch (error) {
+      LogServerError({
+        language,
+        country,
+        error: error,
+        error_text: `Semantic search ${error}`,
+        scenario: "GetSearchData: semantic search failed, keyword search used",
+      });
+    }
+  }
+
   let isAnalyzed: any = false;
   try {
     if (filters.search_text && filters.search_text?.split(" ")?.length > 1) {
@@ -383,6 +426,7 @@ export async function GetSearchData({
       categories: chips.categories,
       isAnalyzed: isAnalyzed,
       applied: filters,
+      searchMethod: "keyword",
     };
   } catch (error) {
     LogServerError({

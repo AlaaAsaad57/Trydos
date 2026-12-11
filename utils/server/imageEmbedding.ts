@@ -1,5 +1,6 @@
 // Turns one picture into the vector that photo search compares with the
-// catalogue. Server only: the key must never reach the browser, and Google
+// catalogue, and one search text into the vector that semantic text search
+// compares with it (`text_vectors`). Server only: the key must never reach the browser, and Google
 // refuses calls from Syria ("User location is not supported", checked
 // 2026-11-15), so a browser call would fail for most of our shoppers.
 //
@@ -51,10 +52,30 @@ export function toUnitLength(values: number[]): number[] {
 }
 
 /** One picture in, one unit vector of 768 numbers out. */
-export async function embedImage(
-  data: Buffer,
-  mimeType: string,
-): Promise<number[]> {
+export function embedImage(data: Buffer, mimeType: string): Promise<number[]> {
+  return embed(
+    { inline_data: { mime_type: mimeType, data: data.toString("base64") } },
+    timeoutMs(),
+  );
+}
+
+/** The start of every search text sent to the model. The backend stored the
+ *  product texts in the "document" form; the shopper's text must be in the
+ *  "search query" form to match them. Exactly this text, in English, whatever
+ *  the shopper's language (text-search-frontend-guide.md, section 2). */
+export const SEARCH_QUERY_PREFIX = "task: search result | query: ";
+
+/** The guide's limit for a text call. On a timeout the search falls back to
+ *  the keyword search, so a slow model must not hold the shopper. */
+const TEXT_TIMEOUT_MS = 3000;
+
+/** One search text in, one unit vector of 768 numbers out. The same model and
+ *  size as the photos, so the vector also compares with the photo vectors. */
+export function embedSearchText(text: string): Promise<number[]> {
+  return embed({ text: SEARCH_QUERY_PREFIX + text }, TEXT_TIMEOUT_MS);
+}
+
+async function embed(part: object, timeout: number): Promise<number[]> {
   const key = apiKey();
   if (!key) throw new EmbeddingError("no-key", "No Gemini key is set");
 
@@ -68,15 +89,11 @@ export async function embedImage(
     // One part only. Several parts in one call give ONE combined vector.
     // No `task_type`: the model ignores it (same vector with and without).
     body: JSON.stringify({
-      content: {
-        parts: [
-          { inline_data: { mime_type: mimeType, data: data.toString("base64") } },
-        ],
-      },
+      content: { parts: [part] },
       output_dimensionality: EMBEDDING_DIMENSIONS,
     }),
     cache: "no-store",
-    signal: AbortSignal.timeout(timeoutMs()),
+    signal: AbortSignal.timeout(timeout),
   });
 
   if (!response.ok) {
