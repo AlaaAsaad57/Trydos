@@ -244,6 +244,22 @@ describe("the wallet page", () => {
       "en:Your legal name",
     );
   });
+
+  it("tells the wallet whether the shopper is verified, from the profile cookie", async () => {
+    const { default: Page } = await load("wallet/page");
+
+    spies.profile.current = { name: "Sam", phone: "963900000001", is_phone_verified: 1 };
+    render(await Page());
+    expect(spies.props["components/DemoApp1/WalletPage"]?.verified, "a verified shopper was treated as a guest").toBe(true);
+
+    spies.profile.current = { name: "", phone: "0", is_phone_verified: 0 };
+    render(await Page());
+    expect(spies.props["components/DemoApp1/WalletPage"]?.verified, "a guest was treated as verified").toBe(false);
+
+    spies.profile.current = null;
+    render(await Page());
+    expect(spies.props["components/DemoApp1/WalletPage"]?.verified, "a visitor with no profile cookie was treated as verified").toBe(false);
+  });
 });
 
 describe("the other settings pages", () => {
