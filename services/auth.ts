@@ -391,12 +391,11 @@ class AuthService {
   async VerifyOtpForUpdatePhone(code: string, verficationID: string) {
     const { updateUserIsVerified, setWrongNumber } = useAppStore.getState();
     try {
+      // The core backend accepts only POST here (a GET gets 405).
       let response = await fetchData({
-        url:
-          "/auth/phone/verify_otp" +
-          `?verificationId=${encodeURIComponent(verficationID)}` +
-          `&otp=${encodeURIComponent(code)}`,
-        method: "GET",
+        url: "/auth/phone/verify_otp",
+        method: "POST",
+        body: JSON.stringify({ verificationId: verficationID, otp: code }),
         server: "market",
         reqTitle: REQUESTS_DATA.VERIFY_OTP,
       });
