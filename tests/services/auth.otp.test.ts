@@ -451,7 +451,11 @@ describe("verifying a changed number", () => {
     expect(store.useAppStore.getState().wrongNumber).toBe("Something went wrong");
   });
 
-  it("encodes the code and the verification id into the query (AC-12)", async () => {
+  it("sends the code to the core backend as a POST with a JSON body (AC-12)", async () => {
+    // The core backend's /auth/phone/verify_otp accepts only POST. A GET gets
+    // 405 "The GET method is not supported", so the settings phone change
+    // failed at the code step. The values travel in the body, not the URL, so
+    // a separator character in either one cannot add parameters upstream.
     let seen: any = null;
     market.reply((args: any) => {
       seen = args;
@@ -461,29 +465,15 @@ describe("verifying a changed number", () => {
 
     await auth.VerifyOtpForUpdatePhone("12&34#56", "vid 9");
 
-    // A separator in either value can no longer add parameters upstream.
-    expect(seen.url).toContain("12%2634%2356");
-    expect(seen.url).toContain("vid%209");
-  });
-
-  it("carries the code and the verification id to the call (AC-12)", async () => {
-    // FINDING (implement.md): both values are interpolated into the query string
-    // with no encoding, so a separator character in either can add parameters
-    // upstream. Pinned as it behaves today — this asserts the values are
-    // carried, NOT the literal URL, so the encoding fix will not read as a
-    // regression.
-    let seen: any = null;
-    market.reply((args: any) => {
-      seen = args;
-      return { success: true, isSuccessful: true, data: { id_token: "t" } };
-    });
-    net.queueReply(jsonReply({ ok: true }));
-
-    await auth.VerifyOtpForUpdatePhone("123456", "vid-9");
-
-    expect(seen.url).toContain("123456");
-    expect(seen.url).toContain("vid-9");
-    expect(seen.server).toBe("market");
+    expect(seen.server, "the code check did not go to the market backend").toBe("market");
+    expect(seen.method, "the core backend answers 405 to anything but POST on verify_otp").toBe("POST");
+    expect(seen.url, "the code check must call verify_otp with no query string").toBe(
+      "/auth/phone/verify_otp",
+    );
+    expect(
+      JSON.parse(seen.body),
+      "the body must carry the verification id and the code exactly as typed",
+    ).toEqual({ verificationId: "vid 9", otp: "12&34#56" });
   });
 });
 
