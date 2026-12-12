@@ -804,6 +804,31 @@ describe("foreground handler — market pushes", () => {
     expect(getOldCart, "the old cart was not reloaded, so the moved line is missing there").toHaveBeenCalled();
   });
 
+  // The wallet guide (section 9) gives no `description` for the RDB link and
+  // the failed cash-out pushes. The toast showed `description` only, so it was
+  // empty. Each wallet type now has its own text when the backend sends none.
+  it.each([
+    ["wallet rdb link approved", "Your RDB account is now linked"],
+    ["wallet rdb link revoked", "Your RDB account link was removed"],
+    ["wallet cash out failed", "Not sent, the money is back in your wallet"],
+    ["wallet something new", "Your wallet has an update"],
+  ])("shows a text for a '%s' push that has no description", async (type, text) => {
+    seedSpyStore();
+    await handle(marketPush({ type, showed_type: type, status: "revoked" }));
+    const call = showSuccessNotification.mock.calls[0];
+    expect(call?.[0], `the '${type}' toast is empty or shows the wrong text`).toBe(text);
+    expect(call?.[2], `the '${type}' toast does not open the wallet`).toBe("/sy-en/settings/wallet");
+  });
+
+  it("shows the backend text of a wallet push when it has one", async () => {
+    seedSpyStore();
+    await handle(marketPush({ type: "wallet rdb link revoked", description: "Backend text" }));
+    expect(
+      showSuccessNotification.mock.calls[0]?.[0],
+      "the wallet toast did not show the backend description",
+    ).toBe("Backend text");
+  });
+
   // An unknown type (one the app has no branch for) still shows its text, so a
   // notice the backend adds later is seen before the app is updated. Only a
   // type that starts with "cart" opens the cart: other notices (a greeting, a

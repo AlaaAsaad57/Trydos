@@ -58,6 +58,20 @@ const safeParse = (data: any) => {
   return data || {};
 };
 
+/** The toast text for a wallet push that came with no `description`. */
+const walletFallbackText = (type: string): string => {
+  switch (type) {
+    case "wallet rdb link approved":
+      return translateFunction("Your RDB account is now linked");
+    case "wallet rdb link revoked":
+      return translateFunction("Your RDB account link was removed");
+    case "wallet cash out failed":
+      return translateFunction("Not sent, the money is back in your wallet");
+    default:
+      return translateFunction("Your wallet has an update");
+  }
+};
+
 const getMessageNotificationPreview = (messageType: string) => {
   switch (messageType) {
     case "ImageMessage":
@@ -562,8 +576,16 @@ class ForegroundNotificationHandler {
       // A wallet push (a credit, a debit, a new device, the RDB link, a failed
       // cash-out): the toast opens the wallet. An open wallet page reads
       // itself again on MARKET_NOTIFICATION_RECEIVED_EVENT (walletLive.tsx).
+      // The guide sends no `description` for the RDB link and the failed
+      // cash-out pushes, so those toasts were empty. Show our own text then.
       const url = `/${lang}/settings/wallet`;
-      notify(url, { is_settings: true, href: url });
+      showSuccessNotification(
+        data.description || walletFallbackText(type),
+        5000,
+        url,
+        { is_settings: true, href: url },
+        data.image || null,
+      );
     } else if (type === "order placed") {
       state.setShouldUpdateOrders(state.shouldUpdateOrders + 1);
       await this.handleOrderPlaced(data, lang, state);
