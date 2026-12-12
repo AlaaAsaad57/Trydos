@@ -80,8 +80,39 @@ The storefront follows the same rules. The container listens on
 
 ## Deploy and update
 
+### Automatic: every push to `development`
+
+The **Deploy storefront** workflow (`.github/workflows/deploy-storefront.yml`)
+deploys every push to `development`:
+
+1. A GitHub runner builds the image and pushes it to
+   `ghcr.io/alaaasaad57/trydos-storefront:<commit SHA>`. The build reaches
+   Elasticsearch and Redis through an SSH tunnel via this server, because the
+   home page reads them while it prerenders.
+2. The runner connects over SSH with a key that can run only
+   `~/bin/deploy-storefront`. That script pulls the image, keeps the running
+   image as `trydos-storefront:previous`, restarts the container, and checks
+   `/health` and `/sy-en`. If a check fails, it starts the previous image
+   again.
+3. The result goes to Telegram.
+
+The server does not build any more, so it collects no build cache.
+
+- **Rollback:** open an older run of the workflow and choose "Re-run jobs". Or,
+  on the server:
+  `docker tag trydos-storefront:previous trydos-storefront:latest && docker compose up -d --no-build --force-recreate storefront`
+- **The script on the server is a copy.** After a change to
+  `deploy/server-deploy-storefront.sh`, copy it again:
+  `install -m 755 ~/apps/Trydos/deploy/server-deploy-storefront.sh ~/bin/deploy-storefront`
+- **After a change to `.env.server`**, update the build secret too:
+  `ssh <server> 'cat ~/apps/Trydos/.env.server' | gh secret set STOREFRONT_ENV_FILE`
+- **Keep the checkout clean.** The script stops if `~/apps/Trydos` is not on
+  `development` or has local changes to tracked files.
+
+### By hand (fallback)
+
 ```bash
-cd ~/Trydos
+cd ~/apps/Trydos
 git pull
 docker compose up -d --build
 ```
@@ -91,6 +122,7 @@ docker compose up -d --build
   container with a new one.
 - A build takes several minutes. The old container keeps serving until the
   new one starts.
+- Each build leaves about 2 GB of build cache. Check `df -h /` first.
 
 Useful commands:
 

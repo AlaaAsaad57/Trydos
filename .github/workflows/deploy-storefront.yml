@@ -1,0 +1,175 @@
+# Deploy the storefront to the staging server on every push to `development`.
+#
+#   1. build   - a GitHub runner builds the Docker image and pushes it to
+#                ghcr.io/alaaasaad57/trydos-storefront, tagged with the commit
+#                SHA and with `development`.
+#   2. deploy  - the runner connects to the server over SSH. The server pulls
+#                that image, restarts the container, and checks /health and
+#                /sy-en. If the checks fail, the server starts the previous
+#                image again. Server side: deploy/server-deploy-storefront.sh.
+#   3. notify  - the result goes to Telegram.
+#
+# The server does not build any more. Before, every build on the server left
+# about 2 GB of build cache, and the disk filled up twice (2026-12-09, -10).
+#
+# Why the build needs an SSH tunnel: the home page prerenders at build time and
+# reads Elasticsearch and Redis. Both are on a private address (10.70.10.20)
+# that only the server can reach. The build reaches them through the server.
+# The tunnel key can only forward those two ports: it cannot open a shell.
+#
+# Rollback: open an older run of this workflow and choose "Re-run jobs". It
+# deploys that run's image again. On the server, `trydos-storefront:previous`
+# also holds the image that ran before the last deploy.
+#
+# Secrets (the repo is public, so its run logs are public - never print them):
+#   STOREFRONT_ENV_FILE   the server's whole .env.server file
+#   DEPLOY_HOST           the server address
+#   DEPLOY_KNOWN_HOSTS    the server's SSH host key
+#   BUILD_TUNNEL_SSH_KEY  key that can only forward to Elasticsearch and Redis
+#   DEPLOY_SSH_KEY        key that can only run the server deploy script
+# When .env.server changes on the server, update STOREFRONT_ENV_FILE too:
+#   ssh <server> 'cat ~/apps/Trydos/.env.server' | gh secret set STOREFRONT_ENV_FILE
+
+name: Deploy storefront
+
+on:
+  push:
+    branches: [development]
+  workflow_dispatch:
+
+# One deploy at a time. A newer push waits for the running deploy, then runs.
+concurrency:
+  group: deploy-storefront
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/alaaasaad57/trydos-storefront
+
+jobs:
+  build:
+    name: Build and push the image
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Write the env file from the secret (ES and Redis through the tunnel)
+        env:
+          STOREFRONT_ENV_FILE: ${{ secrets.STOREFRONT_ENV_FILE }}
+        run: |
+          f="$RUNNER_TEMP/storefront.env"
+          printf '%s\n' "$STOREFRONT_ENV_FILE" > "$f"
+          sed -i -E \
+            -e 's#^ELASTICSEARCH_NODE=.*#ELASTICSEARCH_NODE=http://127.0.0.1:9200#' \
+            -e 's#^REDIS_URL=.*#REDIS_URL=127.0.0.1#' "$f"
+          grep -qx 'ELASTICSEARCH_NODE=http://127.0.0.1:9200' "$f" || { echo "::error::ELASTICSEARCH_NODE was not pointed at the tunnel"; exit 1; }
+          grep -qx 'REDIS_URL=127.0.0.1' "$f" || { echo "::error::REDIS_URL was not pointed at the tunnel"; exit 1; }
+
+      - name: Open the SSH tunnel to Elasticsearch and Redis
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          BUILD_TUNNEL_SSH_KEY: ${{ secrets.BUILD_TUNNEL_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$BUILD_TUNNEL_SSH_KEY" > ~/.ssh/build_tunnel
+          chmod 600 ~/.ssh/build_tunnel
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -f -N -i ~/.ssh/build_tunnel \
+            -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 \
+            -L 127.0.0.1:9200:10.70.10.20:9200 \
+            -L 127.0.0.1:6379:10.70.10.20:6379 \
+            "frontenddev@$DEPLOY_HOST"
+          code=$(curl -s -o /dev/null -m 10 -w '%{http_code}' http://127.0.0.1:9200/)
+          [ "$code" = "401" ] || [ "$code" = "200" ] || { echo "::error::Elasticsearch did not answer through the tunnel (got $code)"; exit 1; }
+          echo "Elasticsearch answers through the tunnel ($code)"
+
+      # --network host lets the build reach the tunnel on 127.0.0.1.
+      - name: Build the image
+        env:
+          DOCKER_BUILDKIT: "1"
+        run: |
+          docker build --network host \
+            --secret id=storefront_env,src="$RUNNER_TEMP/storefront.env" \
+            --label org.opencontainers.image.source="https://github.com/${GITHUB_REPOSITORY}" \
+            --label org.opencontainers.image.revision="$GITHUB_SHA" \
+            --label org.opencontainers.image.title=trydos-storefront \
+            -t "$IMAGE:$GITHUB_SHA" -t "$IMAGE:development" .
+
+      - name: Check that the env reached the browser bundle
+        run: |
+          n=$(docker run --rm --entrypoint sh "$IMAGE:$GITHUB_SHA" \
+            -c 'grep -rl "new-mediav3.ramaaz.dev" .next/static | wc -l')
+          [ "$n" -gt 0 ] || { echo "::error::NEXT_PUBLIC_MEDIA_SERVER_BASE_URL is missing from the browser bundle, so the env file did not reach the build"; exit 1; }
+          echo "the media host is in $n browser files"
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push the image
+        run: |
+          docker push -q "$IMAGE:$GITHUB_SHA"
+          docker push -q "$IMAGE:development"
+
+      - name: Close the tunnel and remove the env file and key
+        if: always()
+        run: |
+          pkill -f "ssh -f -N -i $HOME/.ssh/build_tunnel" || true
+          rm -f "$RUNNER_TEMP/storefront.env" ~/.ssh/build_tunnel
+
+  deploy:
+    name: Deploy on the server
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Write the deploy key
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy
+          chmod 600 ~/.ssh/deploy
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      # The deploy key runs only the server script. The SHA and the user name
+      # go in as its arguments, and the registry token goes in on stdin. The
+      # token stops working when this job ends.
+      - name: Pull and start the image on the server
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$REGISTRY_TOKEN" | ssh -i ~/.ssh/deploy \
+            -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o ServerAliveInterval=30 \
+            "frontenddev@$DEPLOY_HOST" "$GITHUB_SHA $GITHUB_ACTOR"
+
+      - name: Remove the deploy key
+        if: always()
+        run: rm -f ~/.ssh/deploy
+
+  notify:
+    name: Telegram
+    needs: [build, deploy]
+    if: ${{ always() }}
+    uses: ./.github/workflows/notify-telegram.yml
+    with:
+      result: ${{ needs.build.result == 'success' && needs.deploy.result || needs.build.result }}
+      title: Deploy storefront · ${{ github.event_name }}
+      steps: "build: ${{ needs.build.result }} · deploy: ${{ needs.deploy.result }}"
+    secrets: inherit
