@@ -4,16 +4,29 @@
 //
 // The search overlay runs it only when the shopper ticks the "search by
 // meaning" test switch. The flow below was checked on staging on 2026-12-11
-// with 12 searches in Arabic and English. It sends two requests:
+// with 12 searches in Arabic and English. It sends three requests:
 //
+// 0. The noise floor. kNN always returns its top `k`, even for words the
+//    catalogue does not sell, so far products must be cut. One fixed cut does
+//    not work: on 2026-12-12, 31 searches on staging had their unrelated
+//    products at 0.60–0.66 cosine, and that band moves with the words. So
+//    this request reads the cosine of the 20th nearest product (the floor),
+//    with the visibility rules only, and step 1 keeps the products at least
+//    `TEXT_SEARCH_NOISE_MARGIN` (default 0.05) above it. In that test the
+//    rule kept 61 of 64 right products and dropped 4 of 5 searches for
+//    things the catalogue does not sell. A fixed 0.68 kept 59 and let twice
+//    as many wrong products through. The numbers come from a catalogue of
+//    96 products. A bigger catalogue lifts the floor, so measure again.
 // 1. kNN on `text_vectors.vector` gives the products and their order. The
-//    shopper's filters go inside `knn.filter`, as the guide says.
+//    shopper's filters go inside `knn.filter`, as the guide says, and the cut
+//    goes in `knn.similarity` (a raw cosine, checked on staging), so the chips
+//    count the kept products only.
 // 2. kNN on `color_image_vectors.vector` with the SAME vector, limited to the
 //    products of step 1, picks the photo of each product. The text vectors
 //    hold no colour, but the photo vectors do. So "فستان أحمر" got the red
 //    photo of a dress, and "عباية سوداء" the black photo of the same dress.
 //    The model and the size are the same for both fields, so one vector
-//    serves both requests.
+//    serves all the requests.
 //
 // Step 2 never changes the order and never drops a product. A product with no
 // photo vector keeps its first colour, as in keyword search. No analyser call
@@ -21,6 +34,7 @@
 // have photos; a backend data problem).
 //
 // The caller falls back to keyword search when this returns null or throws.
+// So a cut that keeps no product runs the keyword search.
 import crypto from "crypto";
 import { RedisGet, RedisSet } from "serverRequests/radis";
 import { embedSearchText } from "utils/server/imageEmbedding";
@@ -41,6 +55,21 @@ const RESULTS = 20;
 /** The guide: `num_candidates` = 10 × `k`. */
 const CANDIDATES = RESULTS * 10;
 const CHIPS_PER_PAGE = 10;
+
+/** The floor is the cosine of this nearest product. The margin below was
+ *  measured with the 20th, so keep 20 even if `RESULTS` changes. */
+const FLOOR_RANK = 20;
+export const DEFAULT_NOISE_MARGIN = 0.05;
+
+/** How far above the floor a product must be. `TEXT_SEARCH_NOISE_MARGIN`
+ *  changes it without a code change; an empty or wrong value means 0.05. */
+export const noiseMargin = () => {
+  const raw = process.env.TEXT_SEARCH_NOISE_MARGIN;
+  const value = Number(raw);
+  return raw && Number.isFinite(value) && value >= 0 && value <= 1
+    ? value
+    : DEFAULT_NOISE_MARGIN;
+};
 
 /** The guide's limits on the text sent to the model. */
 const MIN_TEXT = 2;
@@ -74,6 +103,44 @@ async function searchTextVector(text: string): Promise<number[]> {
 
 type TextSearchFilters = PhotoSearchFilters & { search_text?: string };
 
+/** Step 0: the nearest products with the visibility rules only (active, the
+ *  shopper's country), as in the measurement. The shopper's filters stay
+ *  out: a narrow filter has fewer than 20 products, so it has no floor. Only
+ *  the scores come back. */
+export function buildNoiseFloorQuery({
+  vector,
+  country,
+  qaView = false,
+}: {
+  vector: number[];
+  country: string;
+  qaView?: boolean;
+}) {
+  const { must, must_not } = buildBaseConditions({}, country, qaView);
+  return {
+    index: catalog_index,
+    size: FLOOR_RANK,
+    _source: false,
+    knn: {
+      field: "text_vectors.vector",
+      query_vector: vector,
+      k: FLOOR_RANK,
+      num_candidates: FLOOR_RANK * 10,
+      filter: { bool: { must, must_not } },
+    },
+  };
+}
+
+/** The lowest cosine a product may have: the floor plus the margin. Null,
+ *  so no cut, when fewer than 20 products have a text vector. The `_score`
+ *  of a cosine field is (1 + cosine) / 2, but `similarity` takes the
+ *  cosine. */
+export function noiseCut(floorHits: any[], margin = noiseMargin()): number | null {
+  const floorScore = floorHits?.[FLOOR_RANK - 1]?._score;
+  if (typeof floorScore !== "number") return null;
+  return Math.min(2 * floorScore - 1 + margin, 1);
+}
+
 /** Step 1: the products nearest in meaning, with the chip aggregations. */
 export function buildTextKnnQuery({
   vector,
@@ -82,6 +149,7 @@ export function buildTextKnnQuery({
   qaView = false,
   filters = {},
   filtersOffset = 1,
+  similarity = null,
 }: {
   vector: number[];
   country: string;
@@ -89,6 +157,8 @@ export function buildTextKnnQuery({
   qaView?: boolean;
   filters?: TextSearchFilters;
   filtersOffset?: number;
+  /** The lowest cosine a product may have (`noiseCut`). Null: no cut. */
+  similarity?: number | null;
 }) {
   // The vector is the search, so the words are not a condition here.
   const { search_text: _words, ...shopperFilters } = filters;
@@ -103,8 +173,8 @@ export function buildTextKnnQuery({
       query_vector: vector,
       k: RESULTS,
       num_candidates: CANDIDATES,
-      // No `similarity` and no language filter: the guide says no threshold
-      // is measured for text yet, and the vectors are multilingual.
+      ...(similarity === null ? {} : { similarity }),
+      // No language filter: the vectors are multilingual.
       filter: { bool: { must, must_not } },
     },
     // With a top-level `knn`, the aggregations count the top `k` products
@@ -170,12 +240,25 @@ export async function semanticTextSearch({
   if (!clean) return null;
 
   const vector = await searchTextVector(clean);
+  const floor: any = await elasticSearchClient.search(
+    buildNoiseFloorQuery({ vector, country, qaView }) as any,
+  );
+  const similarity = noiseCut(floor?.hits?.hits || []);
   const found: any = await elasticSearchClient.search(
-    buildTextKnnQuery({ vector, country, language, qaView, filters, filtersOffset }) as any,
+    buildTextKnnQuery({
+      vector,
+      country,
+      language,
+      qaView,
+      filters,
+      filtersOffset,
+      similarity,
+    }) as any,
   );
   const textHits: any[] = found?.hits?.hits || [];
-  // The guide: no hit means the texts are not embedded yet (or the filters
-  // are too narrow). The keyword search runs instead.
+  // No hit: no product is near enough to the words (the catalogue may not
+  // sell them), the texts are not embedded yet, or the filters are too
+  // narrow. The keyword search runs instead.
   if (textHits.length === 0) return null;
 
   const productIds = textHits

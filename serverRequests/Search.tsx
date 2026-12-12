@@ -161,8 +161,8 @@ export async function GetSearchData({
       });
       if (found) {
         return {
-          // kNN always returns its top `k`, so this is the number of cards,
-          // not the number of matching products (guide, section 4).
+          // The products near enough to the words, at most one page (`k`).
+          // So this is the number of cards, not of all matching products.
           total_size: found.products.length,
           products: found.products,
           related_categories: found.chips.related_categories,
