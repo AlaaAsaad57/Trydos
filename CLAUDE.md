@@ -31,7 +31,7 @@ pnpm e2e:health     # is staging answering? run this before blaming a test
 pnpm lint:i18n-parity   # ar/tr/ku translation keys are in step
 ```
 
-Two suites exist: the **unit** suite (`tests/`, Vitest) and the **browser** suite (`tests/e2e/`, Playwright, run against staging). In CI, neither suite runs on a push or a pull request. Both run every **Friday** on `main` (unit at 02:10 UTC in `tests.yml`: parity, lint, typecheck, unit; browser at 02:30 UTC in `test-e2e.yml`), or by hand with `gh workflow run Tests` / `gh workflow run E2E --ref <branch>`. Deploying is by hand too (`gh workflow run Deploy`). Do not add tests outside these two, and do not add a test for code that has no caller. Anything you do add must follow the testing rules below.
+Two suites exist: the **unit** suite (`tests/`, Vitest) and the **browser** suite (`tests/e2e/`, Playwright, run against staging). In CI, neither suite runs on a push or a pull request. Both run every **Friday** on `main` (unit at 02:10 UTC in `tests.yml`: parity, lint, typecheck, unit; browser at 02:30 UTC in `test-e2e.yml`), or by hand with `gh workflow run Tests` / `gh workflow run E2E --ref <branch>`. Deploying is automatic: every push to `development` builds the image on GitHub and deploys it to the staging server (`deploy-storefront.yml`, see `docs/server-deploy.md`). It does not run the suites first. Do not add tests outside these two, and do not add a test for code that has no caller. Anything you do add must follow the testing rules below.
 
 ## Opening the app by hand — always use the `sy-en` locale
 

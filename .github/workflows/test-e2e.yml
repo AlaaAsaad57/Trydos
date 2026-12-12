@@ -39,9 +39,10 @@
 # "workflow not found". Any edit to either needs to reach `main`, or the copy
 # that runs on Friday is the old one.
 #
-# **Deploys no longer wait for this.** `deploy.yml` used to start when a push
-# run of this workflow finished. There are no push runs now, so deploying is by
-# hand only — see the note at the top of `deploy.yml`.
+# **Deploys do not wait for this.** `deploy-storefront.yml` deploys every push
+# to `development` to the staging server without running this suite. Its
+# health check (`/health` and `/sy-en`) starts the previous image again if the
+# new one does not answer.
 # ---------------------------------------------------------------------------
 
 name: E2E

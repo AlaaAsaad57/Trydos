@@ -58,34 +58,30 @@ the install command `rm -rf node_modules && yarn install --production=false`
 |---|---|---|
 | `tests.yml` | Friday 02:10 UTC on `main`, or by hand | i18n parity, lint, type check, unit tests (Vitest). About 5 min |
 | `test-e2e.yml` + `e2e-lane.yml` | Friday 02:30 UTC on `main`, or by hand | Builds the app, runs Playwright in 2 lanes against the staging backends. 15–45 min. |
-| `deploy.yml` | By hand only | Deploys to Vercel if **both** suites passed for that commit (or with `force`) |
+| `deploy-storefront.yml` | Every push to `development` | Builds the image, pushes it to GHCR, and deploys it to the staging server |
 | `notify-telegram.yml` | Called by the others | Sends the result to the Telegram channel |
 
 **How a deploy happens**
 
-1. Vercel's own Git deploys are **off** (`vercel.json` → `git.deploymentEnabled: false`).
-   GitHub Actions is the only thing that deploys.
-2. Nothing deploys on a push. You start `Deploy` by hand on a ref.
-3. The `Deploy` gate checks if both suites passed for that exact commit. The
-   Friday run covers the tip of `main`; any other commit needs both test
-   workflows started by hand on it first.
-4. If yes, it runs `vercel deploy --archive=tgz` without `--prebuilt`.
-   Vercel builds the app remotely with its own env vars. `main` becomes
-   **production**, `development` a **preview** deployment.
+1. A push to `development` starts `deploy-storefront.yml`. It does not run the
+   test suites first.
+2. A GitHub runner builds the Docker image. The home page reads Elasticsearch
+   and Redis while it prerenders, and both are on a private address, so the
+   build reaches them through an SSH tunnel via the server.
+3. The image goes to `ghcr.io/alaaasaad57/trydos-storefront:<commit SHA>`.
+4. The runner connects to the server with a key that can run only the deploy
+   script. The script pulls the image, restarts the container, and checks
+   `/health` and `/sy-en`. If a check fails, it starts the previous image again.
 5. The result goes to Telegram.
 
-**Switch:** the repo variable `DEPLOY_WHEN_SUCCESS` (now `true`). Set it to
-`false` to deploy even when the tests are red.
+Vercel no longer deploys: its Git deploys are off (`vercel.json` →
+`git.deploymentEnabled: false`), and the Vercel workflow is gone. Details,
+rollback and secret updates: `docs/server-deploy.md`.
 
-```bash
-gh workflow run Deploy --ref main                 # production, needs green Friday run
-gh workflow run Deploy --ref development          # preview
-gh workflow run Deploy --ref main -f force=true   # skip the test check once
-```
-
-**Secrets** (GitHub repo): `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`,
+**Secrets** (GitHub repo): `STOREFRONT_ENV_FILE`, `DEPLOY_HOST`,
+`DEPLOY_KNOWN_HOSTS`, `BUILD_TUNNEL_SSH_KEY`, `DEPLOY_SSH_KEY`,
 `E2E_ENV_FILE`, `E2E_ARTIFACT_PASSPHRASE`, `TELEGRAM_BOT_TOKEN`,
-`TELEGRAM_CHAT_ID`, `GH_PAT`. App env vars live in the Vercel dashboard.
+`TELEGRAM_CHAT_ID`, `GH_PAT`. App env vars live in `.env.server` on the server.
 
 **Other services the app calls:** Sentry (errors), PostHog EU (analytics),
 Google Analytics, Firebase (push), Agora (live video), Redis, Elasticsearch.
