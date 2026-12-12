@@ -258,6 +258,91 @@ describe("StoriesWrapper — the home stories bar across a route change", () => 
     ).toContain("page=3");
   });
 
+  it("keeps the pages it already loaded when page 1 is filtered again after the shopper's profile arrives", async () => {
+    // On a wide (desktop) screen page 1 does not fill the bar, so the bar asks
+    // for page 2 at once. Then the sign-in fills the store, StoriesBarClient
+    // filters page 1 again for the viewer, and this bar gets a NEW page-1 array
+    // with the same people in it. That must not throw page 2 away.
+    fetchData.mockResolvedValue({
+      success: true,
+      data: {
+        data: PAGE_2,
+        next_page_url: NEXT_PAGE_URL.replace("page=2", "page=3"),
+      },
+    });
+
+    const { rerender } = await renderBar();
+    await scrollToEndOfBar();
+    await waitFor(() =>
+      expect(
+        screen.queryByText("Layla"),
+        "the stories service returned page 2 but the bar never showed those people",
+      ).not.toBeNull(),
+    );
+
+    act(() => {
+      rerender(
+        <StoriesWrapper
+          stories={PAGE_1.map((group) => ({ ...group }))}
+          next_page_url={NEXT_PAGE_URL}
+          isRtl={false}
+          userData={null}
+        />,
+      );
+    });
+
+    expect(
+      screen.queryByText("Rana"),
+      "page 1 was filtered again for the viewer and the bar lost page 1 itself",
+    ).not.toBeNull();
+    expect(
+      screen.queryByText("Layla"),
+      "page 1 was filtered again for the viewer and the bar threw away page 2; the page counter has already moved on, so those people can never be reached again",
+    ).not.toBeNull();
+  });
+
+  it("does not undo a change made to the bar while the next page was loading", async () => {
+    // The pager used to build the new list from the store as it was when the
+    // request STARTED. Anything written while the stories service was still
+    // answering — a watched ring, a re-filtered page 1 — was then overwritten.
+    let answerPage2: (value: unknown) => void = () => {};
+    fetchData.mockImplementation(
+      () => new Promise((resolve) => (answerPage2 = resolve)),
+    );
+
+    await renderBar();
+    await waitFor(() =>
+      expect(
+        useAppStore.getState().storiesData?.length,
+        "the bar never seeded the shared story list from the page it was given",
+      ).toBe(PAGE_1.length),
+    );
+    await scrollToEndOfBar();
+    await waitFor(() =>
+      expect(fetchData, "the bar never asked the stories service for page 2").toHaveBeenCalled(),
+    );
+
+    // The shopper watches Rana's story while page 2 is still on its way.
+    act(() => {
+      useAppStore.getState().watchStory({ id: 1, pid: 100 });
+    });
+
+    await act(async () => {
+      answerPage2({ success: true, data: { data: PAGE_2, next_page_url: null } });
+    });
+    await waitFor(() =>
+      expect(
+        screen.queryByText("Layla"),
+        "the stories service returned page 2 but the bar never showed those people",
+      ).not.toBeNull(),
+    );
+
+    expect(
+      useAppStore.getState().storiesData?.[0]?.stories?.[0]?.is_seen,
+      "page 2 arrived and put back the old copy of page 1, so a story the shopper watched while it loaded looks unwatched again",
+    ).toBe(true);
+  });
+
   it("does not overwrite a watched ring when the route changes", async () => {
     fetchData.mockResolvedValue({ success: true, data: { data: [] } });
 

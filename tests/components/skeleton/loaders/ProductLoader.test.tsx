@@ -8,7 +8,7 @@ import { render } from "@testing-library/react";
 import ProductLoader from "components/skeleton/loaders/ProductLoader";
 import ProductNameAndBrand from "components/Server/product/ProductNameAndBrand";
 
-import { renderWithProviders } from "../../../render";
+import { renderWithProviders, type Language } from "../../../render";
 
 describe("the product page loader", () => {
   it("shows the first colour photo, the brand logo and the name, left to right", async () => {
@@ -53,6 +53,27 @@ describe("the product page loader", () => {
       "the name should be marked RTL in Arabic",
     ).toContain("dir-rtl");
   });
+  // The gallery (ProductImageSlider) runs right to left in Arabic and Kurdish:
+  // the first photo sits at the right edge. The loader must put the tapped
+  // photo there too, not after its two placeholders.
+  it.each<[Language, string]>([
+    ["ar", "flex-row-reverse"],
+    ["ku", "flex-row-reverse"],
+    ["en", "flex-row"],
+  ])("in %s, puts the tapped photo where the gallery puts its first photo", async (language, direction) => {
+    const { container } = await renderWithProviders(
+      <ProductLoader product={{ name: "Red Shoe", images: ["/upload/red.png"] }} />,
+      { language },
+    );
+    const photo = container.querySelector('img[alt="Red Shoe"]');
+    expect(photo, "the loader did not show the product's first photo").not.toBeNull();
+    const row = photo?.parentElement;
+    expect(
+      row?.classList.contains(direction),
+      `in "${language}" the row with the tapped photo and its placeholders must be "${direction}", so the photo is first in reading order like the gallery's first slide; its classes are "${row?.className}"`,
+    ).toBe(true);
+  });
+
   it("draws the brand logo from the same address as the product page, so it does not load twice", async () => {
     const brand = { icon: "/upload/brand.png", name: "Nike" };
     const { container } = await renderWithProviders(

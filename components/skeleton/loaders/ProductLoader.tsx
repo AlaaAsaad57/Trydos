@@ -69,8 +69,14 @@ function ProductLoader({ product }) {
               }`}
             >
               <div>
+                {/* The photo and its placeholders sit in ONE box, so the
+                    reversed container above cannot change their order. Reverse
+                    this row too: in Arabic and Kurdish the gallery's first
+                    photo is at the right edge, so the tapped photo goes there. */}
                 <div
-                  className={`embla__slide gap-[4px] product-slider-images relative flex-row`}
+                  className={`embla__slide gap-[4px] product-slider-images relative ${
+                    isRtl ? "flex-row-reverse" : "flex-row"
+                  }`}
                 >
                   {firstImageSrc ? (
                     <Image

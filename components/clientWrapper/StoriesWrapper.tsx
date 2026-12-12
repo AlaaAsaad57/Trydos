@@ -3,13 +3,14 @@ import HortiznalScrollBar from "components/global/HortiznalScrollBar";
 import StoriesPaginationWrapper from "components/Home/Stories/StoriesPaginationWrapper";
 import StoryElement from "components/Home/Stories/StoryElement";
 import { usePathname } from "node_modules/next/navigation";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useAppStore } from "store";
 
 function StoriesWrapper({ next_page_url, isRtl, stories, userData }) {
   // Per-field selectors: mounted on the home page; avoids re-rendering the
   // whole stories bar on unrelated store writes.
   const setStoryData = useAppStore((s) => s.setStoryData);
+  const mergeFirstStoriesPage = useAppStore((s) => s.mergeFirstStoriesPage);
   const storiesData = useAppStore((s) => s.storiesData);
   const loginOpen = useAppStore((s) => s.loginOpen);
   const storiesRefreshing = useAppStore((s) => s.storiesRefreshing);
@@ -28,8 +29,21 @@ function StoriesWrapper({ next_page_url, isRtl, stories, userData }) {
   // unmounted and carried on from where it was, so the page after the lost one
   // was skipped for good. ProductStories now gives the list back when it closes,
   // so there is nothing left here to repair.
+  //
+  // Only the FIRST page this bar gets replaces the list. After that, a new
+  // `stories` is page 1 filtered again — StoriesBarClient does that when the
+  // sign-in fills the store after boot. By then the pager may already have added
+  // page 2 (on a wide screen page 1 does not fill the bar, so it asks at once),
+  // and its counter has moved on. So a later page 1 is merged in front, and the
+  // pages after it stay.
+  const seeded = useRef(false);
   useEffect(() => {
-    setStoryData(stories);
+    if (seeded.current) {
+      mergeFirstStoriesPage(stories);
+    } else {
+      seeded.current = true;
+      setStoryData(stories);
+    }
   }, [stories]);
 
   // The add-story button spins until this runs, so it keeps the trigger it has

@@ -21,7 +21,7 @@ function StoriesPaginationWrapper({
 
   userData,
 }: StoriesPaginationWrapperProps) {
-  const { storiesData, setStoryData } = useAppStore();
+  const setStoryData = useAppStore((s) => s.setStoryData);
   const [loading, setLoading] = useState(false);
   const [next_page, setNextPage] = useState(next_page_url ? 2 : 1);
   const [additionalStories, setAdditionalStories] = useState<any[]>([]);
@@ -66,7 +66,10 @@ function StoriesPaginationWrapper({
       );
       // Add new stories to the existing ones
       setAdditionalStories((prev) => [...(prev || []), ...newStories]);
-      setStoryData([...(storiesData ?? []), ...newStories]);
+      // Read the list NOW, not from the render that started this request. The
+      // list can change while the stories service answers (a watched ring, page
+      // 1 filtered again), and the old copy would overwrite that change.
+      setStoryData([...(viewer.storiesData ?? []), ...newStories]);
 
       if (response.data?.next_page_url) {
         setNextPage(next_page + 1);
