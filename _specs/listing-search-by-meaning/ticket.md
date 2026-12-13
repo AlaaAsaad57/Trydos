@@ -13,7 +13,7 @@ created_at: 2026-12-13
 updated_at: 2026-12-13
 links:
   clickup: ""
-  github: ""
+  github: "https://github.com/AlaaAsaad57/Trydos/pull/154"
 ---
 
 # Ticket Record — listing-search-by-meaning
