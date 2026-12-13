@@ -52,8 +52,12 @@ import {
 
 /** Products per search, as in keyword search and photo search. */
 const RESULTS = 20;
-/** The guide: `num_candidates` = 10 × `k`. */
-const CANDIDATES = RESULTS * 10;
+/** Vector rows each kNN looks at, for every step. The guide says 10 × `k`
+ *  (200), but on staging (2026-12-13) some products had hundreds of copies
+ *  of the same vector. With 200 the search found 2 wrong products in 8 of 12
+ *  searches. With 1000 it found the same 20 products as a full search in
+ *  12 of 12. */
+const CANDIDATES = 1000;
 const CHIPS_PER_PAGE = 10;
 
 /** The floor is the cosine of this nearest product. The margin below was
@@ -125,7 +129,7 @@ export function buildNoiseFloorQuery({
       field: "text_vectors.vector",
       query_vector: vector,
       k: FLOOR_RANK,
-      num_candidates: FLOOR_RANK * 10,
+      num_candidates: CANDIDATES,
       filter: { bool: { must, must_not } },
     },
   };

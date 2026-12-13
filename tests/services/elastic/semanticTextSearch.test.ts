@@ -102,7 +102,10 @@ describe("the text kNN query (step 1: the order)", () => {
     expect(query.knn.field, "the query does not search the text vectors").toBe("text_vectors.vector");
     expect(query.knn.query_vector, "the shopper's vector was not sent").toBe(vector);
     expect(query.knn.k, "kNN must return as many products as the page shows").toBe(query.size);
-    expect(query.knn.num_candidates, "the guide asks for num_candidates = 10 × k").toBe(query.size * 10);
+    expect(
+      query.knn.num_candidates,
+      "the text kNN must look at 1000 candidates: with 200, repeated vectors hid the right product (staging, 2026-12-13)",
+    ).toBe(1000);
     expect(query.knn.similarity, "a cut was sent when none was given").toBeUndefined();
   });
 
@@ -138,7 +141,10 @@ describe("the noise floor query (step 0)", () => {
     expect(query.knn.query_vector, "the floor did not use the shopper's vector").toBe(vector);
     expect(query.knn.k, "the margin was measured on the 20th nearest product").toBe(20);
     expect(query.size, "the floor does not return the 20th product").toBe(20);
-    expect(query.knn.num_candidates, "the guide asks for num_candidates = 10 × k").toBe(200);
+    expect(
+      query.knn.num_candidates,
+      "the floor kNN must look at 1000 candidates: with 200 it found only 2 products, so no cut was made (staging, 2026-12-13)",
+    ).toBe(1000);
   });
 
   it("uses the visibility rules only, and downloads no product", () => {
@@ -183,6 +189,10 @@ describe("the photo pick query (step 2: the picture)", () => {
     expect(query.knn.query_vector, "the text vector was not reused").toBe(vector);
     expect(query.knn.filter, "the photos of other products can come back").toEqual({ terms: { id: [7, 3] } });
     expect(query.knn.k, "every found product must get its photo").toBe(2);
+    expect(
+      query.knn.num_candidates,
+      "the photo kNN must look at 1000 candidates, as the text kNN does",
+    ).toBe(1000);
   });
 
   it("asks only for the photo name", () => {
