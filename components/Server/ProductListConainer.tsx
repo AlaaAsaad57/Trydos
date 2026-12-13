@@ -26,15 +26,12 @@ async function ProductListConainer({
   let parsedFiltersVar = {
     ...parsedFilters,
     // search_text drives client pagination (GetProducts page 2+) and sort/search
-    // refetches. Prefer the analyzed name so multi-word queries stay consistent
-    // across pages; fall back to the raw ?search= (serverSearch) so SINGLE-word
-    // queries — which skip LLM analysis — and analysis failures still keep the
-    // search on later pages instead of paging the whole category unscoped. Path
-    // search_text is the last resort (empty since search moved to ?search=).
-    search_text:
-      filtersData?.isAnalyzed?.name ||
-      serverSearch ||
-      parsedFilters?.search_text?.[0],
+    // refetches. It is the shopper's own ?search= text (serverSearch), never
+    // the analysed name: every page builds its search-by-meaning list from
+    // that text, so the same text keeps the pages in step (FR-14 in
+    // _specs/listing-search-by-meaning). Path search_text is the last resort
+    // (empty since search moved to ?search=).
+    search_text: serverSearch || parsedFilters?.search_text?.[0],
   };
   let { path, title } = getTitleAndTargetofListing({
     filters: parsedFilters,

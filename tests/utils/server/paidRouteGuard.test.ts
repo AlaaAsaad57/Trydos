@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const io = vi.hoisted(() => ({ rateLimit: vi.fn() }));
 vi.mock("serverRequests/radis", () => ({ fixedWindowRateLimit: io.rateLimit }));
 
-import { guardPaidCall, PAID_CALL_MESSAGES } from "utils/server/paidRouteGuard";
+import { clientIp, guardPaidCall, ipFromHeaders, PAID_CALL_MESSAGES } from "utils/server/paidRouteGuard";
 
 const request = (opts: { cookie?: string; ip?: string; realIp?: string } = {}) =>
   new NextRequest("https://trydos.test/api/image-search", {
@@ -115,5 +115,22 @@ describe("the paid-call guard", () => {
     const refusal = await guardPaidCall(request({ cookie: "MARKET-TOKEN=t" }), { ...opts, file: null });
 
     expect(refusal, "a call with no file was refused").toBeNull();
+  });
+});
+
+describe("reading the caller's address", () => {
+  it("ipFromHeaders reads the same headers in the same order as clientIp", () => {
+    const cases: Record<string, string>[] = [
+      { "x-real-ip": "1.1.1.1", "x-forwarded-for": "2.2.2.2, 3.3.3.3", "cf-connecting-ip": "4.4.4.4" },
+      { "x-forwarded-for": "2.2.2.2, 3.3.3.3", "cf-connecting-ip": "4.4.4.4" },
+      { "cf-connecting-ip": "4.4.4.4" },
+      {},
+    ];
+    const expected = ["1.1.1.1", "2.2.2.2", "4.4.4.4", ""];
+    cases.forEach((headers, i) => {
+      const req = new NextRequest("https://trydos.test/api/image-search", { headers });
+      expect(ipFromHeaders(new Headers(headers)), `ipFromHeaders read the wrong address for case ${i + 1}`).toBe(expected[i]);
+      expect(clientIp(req), `clientIp changed its answer for case ${i + 1}`).toBe(expected[i]);
+    });
   });
 });

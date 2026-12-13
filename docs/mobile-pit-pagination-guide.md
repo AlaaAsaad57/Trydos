@@ -91,3 +91,21 @@ So a safe mobile implementation is: *always* send `use_pit=true`; send `pit_id`
 **only if** the last response returned a non-null one. That way the app needs no
 change when the flag flips on or off.
 
+## Search by meaning (2026-12-13)
+
+The search endpoints (`searchInCatalog` and the featured API) now also find
+products that are close in meaning to the search text. The request and the
+answer fields do not change. Four things matter for the app:
+
+1. **Send the shopper's own text as `search_text` on every page.** Do not send
+   `data.isAnalyzed.name` on page 2 and later. The server builds the meaning
+   list of each page from the text, so a different text on page 2 gives a
+   different list. Then a product can show twice or never.
+2. **Send `use_pit=true`, and echo `pit_id` back,** as described above.
+3. **`data.applied.search_text`, `colors` and `sizes` now hold the shopper's
+   own input.** The analyser's guesses are no longer merged into them, so do
+   not show them as picked chips.
+4. **The first photo of a card can now be the photo that matches the search**
+   (for example the red photo for "red dress"). Only the order of the
+   existing photos changes.
+
