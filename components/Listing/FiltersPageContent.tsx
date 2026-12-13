@@ -241,15 +241,15 @@ export default async function FiltersPageContent({
     );
 
     // The closed filter sheet's prices: their own reads, so no card waits for
-    // them. Search words of two or more change the filters, so that one case
-    // starts from the filters the first read really used.
+    // them. A search starts from what the first read matched (the analysed words
+    // and the products found by meaning), so the prices and the cards agree.
     const pricesPromise = dedupeRequest(
       `listing-prices:${kind}:${country}:${language}:${effectiveSearch}:${JSON.stringify(parsedFilters)}`,
       async () => {
-        const filters = effectiveSearch.includes(" ")
-          ? ((await filtersDataPromise)?.applied ?? listingFilters)
-          : listingFilters;
-        return getListingPrices({ filters, country });
+        const textMatch = effectiveSearch
+          ? (await filtersDataPromise)?.textMatch
+          : undefined;
+        return getListingPrices({ filters: listingFilters, country, textMatch });
       },
     ).catch((error) => {
       LogServerError(
@@ -261,6 +261,8 @@ export default async function FiltersPageContent({
     const sheetDataPromise = Promise.all([filtersDataPromise, pricesPromise]).then(
       ([data, prices]: [any, any]) => ({
         ...data,
+        // For the price read only: the sheet does not need the list of ids.
+        textMatch: undefined,
         prices: prices ?? data?.prices,
       }),
     );
@@ -407,16 +409,14 @@ async function ListingBody({
           language,
         }),
       };
-  // The next pages keep the search: the analyzed name, else the words as
-  // typed (one word skips the analysis), else the address's words.
+  // The next pages send the shopper's own words, never the analysed name:
+  // every page builds its search-by-meaning list from that text, so the same
+  // text keeps the pages in step (FR-14, _specs/listing-search-by-meaning).
   const pagingFilters = {
     ...parsedFilters,
     featured: isFeatured,
     flashdeal: isFlashDeals,
-    search_text:
-      filtersData?.isAnalyzed?.name ||
-      serverSearch ||
-      parsedFilters?.search_text?.[0],
+    search_text: serverSearch || parsedFilters?.search_text?.[0],
   };
   const listName = isFeatured
     ? "Featured-Products"

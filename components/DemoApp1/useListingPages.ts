@@ -28,8 +28,9 @@ import type { GAProductListItem, ListingProduct } from "types/listing";
  *
  * A "session" is one order and one search. A new session (the shopper
  * changed `?sort=` or `?search=` in the browser) starts again from page 1:
- * `first` is then empty and `fetchFirst` true. For a search session, page 1
- * sends the words as typed and the next pages send the analyzed name.
+ * `first` is then empty and `fetchFirst` true. Every page of a search session
+ * sends the words as typed, never the analysed name: each page builds its
+ * search-by-meaning list from that text, so the same text keeps them in step.
  */
 
 /** Page size asked from the server; a shorter page is the last one. */
@@ -128,7 +129,6 @@ export function useListingPages({
   const offset = useRef<unknown>(seed.offset);
   const recommended = useRef<unknown>(seed.recommendedOffset);
   const pit = useRef<string | null>(seed.pitId);
-  const searchName = useRef<string | null>(search || null);
   const seen = useRef(new Set(seed.analytics.map((p) => String(p?.item_id))));
   const emptyPages = useRef(0);
   // Pages read in this session (the server's first page counts), and the hit total.
@@ -154,7 +154,7 @@ export function useListingPages({
         currency,
         offset: offset.current,
         parsedFilters: search
-          ? { ...filters, search_text: searchName.current || undefined }
+          ? { ...filters, search_text: search }
           : filters,
         userId: useAppStore.getState().userProfile?.id,
         recomended_offset: recommended.current,
@@ -170,12 +170,6 @@ export function useListingPages({
         );
         retry.current = setTimeout(() => void read(), 3000);
         return;
-      }
-      // The analyzed name from page 1 keeps the next pages the same search.
-      if (search && searchName.current === search) {
-        const analyzed = response?.isAnalyzed?.name;
-        if (analyzed && typeof analyzed === "string")
-          searchName.current = analyzed;
       }
       const stuck = same(offset.current, response.offset);
       pagesRead.current += 1;
@@ -272,7 +266,6 @@ export function useListingPages({
     offset.current = seed.offset;
     recommended.current = seed.recommendedOffset;
     pit.current = seed.pitId;
-    searchName.current = search || null;
     seen.current = new Set(seed.analytics.map((p) => String(p?.item_id)));
     setProducts(seed.products);
     setDone(false);

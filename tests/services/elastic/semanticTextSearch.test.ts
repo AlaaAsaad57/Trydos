@@ -6,13 +6,14 @@
 // above that floor, and a kNN on the photos with the same vector picks each
 // card's photo. The search backend, the model call and Redis are replaced. The
 // query builders and the card shaping are the real ones.
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const io = vi.hoisted(() => ({
   search: vi.fn(),
   embed: vi.fn(),
   redisGet: vi.fn(),
   redisSet: vi.fn(),
+  rateLimit: vi.fn(),
   logServerError: vi.fn(),
 }));
 
@@ -21,17 +22,29 @@ vi.mock("services/elastic/elasticsearch.config", () => ({
   elasticSearchComment: {},
 }));
 vi.mock("utils/server/imageEmbedding", () => ({ embedSearchText: io.embed }));
-vi.mock("serverRequests/radis", () => ({ RedisGet: io.redisGet, RedisSet: io.redisSet }));
+vi.mock("serverRequests/radis", () => ({
+  RedisGet: io.redisGet,
+  RedisSet: io.redisSet,
+  fixedWindowRateLimit: io.rateLimit,
+}));
 vi.mock("utils/serverErrorReporter", () => ({ LogServerError: io.logServerError }));
 vi.mock("next/headers", () => ({ headers: vi.fn() }));
 
+import { buildBaseConditions } from "services/elastic/helpers";
+import { qaShopMustNot } from "services/elastic/qaFilter";
 import {
+  buildMeaningListQuery,
   buildNoiseFloorQuery,
   buildPhotoPickQuery,
   buildTextKnnQuery,
   cleanSearchText,
+  forgetTextVectorCalls,
+  keptMeaningIds,
+  listingTextVector,
   noiseCut,
   noiseMargin,
+  putMatchedPhotoFirst,
+  searchTextVector,
   semanticTextSearch,
 } from "services/elastic/semanticTextSearch";
 
@@ -77,6 +90,7 @@ beforeEach(() => {
   io.search.mockReset();
   io.embed.mockReset().mockResolvedValue(vector);
   io.redisGet.mockReset().mockResolvedValue(null);
+  forgetTextVectorCalls();
 });
 
 describe("cleanSearchText", () => {
@@ -275,5 +289,168 @@ describe("semanticTextSearch", () => {
   it("throws when the model fails, so the caller runs the keyword search", async () => {
     io.embed.mockRejectedValue(new Error("quota"));
     await expect(ask(), "a model failure was hidden from the caller").rejects.toThrow("quota");
+  });
+});
+
+// ===========================================================================
+// The listing's parts (_specs/listing-search-by-meaning).
+// ===========================================================================
+
+describe("the listing's meaning list query", () => {
+  it("asks for 200 products from 1000 candidates with the visibility rules only, QA shops hidden", () => {
+    const query: any = buildMeaningListQuery({ vector, country: "sy" });
+    const visibility = buildBaseConditions({}, "sy");
+
+    expect([query.size, query.knn.k, query.knn.num_candidates], "the meaning kNN did not ask for 200 of 1000").toEqual([
+      200, 200, 1000,
+    ]);
+    expect(query.knn.field, "the meaning kNN did not search the product texts").toBe("text_vectors.vector");
+    expect(query.knn.filter, "the meaning kNN used more than the listing's visibility rules").toEqual({
+      bool: { must: visibility.must, must_not: visibility.must_not },
+    });
+    expect(JSON.stringify(query.knn.filter), "the meaning kNN showed QA shops").toContain(
+      JSON.stringify(qaShopMustNot()),
+    );
+    expect(query._source, "the meaning kNN loaded the stored product source").toBe(false);
+  });
+});
+
+describe("the kept meaning ids", () => {
+  /** 25 hits; hit n (1-based) has cosine 0.90 - 0.01 * (n - 1). */
+  const hits = Array.from({ length: 25 }, (_, i) => ({ _id: String(300 + i), _score: (1 + (0.9 - 0.01 * i)) / 2 }));
+
+  it("keeps exactly the ids at or above the 20th cosine plus the margin, and all ids under 20 hits", () => {
+    // 20th cosine = 0.71, cut = 0.76: hits 1..15 (cosine 0.90..0.76) stay.
+    expect(keptMeaningIds(hits, 0.05), "the noise floor kept the wrong products").toEqual(
+      Array.from({ length: 15 }, (_, i) => 300 + i),
+    );
+    expect(keptMeaningIds(hits.slice(0, 19), 0.05), "with under 20 hits a product was cut").toEqual(
+      Array.from({ length: 19 }, (_, i) => 300 + i),
+    );
+  });
+});
+
+describe("putMatchedPhotoFirst", () => {
+  it("moves the matched colour group and photo to the front, and leaves unmatched products alone", () => {
+    const dress = {
+      product_id: 7,
+      colors: [{ name: "Black" }, { name: "Red" }],
+      sync_color_images: JSON.stringify([
+        { color_name: "Black", images: ["black-1.jpg"] },
+        { color_name: "Red", images: ["red-1.jpg", "red-2.jpg"] },
+      ]),
+    };
+    const cup = { product_id: 8, colors: [{ name: "Pink" }], sync_color_images: [] };
+
+    const [movedDress, sameCup] = putMatchedPhotoFirst([dress, cup], [photoHit(7, "red-2.jpg")]);
+
+    expect(movedDress.sync_color_images[0], "the matched colour group and photo are not first").toEqual({
+      color_name: "Red",
+      images: ["red-2.jpg", "red-1.jpg"],
+    });
+    expect(movedDress.colors[0], "the matched colour is not first in the colour list").toEqual({ name: "Red" });
+    expect(sameCup, "a product with no photo match was changed").toBe(cup);
+  });
+});
+
+describe("the vector step", () => {
+  beforeEach(() => {
+    io.rateLimit.mockReset().mockResolvedValue({ allowed: true, remaining: 19, ttl: 60 });
+    io.redisSet.mockReset().mockResolvedValue(undefined);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("a new text over 20 Gemini calls per caller per minute, or with Redis missing, skips the model", async () => {
+    io.rateLimit.mockResolvedValue({ allowed: false, remaining: 0, ttl: 30 });
+    await expect(listingTextVector("red dress", "1.2.3.4"), "a caller over the limit reached the model").rejects.toMatchObject({
+      reason: "limit",
+    });
+    expect(io.rateLimit.mock.calls[0]?.slice(1), "the limit is not 20 new texts per 60 s").toEqual([20, 60]);
+    expect(io.rateLimit.mock.calls[0]?.[0], "the limiter key holds the raw address").not.toContain("1.2.3.4");
+
+    io.rateLimit.mockResolvedValue({ allowed: true, remaining: 20, ttl: 0 });
+    await expect(listingTextVector("blue dress", "1.2.3.4"), "with Redis missing the model was called uncapped").rejects.toMatchObject({
+      reason: "limit",
+    });
+    expect(io.embed, "a skipped text reached the model").not.toHaveBeenCalled();
+  });
+
+  it("a cached text is never counted against the limit", async () => {
+    io.redisGet.mockResolvedValue(vector);
+    await expect(listingTextVector("red dress", "1.2.3.4"), "the cached vector was not returned").resolves.toEqual(vector);
+    expect(io.rateLimit, "a cached text was counted against the per-caller limit").not.toHaveBeenCalled();
+  });
+
+  it("two calls for one new text share one model call", async () => {
+    let answer: (v: number[]) => void = () => {};
+    io.embed.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+
+    const first = searchTextVector("red dress");
+    const second = searchTextVector("red dress");
+    await vi.waitFor(() => expect(io.embed, "the model was not called").toHaveBeenCalled());
+    answer(vector);
+
+    expect(await Promise.all([first, second]), "the two calls did not both get the vector").toEqual([vector, vector]);
+    expect(io.embed, "two requests for one new text made two model calls").toHaveBeenCalledTimes(1);
+  });
+
+  it("after a model failure the same text skips the model for 60 s", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-13T10:00:00Z"));
+    io.embed.mockRejectedValue(new Error("quota"));
+
+    await expect(searchTextVector("red dress"), "the model failure was hidden").rejects.toThrow("quota");
+    await expect(searchTextVector("red dress"), "a text that just failed was sent to the model again").rejects.toMatchObject({
+      reason: "recent-failure",
+    });
+    expect(io.embed, "a text that just failed was sent to the model again").toHaveBeenCalledTimes(1);
+
+    vi.setSystemTime(new Date("2026-12-13T10:01:01Z"));
+    io.embed.mockResolvedValue(vector);
+    await expect(searchTextVector("red dress"), "after 60 s the text did not reach the model again").resolves.toEqual(vector);
+  });
+
+  it("the vector is saved without waiting for the Redis write", async () => {
+    io.redisSet.mockImplementation(() => new Promise(() => {}));
+    await expect(searchTextVector("red dress"), "the shopper waited for the Redis write").resolves.toEqual(vector);
+    expect(io.redisSet, "the vector was not saved for 24 hours (Redis)").toHaveBeenCalledWith(
+      expect.stringMatching(/^search:text-vector:v1:/),
+      vector,
+      86400,
+    );
+  });
+
+  it("the vector step gives up after 1.5 s in total, a slow cache included", async () => {
+    vi.useFakeTimers();
+    io.redisGet.mockImplementation(() => new Promise(() => {}));
+    const step = searchTextVector("red dress");
+    const outcome = step.then(
+      () => "answered",
+      (error) => error?.reason,
+    );
+
+    await vi.advanceTimersByTimeAsync(1499);
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(await outcome, "the vector step did not give up at 1.5 s with a slow cache").toBe("deadline");
+  });
+
+  it("a vector that arrives after the deadline is still saved for the next request", async () => {
+    vi.useFakeTimers();
+    io.embed.mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve(vector), 2000)));
+
+    const step = searchTextVector("red dress").catch((error) => error?.reason);
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(await step, "the vector step did not give up at 1.5 s").toBe("deadline");
+    expect(io.redisSet, "the vector was saved before the model answered").not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(500);
+    expect(io.redisSet, "a vector that arrived after the deadline was not saved (Redis)").toHaveBeenCalledWith(
+      expect.stringMatching(/^search:text-vector:v1:/),
+      vector,
+      86400,
+    );
   });
 });

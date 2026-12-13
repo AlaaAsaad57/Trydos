@@ -2,6 +2,7 @@ import { search_log_index } from "./INDEXES";
 import { headers } from "next/headers";
 import { elasticSearchClient } from "./elasticsearch.config";
 import { qaShopMustNot } from "./qaFilter";
+import { LISTING_SORT_KEYS } from "./sortKeys";
 import { LogServerError } from "utils/serverErrorReporter";
 
 interface PopularSearchBucket {
@@ -152,11 +153,18 @@ const RELEVANCE_SORT: any[] = [
   { id: { order: "asc" } },
 ];
 
+/** True when the listing is in the relevance order: no sort key, or one that
+ *  is not a known sort. Only that order reads the score. */
+export function isRelevanceSort(sortKey: string | undefined | null): boolean {
+  return !(LISTING_SORT_KEYS as readonly string[]).includes(sortKey ?? "");
+}
+
 export function buildSortClause(
   sortKey: string | undefined | null,
   languageCode: string,
 ): any[] {
   const tieBreaker = { id: { order: "asc" } };
+  if (isRelevanceSort(sortKey)) return [...RELEVANCE_SORT];
 
   switch (sortKey) {
     case "best_selling":
@@ -1318,7 +1326,7 @@ export function computeFlashActive(
 /** The conditions every catalogue query starts from.
  *
  *  `qaView` is the QA-mode switch, and it defaults to `false` — which is the
- *  filtered, shopper-facing behaviour. Every one of the eight call sites keeps
+ *  filtered, shopper-facing behaviour. Every one of the twelve call sites keeps
  *  that default except one: `GetSearchData` in `serverRequests/Search.tsx`,
  *  which passes what `qaMode()` read off the request (to its keyword query
  *  and to `services/elastic/semanticTextSearch.ts`). A caller that passed a
@@ -1328,6 +1336,11 @@ export function buildBaseConditions(
   filters: SearchFilters,
   country: string,
   qaView: boolean = false,
+  /** The listing's search text extras (search by meaning). The analyser's
+   *  colours and sizes join the words clause with AND; they are not the
+   *  shopper's chips. `meaningIds` (the meaning kNN's kept products) turns the
+   *  words clause into "words OR id list". Only used with a search text. */
+  textMatch: { colors?: string[]; sizes?: string[]; meaningIds?: number[] } = {},
 ) {
   const categoriesFilterSlugs = [
     ...(filters.categories || []),
@@ -1447,14 +1460,32 @@ export function buildBaseConditions(
   }
 
   // Add search text conditions
+  let wordsIndex = -1;
+  let wordsPart: any = null;
+  const meaningIds = textMatch.meaningIds || [];
   if (filters.search_text) {
+    const wordsClause = buildSearchTextConditions(
+      filters.search_text,
+      searchWords,
+      wordCount,
+      fuzziness,
+    );
+    // The analyser's colour and size narrow the WORDS matches only, built like
+    // the chips. A product found by meaning does not need them.
+    const extras = [
+      ...(textMatch.colors?.length
+        ? [{ bool: { should: textMatch.colors.map((color) => ({ match_phrase: { text_colors: color } })) } }]
+        : []),
+      ...(textMatch.sizes?.length
+        ? [{ bool: { should: textMatch.sizes.map((size) => ({ match_phrase: { available_size: size } })) } }]
+        : []),
+    ];
+    wordsPart = extras.length ? { bool: { must: [wordsClause, ...extras] } } : wordsClause;
+    wordsIndex = mustConditions.length;
     mustConditions.push(
-      buildSearchTextConditions(
-        filters.search_text,
-        searchWords,
-        wordCount,
-        fuzziness,
-      ),
+      meaningIds.length
+        ? { bool: { should: [wordsPart, { terms: { id: meaningIds } }], minimum_should_match: 1 } }
+        : wordsPart,
     );
   }
 
@@ -1587,6 +1618,44 @@ export function buildBaseConditions(
   return {
     must: mustConditions,
     must_not: mustNotConditions,
+    query: meaningQuery(mustConditions, mustNotConditions, wordsIndex, wordsPart, meaningIds),
+  };
+}
+
+/** The main listing query for the relevance order (OQ-9 in
+ *  _specs/listing-search-by-meaning/plan.md). With no meaning list it is
+ *  today's `{ must, must_not }`. With one, a words match keeps exactly today's
+ *  score (the words branch holds every condition again), and a product found
+ *  only by meaning scores exactly 0, so the `id` tie order sorts those after
+ *  every words match. The other conditions also sit in `filter`, where they
+ *  match without scoring. Checked on staging 2026-12-13. */
+function meaningQuery(
+  must: any[],
+  mustNot: any[],
+  wordsIndex: number,
+  wordsPart: any,
+  meaningIds: number[],
+) {
+  if (wordsIndex < 0 || meaningIds.length === 0) {
+    return { bool: { must, must_not: mustNot } };
+  }
+  const others = must.filter((_, i) => i !== wordsIndex);
+  return {
+    bool: {
+      filter: others,
+      must_not: mustNot,
+      must: [
+        {
+          bool: {
+            minimum_should_match: 1,
+            should: [
+              { bool: { must: [wordsPart, ...others] } },
+              { constant_score: { filter: { terms: { id: meaningIds } }, boost: 0 } },
+            ],
+          },
+        },
+      ],
+    },
   };
 }
 

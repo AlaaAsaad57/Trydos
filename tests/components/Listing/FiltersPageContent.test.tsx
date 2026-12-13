@@ -29,7 +29,9 @@ const getCookieServer = vi.fn();
 const LogServerError = vi.fn();
 const dedupeRequest = vi.fn();
 
+const getListingPrices = vi.fn();
 vi.mock("services/elastic/elasticSearch", () => ({
+  getListingPrices: (...args: any[]) => getListingPrices(...args),
   getProductsAndFiltersFromElastic: (...args: any[]) =>
     getProductsAndFiltersFromElastic(...args),
 }));
@@ -92,6 +94,8 @@ describe("the filtered listing page", () => {
   beforeEach(() => {
     getProductsAndFiltersFromElastic.mockReset();
     getProductsAndFiltersFromElastic.mockResolvedValue({ products: [] });
+    getListingPrices.mockReset();
+    getListingPrices.mockResolvedValue(null);
     getBoutiqueInfo.mockReset();
     getBoutiqueInfo.mockResolvedValue({ banners: [], name: "Blue Boutique" });
     getCookieServer.mockReset();
@@ -127,6 +131,22 @@ describe("the filtered listing page", () => {
         (await filtersSentToElastic()).prices,
         "a hand-edited address must not put NaN into the query, where it would match nothing and look like an empty catalogue",
       ).toEqual([10]);
+    });
+  });
+
+  describe("the filter sheet's prices on a search", () => {
+    it("are read with what the listing matched, for a search of one word too", async () => {
+      const textMatch = { meaningIds: [21] };
+      getProductsAndFiltersFromElastic.mockResolvedValue({ products: [], textMatch });
+
+      await renderPage({ search: "dress" });
+
+      await vi.waitFor(() =>
+        expect(
+          getListingPrices.mock.calls[0]?.[0]?.textMatch,
+          "the price read (search backend) did not get the products found by meaning, so the price slider and the cards disagree",
+        ).toEqual(textMatch),
+      );
     });
   });
 

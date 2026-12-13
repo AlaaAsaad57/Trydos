@@ -14,6 +14,7 @@ import {
   buildChildCategoryAggregations,
   getSourceFields,
   GroupAgeEnum,
+  isRelevanceSort,
   logSearchTerm,
   mergePriceHistogram,
   mergePriceStats,
@@ -29,6 +30,18 @@ import {
   sortSyncColorImagesByFilteredColor,
 } from "./helpers";
 import { LogServerError } from "utils/serverErrorReporter";
+import { headers } from "next/headers";
+import { unstable_rethrow } from "next/navigation";
+import { ipFromHeaders } from "utils/server/paidRouteGuard";
+import {
+  buildMeaningListQuery,
+  buildPhotoPickQuery,
+  cleanSearchText,
+  keptMeaningIds,
+  listingTextVector,
+  putMatchedPhotoFirst,
+  TextVectorSkipped,
+} from "./semanticTextSearch";
 import {
   catalog_index,
   recommendation_cold_index,
@@ -93,6 +106,15 @@ interface CategoryFilter extends FilterResult {
   childes: CategoryFilter[];
 }
 
+/** How a listing matched its search text: the analyser's words, colours and
+ *  sizes, and the products found by meaning. */
+type ListingTextMatch = {
+  name?: string;
+  colors?: string[];
+  sizes?: string[];
+  meaningIds?: number[];
+};
+
 interface SearchResult {
   offset: any[];
   limit: number;
@@ -117,6 +139,8 @@ interface SearchResult {
   applied?: any;
   recommended_offset?: number;
   pit_id?: string | null;
+  /** Only on a `lean` read, for `getListingPrices`. It stays on the server. */
+  textMatch?: ListingTextMatch;
   time: number;
 }
 
@@ -196,18 +220,110 @@ async function openListingPit(): Promise<string | null> {
 async function runListingSearch(
   searchQuery: any,
   activePitId: string | null,
+  // The search-by-meaning path does its one reopen itself (it must build the
+  // id list again in the new snapshot), so it turns this one off.
+  { allowReopen = true }: { allowReopen?: boolean } = {},
 ): Promise<{ response: any; pitId: string | null }> {
   try {
     const response = await client.search(searchQuery);
     return { response, pitId: (response as any)?.pit_id ?? activePitId };
   } catch (error) {
     // Only attempt a resume when we were actually using a PIT.
-    if (!activePitId) throw error;
+    if (!activePitId || !allowReopen) throw error;
     const fresh = await openListingPit();
     if (!fresh) throw error;
     searchQuery.pit = { id: fresh, keep_alive: LISTING_PIT_KEEPALIVE };
     const response = await client.search(searchQuery);
     return { response, pitId: (response as any)?.pit_id ?? fresh };
+  }
+}
+
+/** What may be logged about a failure: never the error object (an
+ *  Elasticsearch error carries the request body and the cluster address) and
+ *  never a message that can quote the query (and so the shopper's words). */
+function errorSummary(error: any) {
+  return {
+    name: error?.name,
+    kind: error?.kind ?? error?.reason,
+    status: error?.meta?.statusCode,
+    type: error?.meta?.body?.error?.type,
+  };
+}
+
+/** The "snapshot expired" answer: 404 with root cause
+ *  `search_context_missing_exception` (staging, 2026-12-13). A malformed
+ *  snapshot id answers 400 `illegal_argument_exception`, which is not this. */
+function isSnapshotMissing(error: any): boolean {
+  const causes: any[] = error?.meta?.body?.error?.root_cause || [];
+  return (
+    causes.some((cause) => cause?.type === "search_context_missing_exception") ||
+    /search_context_missing_exception/.test(String(error?.message ?? ""))
+  );
+}
+
+/** The search vector of the shopper's text, or null: search by meaning is
+ *  then off for this request. The per-caller limit keys on the client's
+ *  address. Skips (limit, recent failure, deadline) are expected and not
+ *  logged. */
+async function meaningVector(text: string): Promise<number[] | null> {
+  try {
+    const address = ipFromHeaders(await headers());
+    return await listingTextVector(text, address);
+  } catch (error) {
+    // A Next.js internal signal (for example a header read during a
+    // prerender) must reach Next.js, not become "no search by meaning".
+    unstable_rethrow(error);
+    if (!(error instanceof TextVectorSkipped)) {
+      LogServerError({
+        scenario: "elasticSearch: the search vector failed, words search only",
+        error: errorSummary(error),
+      });
+    }
+    return null;
+  }
+}
+
+/** The meaning kNN, in the snapshot when there is one, and the kept ids.
+ *  "Snapshot expired" reopens once (when `allowReopen`) and runs the kNN
+ *  again in the new snapshot. Any other error gives no id list. */
+async function runMeaningList(
+  vector: number[],
+  country: string,
+  pitId: string | null,
+  { allowReopen = true }: { allowReopen?: boolean } = {},
+): Promise<{ ids: number[] | null; pitId: string | null; reopened: boolean }> {
+  const send = async (snapshot: string | null) => {
+    const query: any = buildMeaningListQuery({ vector, country });
+    if (snapshot) {
+      delete query.index;
+      query.pit = { id: snapshot, keep_alive: LISTING_PIT_KEEPALIVE };
+    }
+    const answer: any = await client.search(query);
+    return { ids: keptMeaningIds(answer?.hits?.hits || []), pitId: answer?.pit_id ?? snapshot };
+  };
+  const failed = (error: unknown) =>
+    LogServerError({
+      scenario: "elasticSearch: the meaning kNN failed, words search only",
+      error: errorSummary(error),
+    });
+  try {
+    return { ...(await send(pitId)), reopened: false };
+  } catch (error) {
+    if (!pitId || !allowReopen || !isSnapshotMissing(error)) {
+      failed(error);
+      return { ids: null, pitId, reopened: false };
+    }
+    const fresh = await openListingPit();
+    if (!fresh) {
+      failed(error);
+      return { ids: null, pitId, reopened: false };
+    }
+    try {
+      return { ...(await send(fresh)), reopened: true };
+    } catch (again) {
+      failed(again);
+      return { ids: null, pitId: fresh, reopened: true };
+    }
   }
 }
 
@@ -288,15 +404,24 @@ async function readPriceFacet(
 export async function getListingPrices({
   filters,
   country,
+  textMatch,
 }: {
   filters: SearchFilters;
   country: string;
+  /** How the listing matched the search text (`SearchResult.textMatch`), so
+   *  the prices count the products on the page, the ones found by meaning too. */
+  textMatch?: ListingTextMatch;
 }) {
   if (!LISTING_PRICE_AGG_ENABLED) return null;
   const scoped: any = filters?.prices
     ? { ...filters, priceRange: filters.prices }
     : filters;
-  const { must, must_not } = buildBaseConditions(scoped, country);
+  const { must, must_not } = buildBaseConditions(
+    { ...scoped, search_text: textMatch?.name ?? scoped?.search_text },
+    country,
+    false,
+    textMatch,
+  );
   const { response } = await runListingSearch(
     {
       index: catalog_index,
@@ -344,8 +469,31 @@ export async function getProductsAndFiltersFromElastic(
 
   let start = process.hrtime.bigint();
   let isAnalyzed: any = false;
-  try {
-    if (filters.search_text && filters.search_text?.split(" ")?.length > 1) {
+
+  // ── Search by meaning (_specs/listing-search-by-meaning) ──────────────
+  // Three steps that do not depend on each other start together: the
+  // snapshot open (page 1), the vector step and the analyser. The meaning
+  // kNN waits only for the snapshot and the vector. Any failure of search by
+  // meaning gives `null` here, and the request runs the word search alone.
+  const pitEnabled = usePit && LISTING_PIT_ENABLED;
+  const pitOpening: Promise<string | null> =
+    pitEnabled && !pit_id ? openListingPit() : Promise.resolve(null);
+  const shopperText = cleanSearchText(filters.search_text);
+  const vectorStep = shopperText ? meaningVector(shopperText) : Promise.resolve(null);
+  const meaningStep = vectorStep.then(async (vector) => {
+    if (!vector) return null;
+    const snapshot = pitEnabled ? pit_id || (await pitOpening) : null;
+    return { vector, ...(await runMeaningList(vector, country, snapshot)) };
+  });
+
+  // The analyser's answer stays apart from the shopper's filters: it shapes
+  // the words part of the query only, and `applied` keeps the shopper's own
+  // input (FR-14).
+  const analysed: { name?: string; colors?: string[]; sizes?: string[] } = {};
+  const asArray = (value: any): string[] => (Array.isArray(value) ? value : [value]);
+  const analysing = (async () => {
+    if (!(filters.search_text && filters.search_text?.split(" ")?.length > 1)) return;
+    try {
       let CleanSearchText = await AnalyzeSearchText(filters.search_text);
       if (CleanSearchText?.error) {
         LogServerError({
@@ -353,44 +501,27 @@ export async function getProductsAndFiltersFromElastic(
           error: CleanSearchText?.error || CleanSearchText?.message,
         });
         isAnalyzed = CleanSearchText?.error || CleanSearchText?.message;
-        throw new Error(CleanSearchText?.error || CleanSearchText?.message);
+        return;
       }
-      if (CleanSearchText?.name) {
-        filters = { ...filters, search_text: CleanSearchText?.name };
-      }
-      if (CleanSearchText?.color) {
-        let new_colors;
-        if (Array.isArray(CleanSearchText.color))
-          new_colors = CleanSearchText.color;
-        else {
-          new_colors = [CleanSearchText.color];
-        }
-        filters = {
-          ...filters,
-          colors: [...new Set([...(filters.colors || []), ...new_colors])],
-        };
-      }
-      if (CleanSearchText?.size) {
-        let new_sizes;
-        if (Array.isArray(CleanSearchText.size)) {
-          new_sizes = CleanSearchText.size;
-        } else {
-          new_sizes = [CleanSearchText.size];
-        }
-        filters = {
-          ...filters,
-          sizes: [...new Set([...(filters.sizes || []), ...new_sizes])],
-        };
-      }
+      if (CleanSearchText?.name) analysed.name = CleanSearchText.name;
+      if (CleanSearchText?.color) analysed.colors = asArray(CleanSearchText.color);
+      if (CleanSearchText?.size) analysed.sizes = asArray(CleanSearchText.size);
       isAnalyzed = CleanSearchText;
+    } catch (error) {
+      // Never the filters: they hold the shopper's words (NFR-3).
+      LogServerError({
+        scenario: "elasticSearch: the search analyser failed",
+        error: errorSummary(error),
+      });
     }
-  } catch (error) {
-    LogServerError(`Gemini Search Analyze ${error}`, JSON.stringify(filters));
-    isAnalyzed?.length > 4 ? isAnalyzed : "failed to Analyze";
-    LogServerError({ scenario: "elasticSearch failed", error });
-  }
+  })();
 
   try {
+    const [, meaning] = await Promise.all([analysing, meaningStep]);
+    let meaningIds = meaning?.ids?.length ? meaning.ids : null;
+    // One snapshot reopen per request, shared by the kNN and the listing.
+    let reopenUsed = Boolean(meaning?.reopened);
+
     const filtersSize = filters_offset * 10;
     let categoriesFilter = [],
       colorsFilter = [],
@@ -398,113 +529,181 @@ export async function getProductsAndFiltersFromElastic(
       prices = null,
       brandsFilter = [],
       boutiquesFilter = [];
-    const baseConditions = buildBaseConditions(filters, country);
-    const { must: mustConditions, must_not: mustNotConditions } =
-      baseConditions;
+    // The words part searches the analyser's name when it gave one.
+    const queryFilters = { ...filters, search_text: analysed.name ?? filters.search_text };
 
-    const relatedBaseConditions = buildBaseConditions(
-      { ...filters, categories: [], related_categories: [] },
-      country,
-    );
-
-    const searchQuery = {
-      index: catalog_index,
-      _source: getSourceFields(fullSource),
-      track_scores: true,
-      // Facet/initial loads still get a bounded count for display; pure
-      // product-pagination requests (`noFilters`) skip the full count.
-      track_total_hits: noFilters ? false : 10000,
-      size: limit,
-      query: {
-        bool: {
-          must: mustConditions,
-          must_not: mustNotConditions,
-        },
-      },
-      sort: buildSortClause(sort, language_code),
-      aggs: buildAggregations(
-        mustConditions,
-        mustNotConditions,
-        language_code,
-        filtersSize,
-        relatedBaseConditions.must,
-        relatedBaseConditions.must_not,
-      ),
-    };
-
-    if (noFilters) delete searchQuery.aggs;
-    if (lean) delete (searchQuery as any).aggs?.global_related_scope;
-
-    // The sub-category facets (positions 1 and 2) ride in the main request.
-    // They used to be a second search, sent after this one had answered, though
-    // they depend on nothing it returns: one extra round trip to the search
-    // server on every listing. Same conditions as the main facets, so the two
-    // describe the same set of products.
-    if ((searchQuery as any).aggs) {
-      (searchQuery as any).aggs.child_categories = {
-        filter: {
-          bool: { must: mustConditions, must_not: mustNotConditions },
-        },
-        aggs: buildChildCategoryAggregations(language_code),
+    const buildListingQuery = (ids: number[] | null) => {
+      const textMatch = {
+        colors: analysed.colors,
+        sizes: analysed.sizes,
+        meaningIds: ids ?? undefined,
       };
-    }
+      const baseConditions = buildBaseConditions(queryFilters, country, false, textMatch);
+      const { must: mustConditions, must_not: mustNotConditions } =
+        baseConditions;
 
-    // Facet-only requests (`noProducts`) never need product hits — the facets
-    // are served entirely from `aggs`, independent of any price-agg flag.
-    if (noProducts) (searchQuery as any).size = 0;
-
-    // ── Global price-facet (ticket: price-filter-elastic-aggregations) ───────
-    // The price facet re-scopes to ALL active filters INCLUDING the selected
-    // price range, so the slider bounds, the curve, and the cards reflect the
-    // current selection (product-owner testing decision; supersedes the earlier
-    // self-excluding approach). It uses the same must/must_not as the main query.
-    // For the filters-only panel request (`noProducts`) product fetching is
-    // already forced to `size: 0` above, independent of this flag.
-    let priceFacetActive = false;
-    if (
-      LISTING_PRICE_AGG_ENABLED &&
-      !noFilters &&
-      !lean &&
-      (searchQuery as any).aggs
-    ) {
-      priceFacetActive = true;
-      (searchQuery as any).aggs.price_facet = buildPriceStatsAggregation(
-        mustConditions,
-        mustNotConditions,
+      const relatedBaseConditions = buildBaseConditions(
+        { ...queryFilters, categories: [], related_categories: [] },
         country,
+        false,
+        textMatch,
       );
-    }
 
-    // Add search_after for pagination
-    if (search_after?.length > 0) {
-      // @ts-ignore
-      searchQuery.search_after = search_after;
-    }
+      const searchQuery = {
+        index: catalog_index,
+        _source: getSourceFields(fullSource),
+        track_scores: true,
+        // Facet/initial loads still get a bounded count for display; pure
+        // product-pagination requests (`noFilters`) skip the full count.
+        track_total_hits: noFilters ? false : 10000,
+        size: limit,
+        // Only the relevance order reads the score, so only it gets the
+        // scoring form (a fixed 0 for products found only by meaning). Every
+        // other sort gets the plain "words OR id list" condition.
+        query: isRelevanceSort(sort)
+          ? baseConditions.query
+          : {
+              bool: {
+                must: mustConditions,
+                must_not: mustNotConditions,
+              },
+            },
+        sort: buildSortClause(sort, language_code),
+        aggs: buildAggregations(
+          mustConditions,
+          mustNotConditions,
+          language_code,
+          filtersSize,
+          relatedBaseConditions.must,
+          relatedBaseConditions.must_not,
+        ),
+      };
+
+      if (noFilters) delete searchQuery.aggs;
+      if (lean) delete (searchQuery as any).aggs?.global_related_scope;
+
+      // The sub-category facets (positions 1 and 2) ride in the main request.
+      // They used to be a second search, sent after this one had answered, though
+      // they depend on nothing it returns: one extra round trip to the search
+      // server on every listing. Same conditions as the main facets, so the two
+      // describe the same set of products.
+      if ((searchQuery as any).aggs) {
+        (searchQuery as any).aggs.child_categories = {
+          filter: {
+            bool: { must: mustConditions, must_not: mustNotConditions },
+          },
+          aggs: buildChildCategoryAggregations(language_code),
+        };
+      }
+
+      // Facet-only requests (`noProducts`) never need product hits — the facets
+      // are served entirely from `aggs`, independent of any price-agg flag.
+      if (noProducts) (searchQuery as any).size = 0;
+
+      // ── Global price-facet (ticket: price-filter-elastic-aggregations) ───────
+      // The price facet re-scopes to ALL active filters INCLUDING the selected
+      // price range, so the slider bounds, the curve, and the cards reflect the
+      // current selection (product-owner testing decision; supersedes the earlier
+      // self-excluding approach). It uses the same must/must_not as the main query.
+      // For the filters-only panel request (`noProducts`) product fetching is
+      // already forced to `size: 0` above, independent of this flag.
+      let priceFacetActive = false;
+      if (
+        LISTING_PRICE_AGG_ENABLED &&
+        !noFilters &&
+        !lean &&
+        (searchQuery as any).aggs
+      ) {
+        priceFacetActive = true;
+        (searchQuery as any).aggs.price_facet = buildPriceStatsAggregation(
+          mustConditions,
+          mustNotConditions,
+          country,
+        );
+      }
+
+      // Add search_after for pagination
+      if (search_after?.length > 0) {
+        // @ts-ignore
+        searchQuery.search_after = search_after;
+      }
+      return { searchQuery, mustConditions, mustNotConditions, priceFacetActive };
+    };
 
     // ── PIT scoping (ADR-009) ────────────────────────────────────────────
     // When enabled: reuse the incoming pit_id, or open a fresh PIT for the
     // first page of the session. A PIT search must NOT carry an `index`.
-    const pitEnabled = usePit && LISTING_PIT_ENABLED;
+    // The meaning kNN ran in the same snapshot, or in the one it reopened.
     let activePitId: string | null = pitEnabled
-      ? pit_id || (await openListingPit())
+      ? meaning?.pitId || pit_id || (await pitOpening)
       : null;
-    if (activePitId) {
-      // @ts-ignore — `pit` replaces `index` on a snapshot search
-      delete searchQuery.index;
-      // @ts-ignore
-      searchQuery.pit = { id: activePitId, keep_alive: LISTING_PIT_KEEPALIVE };
-    }
+    const inSnapshot = (query: any, pitId: string | null) => {
+      if (pitId) {
+        delete query.index;
+        query.pit = { id: pitId, keep_alive: LISTING_PIT_KEEPALIVE };
+      }
+      return query;
+    };
+
+    let built = buildListingQuery(meaningIds);
+    inSnapshot(built.searchQuery, activePitId);
 
     // Execute search with pagination
     const customProducts: any[] = [];
     let lastSortValue: any[] = search_after;
 
-    const { response, pitId: effectivePitId } = await runListingSearch(
-      searchQuery,
-      activePitId,
-    );
+    let listing: { response: any; pitId: string | null };
+    if (!meaningIds) {
+      // No id list: today's path, with today's one reopen unless the kNN
+      // already used it.
+      listing = await runListingSearch(built.searchQuery, activePitId, {
+        allowReopen: !reopenUsed,
+      });
+    } else {
+      try {
+        listing = await runListingSearch(built.searchQuery, activePitId, {
+          allowReopen: false,
+        });
+      } catch (error) {
+        // The listing failed first inside a snapshot: reopen once, build the
+        // id list again in the new snapshot, and run the listing again.
+        if (!activePitId || reopenUsed) throw error;
+        reopenUsed = true;
+        const fresh = await openListingPit();
+        if (!fresh) throw error;
+        const again = await runMeaningList(meaning!.vector, country, fresh, { allowReopen: false });
+        meaningIds = again.ids?.length ? again.ids : null;
+        built = buildListingQuery(meaningIds);
+        inSnapshot(built.searchQuery, again.pitId || fresh);
+        const response = await client.search(built.searchQuery);
+        listing = { response, pitId: (response as any)?.pit_id ?? again.pitId ?? fresh };
+      }
+    }
+    const { mustConditions, mustNotConditions, priceFacetActive } = built;
+    const { response, pitId: effectivePitId } = listing;
     activePitId = effectivePitId;
     const hits = response.hits.hits as ElasticsearchHit[];
+
+    // The photo nearest in meaning goes first on each card (FR-9). Only with
+    // a meaning list, products on the page and no colour chip (the chip rule
+    // decides then). Started now, so it runs beside the price histogram.
+    const pageIds = hits
+      .map((hit: any) => Number(hit?._source?.id ?? hit?._id))
+      .filter((id) => Number.isFinite(id));
+    const photoPick: Promise<any[] | null> =
+      meaning?.vector && meaningIds && pageIds.length && !filters.colors?.length
+        ? client
+            .search(buildPhotoPickQuery(meaning.vector, pageIds) as any)
+            .then((answer: any) => answer?.hits?.hits || [])
+            .catch((error) => {
+              // The products stay; each card keeps today's first photo.
+              LogServerError({
+                scenario: "elasticSearch: the photo pick failed, first photos kept",
+                error: errorSummary(error),
+              });
+              return null;
+            })
+        : Promise.resolve(null);
     let total_size = response.hits?.total?.value;
     hits.forEach((hit: ElasticsearchHit) => {
       customProducts.push(hit._source);
@@ -537,12 +736,25 @@ export async function getProductsAndFiltersFromElastic(
       );
     }
 
-    if (filters.colors?.length) {
+    // Today's colour rule first, with the shopper's chips and the analyser's
+    // colours, so the output without a photo match is today's.
+    const colourFilters = {
+      ...filters,
+      colors: [...new Set([...(filters.colors || []), ...(analysed.colors || [])])],
+    };
+    if (colourFilters.colors.length) {
       productsWithFilters.custom_products = sortSyncColorImagesByFilteredColor(
         productsWithFilters.custom_products,
-        filters,
+        colourFilters,
       );
-      sortColorsByFilteredColor(productsWithFilters.custom_products, filters);
+      sortColorsByFilteredColor(productsWithFilters.custom_products, colourFilters);
+    }
+    const photoHits = await photoPick;
+    if (photoHits?.length) {
+      productsWithFilters.custom_products = putMatchedPhotoFirst(
+        productsWithFilters.custom_products,
+        photoHits,
+      );
     }
     // Normalize products
     const normalizedProducts = normalizeCustomProducts(productsWithFilters);
@@ -724,7 +936,7 @@ export async function getProductsAndFiltersFromElastic(
       total_size !== undefined
     ) {
       logSearchTerm({
-        searchText: filters.search_text,
+        searchText: queryFilters.search_text,
         userData: {
           id: userId,
         },
@@ -768,6 +980,9 @@ export async function getProductsAndFiltersFromElastic(
       applied: filters,
       recommended_offset: newRecommendedOffset,
       pit_id: activePitId,
+      ...(lean
+        ? { textMatch: { ...analysed, meaningIds: meaningIds ?? undefined } }
+        : {}),
       time: Number(end - start) / 1_000_000,
     };
   } catch (error) {

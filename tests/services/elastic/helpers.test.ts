@@ -46,6 +46,8 @@ import {
   buildCountryAwarePriceRangeCondition,
   computeFlashActive,
   buildSortClause,
+  isRelevanceSort,
+  LISTING_SORT_KEYS,
   calculateDiscountedPrice,
   calculatePriceRange,
   deriveEqualCountCards,
@@ -1914,5 +1916,93 @@ describe("the popular searches list (getPopularSearchTerms)", () => {
       io.logServerError.mock.calls.map((c: any[]) => c[0]?.scenario),
       "the failed lookup was not reported",
     ).toContain("getPopularSearchTerms failed");
+  });
+});
+
+// ===========================================================================
+// Search by meaning on the listing (_specs/listing-search-by-meaning).
+// ===========================================================================
+
+describe("the words clause with the analyser's extras and the meaning list", () => {
+  /** The entry of `must` that holds the words search (its nested product query). */
+  const wordsEntry = (must: any[]) => must.find((c) => JSON.stringify(c).includes('"path":"custom_products"'));
+
+  it("with a meaning list, the words clause becomes words OR id list, and every other condition stays outside it", () => {
+    const plain = buildBaseConditions({ search_text: "red dress", brands: ["zara"] }, "sy");
+    const withMeaning = buildBaseConditions({ search_text: "red dress", brands: ["zara"] }, "sy", false, {
+      meaningIds: [5, 6],
+    });
+
+    const or = wordsEntry(withMeaning.must);
+    expect(or, "the words clause did not become words OR the meaning list").toEqual({
+      bool: { should: [wordsEntry(plain.must), { terms: { id: [5, 6] } }], minimum_should_match: 1 },
+    });
+    expect(
+      withMeaning.must.filter((c: any) => c !== or),
+      "a condition other than the words moved into the OR, or changed",
+    ).toEqual(plain.must.filter((c: any) => c !== wordsEntry(plain.must)));
+    expect(withMeaning.must_not, "the meaning list changed the excluded rules").toEqual(plain.must_not);
+  });
+
+  it("analyser colours and sizes are ANDed with the words, not added as chips", () => {
+    const plain = buildBaseConditions({ search_text: "red dress" }, "sy");
+    const analysed = buildBaseConditions({ search_text: "red dress" }, "sy", false, {
+      colors: ["#ff0000"],
+      sizes: ["L"],
+    });
+
+    expect(wordsEntry(analysed.must), "the analyser's colour and size were not ANDed with the words").toEqual({
+      bool: {
+        must: [
+          wordsEntry(plain.must),
+          { bool: { should: [{ match_phrase: { text_colors: "#ff0000" } }] } },
+          { bool: { should: [{ match_phrase: { available_size: "L" } }] } },
+        ],
+      },
+    });
+    expect(
+      analysed.must.filter((c: any) => c !== wordsEntry(analysed.must)),
+      "the analyser's colour or size was added as a separate chip condition",
+    ).toEqual(plain.must.filter((c: any) => c !== wordsEntry(plain.must)));
+  });
+
+  it("the scoring query gives the words branch today's clauses and the id clause a fixed score of 0, and keeps the id tie order", () => {
+    const plain = buildBaseConditions({ search_text: "red dress", brands: ["zara"] }, "sy");
+    const withMeaning = buildBaseConditions({ search_text: "red dress", brands: ["zara"] }, "sy", false, {
+      meaningIds: [5],
+    });
+    const words = wordsEntry(plain.must);
+    const others = plain.must.filter((c: any) => c !== words);
+
+    expect(withMeaning.query, "the relevance query does not score words matches as today and meaning-only as 0").toEqual({
+      bool: {
+        filter: others,
+        must_not: plain.must_not,
+        must: [
+          {
+            bool: {
+              minimum_should_match: 1,
+              should: [
+                { bool: { must: [words, ...others] } },
+                { constant_score: { filter: { terms: { id: [5] } }, boost: 0 } },
+              ],
+            },
+          },
+        ],
+      },
+    });
+    expect(plain.query, "with no meaning list the query is not today's").toEqual({
+      bool: { must: plain.must, must_not: plain.must_not },
+    });
+    expect(buildSortClause(undefined, "en")[1], "the id tie order is gone from the relevance sort").toEqual({
+      id: { order: "asc" },
+    });
+  });
+
+  it("isRelevanceSort is true exactly when buildSortClause gives the relevance order", () => {
+    for (const key of [undefined, null, "", "relevance", "cheapest_ever", ...LISTING_SORT_KEYS]) {
+      const relevance = "_score" in (buildSortClause(key as any, "en")[0] || {});
+      expect(isRelevanceSort(key as any), `isRelevanceSort disagrees with buildSortClause for "${key}"`).toBe(relevance);
+    }
   });
 });

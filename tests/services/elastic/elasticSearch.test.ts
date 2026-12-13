@@ -63,8 +63,37 @@ vi.hoisted(() => {
   vi.stubEnv("GEMINI_API_KEY", "not-a-real-key");
 });
 
-// The real helpers module imports next/headers at its second line.
-vi.mock("next/headers", () => ({ headers: () => new Map() }));
+// The real helpers module imports next/headers at its second line. The
+// listing also reads the caller's address from it (search by meaning).
+const requestHeaders = vi.fn(async () => new Map<string, string>());
+vi.mock("next/headers", () => ({ headers: () => requestHeaders() }));
+
+// The shared test setup's `unstable_rethrow` re-throws EVERY error. The real
+// one re-throws only Next.js's own signals, which carry a `digest`; the
+// listing relies on that to turn a vector failure into "words search only".
+vi.mock("next/navigation", () => ({
+  unstable_rethrow: (error: any) => {
+    if (typeof error?.digest === "string") throw error;
+  },
+}));
+
+// Search by meaning: the model call and Redis. By default the cache is empty
+// and the model refuses, so every case that does not ask for search by
+// meaning stays on the words path, as before.
+const embed = vi.fn(async (_text: string): Promise<number[]> => {
+  throw new Error("the model is not part of this case");
+});
+vi.mock("utils/server/imageEmbedding", () => ({
+  embedSearchText: (...args: any[]) => embed(...(args as [string])),
+}));
+const redisGet = vi.fn(async (_key: string): Promise<any> => null);
+const redisSet = vi.fn(async (..._args: any[]) => undefined);
+const rateLimit = vi.fn(async (..._args: any[]) => ({ allowed: true, remaining: 19, ttl: 60 }));
+vi.mock("serverRequests/radis", () => ({
+  RedisGet: (...args: any[]) => redisGet(...(args as [string])),
+  RedisSet: (...args: any[]) => redisSet(...args),
+  fixedWindowRateLimit: (...args: any[]) => rateLimit(...args),
+}));
 
 // ---------------------------------------------------------------- the client
 
@@ -72,6 +101,8 @@ vi.mock("next/headers", () => ({ headers: () => new Map() }));
 let answers: Record<string, unknown> = {};
 /** The query each marker was actually sent, deep-copied at the moment of the call. */
 let sent: Record<string, any> = {};
+/** Every marker, in the order the calls were made. */
+let order: string[] = [];
 
 /**
  * Which call this is. Index alone cannot tell three of the flows apart, and
@@ -79,6 +110,10 @@ let sent: Record<string, any> = {};
  * like the children query. These are the fields that really separate them.
  */
 function markerOf(query: any): string {
+  // The two kNN requests of search by meaning. Checked before the index rule,
+  // because a kNN inside a snapshot carries no index.
+  if (query?.knn?.field === "text_vectors.vector") return "meaning-knn";
+  if (query?.knn?.field === "color_image_vectors.vector") return "photo-pick";
   const index = query?.index;
   if (index === recommendation_index) return "rec-user";
   if (index === recommendation_cold_index) return "rec-cold";
@@ -98,11 +133,14 @@ function markerOf(query: any): string {
 
 const esSearch = vi.fn(async (query: any) => {
   const marker = markerOf(query);
+  order.push(marker);
   sent[marker] = structuredClone(query);
   if (!(marker in answers)) {
     throw new Error(`no stand-in answer for ${marker}`);
   }
-  const answer = answers[marker];
+  let answer = answers[marker];
+  // A function answers each call in turn (see `inTurn`).
+  if (typeof answer === "function") answer = answer(query);
   if (answer instanceof Error) throw answer;
   return structuredClone(answer);
 });
@@ -186,9 +224,54 @@ const facetReply = (hits: any[] = [hit(product())], total = 1) => ({
 
 const load = async () => await import("services/elastic/elasticSearch");
 
-beforeEach(() => {
+/** A search vector (the model's answer). */
+const VECTOR = Array.from({ length: 768 }, (_, i) => (i === 0 ? 1 : 0));
+
+/** The meaning kNN's answer (search backend): fewer than 20 hits, so the
+ *  noise floor keeps all of them. */
+const knnReply = (ids: number[]) => ({
+  hits: { hits: ids.map((id, i) => ({ _id: String(id), _score: 0.95 - i * 0.001 })) },
+});
+
+/** A product with two colours and a photo group for each. */
+const twoColourProduct = (id = 11) =>
+  product({
+    id,
+    colors: [
+      { name: "Black", color: "#000000" },
+      { name: "Red", color: "#ff0000" },
+    ],
+    sync_color_images: [
+      { color_name: "Black", images: ["black-1.jpg"] },
+      { color_name: "Red", images: ["red-1.jpg", "red-2.jpg"] },
+    ],
+    custom_products: [
+      { id: 500 + id, product_id: id, language_code: "en", name: "Dress", slug: `dress-${id}` },
+    ],
+  });
+
+/** The photo pick's answer (search backend): the matched photo of a product. */
+const photoReply = (id: number, image: string) => ({
+  hits: {
+    hits: [{ _id: String(id), inner_hits: { color_image_vectors: { hits: { hits: [{ _source: { image } }] } } } }],
+  },
+});
+
+beforeEach(async () => {
   answers = {};
   sent = {};
+  order = [];
+  embed.mockReset();
+  embed.mockImplementation(async () => {
+    throw new Error("the model is not part of this case");
+  });
+  redisGet.mockReset();
+  redisGet.mockImplementation(async () => null);
+  redisSet.mockReset();
+  rateLimit.mockReset();
+  rateLimit.mockImplementation(async () => ({ allowed: true, remaining: 19, ttl: 60 }));
+  requestHeaders.mockClear();
+  (await import("services/elastic/semanticTextSearch")).forgetTextVectorCalls();
   esSearch.mockReset();
   esOpenPit.mockReset();
   analyze.mockReset();
@@ -415,7 +498,7 @@ describe("analysing the search text", () => {
     ).not.toHaveBeenCalled();
   });
 
-  it("AC-10 a multi-word search text reaches the analyzer once, and its answer is used", async () => {
+  it("AC-10 a multi-word search reaches the analyser once; the words part uses its name and `applied` keeps the shopper's text", async () => {
     analyze.mockResolvedValue({ name: "blue shirt" });
     answers.listing = gridReply();
     const { getProductsAndFiltersFromElastic } = await load();
@@ -431,36 +514,44 @@ describe("analysing the search text", () => {
     ).toHaveBeenCalledWith("a blue shirt");
     // A call that was made and then ignored is still a failure.
     expect(
+      JSON.stringify(sent.listing.query),
+      "the text analyzer answered and the words search (search backend) did not use its name",
+    ).toContain('"query":"blue shirt"');
+    expect(
       result.applied.search_text,
-      "the text analyzer answered and the app carried on with the shopper's raw words",
-    ).toBe("blue shirt");
+      "`applied` held the analyser's name instead of the shopper's own text (later pages would send it)",
+    ).toBe("a blue shirt");
   });
 
-  it("AC-11 analyzer colours merge into the filters with no repeats", async () => {
+  it("AC-11 the analyser's colour joins the words part only: a meaning product without that colour is still asked for", async () => {
+    analyze.mockResolvedValue({ color: "#ff0000" });
+    embed.mockResolvedValue(VECTOR);
+    answers["meaning-knn"] = knnReply([21]);
     answers.listing = gridReply();
     const { getProductsAndFiltersFromElastic } = await load();
 
-    // One value, and the filters already hold it — so a duplicate would show.
-    analyze.mockResolvedValue({ color: "red" });
-    const single = await getProductsAndFiltersFromElastic({
+    await getProductsAndFiltersFromElastic({
       noFilters: true,
-      filters: { search_text: "a red shirt", colors: ["red"] },
+      filters: { search_text: "a red shirt" },
     });
-    expect(
-      single.applied.colors,
-      "a colour the shopper had already chosen was added a second time",
-    ).toEqual(["red"]);
 
-    answers.listing = gridReply();
-    analyze.mockResolvedValue({ color: ["red", "blue"] });
-    const list = await getProductsAndFiltersFromElastic({
-      noFilters: true,
-      filters: { search_text: "a red shirt", colors: ["red"] },
-    });
+    const [wordsBranch, idBranch] = sent.listing.query.bool.must[0].bool.should;
     expect(
-      list.applied.colors,
-      "the analyzer answered with a list of colours and they were not all kept",
-    ).toEqual(["red", "blue"]);
+      JSON.stringify(wordsBranch),
+      "the analyser's colour did not narrow the words matches (search backend query)",
+    ).toContain('"text_colors":"#ff0000"');
+    expect(
+      JSON.stringify(idBranch),
+      "the analyser's colour was put on the products found by meaning, which would drop them",
+    ).not.toContain("text_colors");
+    expect(
+      idBranch?.constant_score?.filter?.terms?.id,
+      "the product found by meaning was not asked for (search backend query)",
+    ).toEqual([21]);
+    expect(
+      JSON.stringify(sent.listing.query.bool.filter),
+      "the analyser's colour became a hard filter on every product",
+    ).not.toContain("#ff0000");
   });
 
   it("AC-12 a failing analyzer still returns a result, and the search is not reported as failed", async () => {
@@ -1045,7 +1136,7 @@ describe("the QA lock in the queries that leave the app", () => {
 // ===========================================================================
 
 describe("the listing flow's remaining inputs and filter lists", () => {
-  it("merges the analyser's sizes, as a list or a single size", async () => {
+  it("the analyser's sizes, as a list or a single size, join the words part and stay out of `applied`", async () => {
     answers.listing = gridReply();
     const { getProductsAndFiltersFromElastic } = await load();
 
@@ -1054,7 +1145,11 @@ describe("the listing flow's remaining inputs and filter lists", () => {
       noFilters: true,
       filters: { search_text: "a medium shirt", sizes: ["M"] },
     });
-    expect(list.applied.sizes, "the analyser's list of sizes was not merged once each").toEqual(["M", "L"]);
+    expect(
+      JSON.stringify(sent.listing.query),
+      "the analyser's list of sizes did not reach the words part (search backend query)",
+    ).toContain('"available_size":"L"');
+    expect(list.applied.sizes, "the analyser's sizes were added to the shopper's own sizes").toEqual(["M"]);
 
     answers.listing = gridReply();
     analyze.mockResolvedValue({ size: "S" });
@@ -1062,7 +1157,11 @@ describe("the listing flow's remaining inputs and filter lists", () => {
       noFilters: true,
       filters: { search_text: "a small shirt" },
     });
-    expect(single.applied.sizes, "the analyser's single size was not applied").toEqual(["S"]);
+    expect(
+      JSON.stringify(sent.listing.query),
+      "the analyser's single size did not reach the words part (search backend query)",
+    ).toContain('"available_size":"S"');
+    expect(single.applied.sizes, "the analyser's single size became a shopper's size").toBeUndefined();
   });
 
   it("reads the old `prices` filter as the price band", async () => {
@@ -1184,6 +1283,217 @@ describe("the listing flow's remaining inputs and filter lists", () => {
 });
 
 // ===========================================================================
+// Search by meaning on the listing (_specs/listing-search-by-meaning). The
+// model and Redis are stand-ins; the search backend answers per marker.
+// ===========================================================================
+
+describe("search by meaning on the listing", () => {
+  it("AC-1 a search text sends one meaning kNN of 200 products before the listing query", async () => {
+    embed.mockResolvedValue(VECTOR);
+    answers["meaning-knn"] = knnReply([21, 22]);
+    answers.listing = gridReply();
+    const { getProductsAndFiltersFromElastic } = await load();
+
+    await getProductsAndFiltersFromElastic({ noFilters: true, filters: { search_text: "shirt" } });
+
+    expect(
+      order.filter((m) => m === "meaning-knn" || m === "listing"),
+      "the search backend did not get exactly one meaning kNN, before the listing query",
+    ).toEqual(["meaning-knn", "listing"]);
+    expect(sent["meaning-knn"].knn.k, "the meaning kNN did not ask for 200 products").toBe(200);
+  });
+
+  it("AC-2 a listing with no search text, or one character, sends no kNN, calls no model and reads no headers", async () => {
+    embed.mockResolvedValue(VECTOR);
+    answers.listing = gridReply();
+    const { getProductsAndFiltersFromElastic } = await load();
+
+    await getProductsAndFiltersFromElastic({ noFilters: true });
+    await getProductsAndFiltersFromElastic({ noFilters: true, filters: { search_text: "x" } });
+
+    expect(order, "a listing with no usable search text sent a meaning kNN to the search backend").toEqual([
+      "listing",
+      "listing",
+    ]);
+    expect(embed, "a listing with no usable search text called the model").not.toHaveBeenCalled();
+    expect(requestHeaders, "a listing with no usable search text read the request headers").not.toHaveBeenCalled();
+  });
+
+  it("AC-3 the listing reads the overlay's cached vector for the shopper's raw text, and calls the model only when it is missing", async () => {
+    const crypto = await import("crypto");
+    const overlayKey = "search:text-vector:v1:" + crypto.createHash("sha1").update("a blue shirt").digest("hex");
+    analyze.mockResolvedValue({ name: "blue shirt" });
+    answers["meaning-knn"] = knnReply([21]);
+    answers.listing = gridReply();
+    const { getProductsAndFiltersFromElastic } = await load();
+
+    redisGet.mockImplementation(async (key: string) => (key === overlayKey ? VECTOR : null));
+    await getProductsAndFiltersFromElastic({ noFilters: true, filters: { search_text: "  a  blue shirt " } });
+    expect(embed, "the model was called although Redis held the vector of the cleaned raw text").not.toHaveBeenCalled();
+    expect(sent["meaning-knn"]?.knn?.query_vector, "the cached vector was not used for the meaning kNN").toEqual(VECTOR);
+
+    redisGet.mockImplementation(async () => null);
+    embed.mockResolvedValue(VECTOR);
+    await getProductsAndFiltersFromElastic({ noFilters: true, filters: { search_text: "a blue shirt" } });
+    expect(embed, "the model was not asked for the shopper's raw text on a cache miss").toHaveBeenCalledWith(
+      "a blue shirt",
+    );
+    expect(redisSet, "the new vector was not saved for 24 hours under the overlay's key (Redis)").toHaveBeenCalledWith(
+      overlayKey,
+      VECTOR,
+      86400,
+    );
+  });
+
+  it("AC-9 a price sort with a meaning list sends today's sort clause and the plain OR condition, not the scoring form", async () => {
+    embed.mockResolvedValue(VECTOR);
+    answers["meaning-knn"] = knnReply([21]);
+    answers.listing = gridReply();
+    const { getProductsAndFiltersFromElastic } = await load();
+
+    await getProductsAndFiltersFromElastic({ noFilters: true, sort: "price_asc", filters: { search_text: "shirt" } });
+
+    expect(sent.listing.sort[0]?.offered_price?.order, "the price sort changed with search by meaning").toBe("asc");
+    const or = sent.listing.query.bool.must.find((c: any) => c?.bool?.should?.some((x: any) => x?.terms?.id));
+    expect(or?.bool?.should?.[1], "the price-sorted listing did not ask for words OR the meaning list").toEqual({
+      terms: { id: [21] },
+    });
+    expect(JSON.stringify(sent.listing.query), "the price sort got the scoring form it never reads").not.toContain(
+      "constant_score",
+    );
+  });
+
+  it("AC-10 the facets and the related scope use the same OR condition as the grid", async () => {
+    embed.mockResolvedValue(VECTOR);
+    answers["meaning-knn"] = knnReply([21]);
+    answers.listing = facetReply();
+    const { getProductsAndFiltersFromElastic } = await load();
+
+    await getProductsAndFiltersFromElastic({ noFilters: false, filters: { search_text: "shirt" } });
+
+    const or = { bool: { should: [expect.anything(), { terms: { id: [21] } }], minimum_should_match: 1 } };
+    expect(
+      sent.listing.aggs.child_categories.filter.bool.must,
+      "the sub-category facets did not count words OR the meaning list",
+    ).toContainEqual(or);
+    expect(
+      JSON.stringify(sent.listing.aggs.global_related_scope),
+      "the related categories did not count the meaning list",
+    ).toContain('"terms":{"id":[21]}');
+    expect(
+      JSON.stringify(sent.listing.aggs.filtered_results),
+      "the main facets did not count the meaning list",
+    ).toContain('"terms":{"id":[21]}');
+  });
+
+  it("AC-12 with no colour chip the listing runs the photo pick on this page's products and shows the matched photo first", async () => {
+    embed.mockResolvedValue(VECTOR);
+    answers["meaning-knn"] = knnReply([11]);
+    answers.listing = gridReply([hit(twoColourProduct(11))]);
+    answers["photo-pick"] = photoReply(11, "red-2.jpg");
+    const { getProductsAndFiltersFromElastic } = await load();
+
+    const result: any = await getProductsAndFiltersFromElastic({ noFilters: true, filters: { search_text: "red dress" } });
+
+    expect(sent["photo-pick"]?.knn?.filter, "the photo pick was not limited to this page's products").toEqual({
+      terms: { id: [11] },
+    });
+    const card = result.products[0];
+    expect(card.sync_color_images[0]?.color_name, "the colour of the matched photo is not first on the card").toBe("Red");
+    expect(card.sync_color_images[0]?.images?.[0]?.file_path, "the matched photo is not first in its colour").toBe(
+      "/product/red-2.jpg",
+    );
+    expect(card.colors[0]?.name, "the matched colour is not first in the colour list").toBe("Red");
+  });
+
+  it("AC-13 with a colour chip picked, the listing sends no photo pick and keeps the chip colour first", async () => {
+    embed.mockResolvedValue(VECTOR);
+    answers["meaning-knn"] = knnReply([11]);
+    answers.listing = gridReply([hit(twoColourProduct(11))]);
+    const { getProductsAndFiltersFromElastic } = await load();
+
+    const result: any = await getProductsAndFiltersFromElastic({
+      noFilters: true,
+      filters: { search_text: "dress", colors: ["#ff0000"] },
+    });
+
+    expect(order, "a photo pick was sent although the shopper picked a colour chip").not.toContain("photo-pick");
+    expect(result.products[0].colors[0]?.name, "the chip colour is not first on the card").toBe("Red");
+  });
+
+  it("AC-16 a model error, a cache error, a kNN error, a limit hit or an empty list gives today's words query and result, and no log holds the words", async () => {
+    const words = "zqx velvet";
+    const { getProductsAndFiltersFromElastic } = await load();
+    const forget = (await import("services/elastic/semanticTextSearch")).forgetTextVectorCalls;
+    const run = async () => {
+      forget();
+      answers.listing = gridReply();
+      const result = await getProductsAndFiltersFromElastic({ noFilters: true, filters: { search_text: words } });
+      return { query: sent.listing.query, products: result.products };
+    };
+
+    // The model refuses (the default stand-in): today's words search.
+    const today = await run();
+    expect(JSON.stringify(today.query), "the model failed and the query still asked for a meaning list").not.toContain(
+      '"terms":{"id"',
+    );
+
+    // Redis missing: the limiter answers ttl 0 and the model is skipped.
+    embed.mockResolvedValue(VECTOR);
+    answers["meaning-knn"] = knnReply([21]);
+    rateLimit.mockImplementation(async () => ({ allowed: true, remaining: 20, ttl: 0 }));
+    expect(await run(), "with Redis missing the listing did not fall back to today's words search").toEqual(today);
+
+    // Over the per-caller limit.
+    rateLimit.mockImplementation(async () => ({ allowed: false, remaining: 0, ttl: 30 }));
+    expect(await run(), "over the per-caller limit the listing did not fall back to today's words search").toEqual(today);
+
+    // The kNN fails (search backend).
+    rateLimit.mockImplementation(async () => ({ allowed: true, remaining: 19, ttl: 60 }));
+    answers["meaning-knn"] = new Error("illegal_argument_exception");
+    expect(await run(), "a failed meaning kNN did not fall back to today's words search").toEqual(today);
+
+    // The noise floor keeps nothing (an empty list).
+    answers["meaning-knn"] = { hits: { hits: [] } };
+    expect(await run(), "an empty meaning list did not fall back to today's words search").toEqual(today);
+
+    expect(
+      JSON.stringify(LogServerError.mock.calls),
+      "a log line sent the shopper's words to the error reporter",
+    ).not.toContain("zqx");
+  });
+
+  it("AC-16 a failed photo pick keeps the same products", async () => {
+    embed.mockResolvedValue(VECTOR);
+    answers["meaning-knn"] = knnReply([11]);
+    answers.listing = gridReply([hit(twoColourProduct(11))]);
+    answers["photo-pick"] = new Error("photo kNN refused");
+    const { getProductsAndFiltersFromElastic } = await load();
+
+    const result: any = await getProductsAndFiltersFromElastic({ noFilters: true, filters: { search_text: "dress" } });
+
+    expect(result.products.map((p: any) => p.product_id), "a failed photo pick lost a product").toEqual([11]);
+    expect(result.products[0].sync_color_images[0]?.color_name, "a failed photo pick changed the first photo").toBe(
+      "Black",
+    );
+  });
+
+  it("AC-18 `applied` holds the shopper's own colours and sizes, never the analyser's", async () => {
+    analyze.mockResolvedValue({ color: "#ff0000", size: "L" });
+    answers.listing = gridReply();
+    const { getProductsAndFiltersFromElastic } = await load();
+
+    const result: any = await getProductsAndFiltersFromElastic({
+      noFilters: true,
+      filters: { search_text: "a red shirt", colors: ["#0000ff"] },
+    });
+
+    expect(result.applied.colors, "the analyser's colour was handed back as a shopper's chip").toEqual(["#0000ff"]);
+    expect(result.applied.sizes, "the analyser's size was handed back as a shopper's chip").toBeUndefined();
+  });
+});
+
+// ===========================================================================
 // Snapshot paging (ADR-009) and the whole-catalog price facet (ADR-010).
 //
 // Both are switched by settings the module reads ONCE, when it loads. The top of
@@ -1213,6 +1523,187 @@ describe("with snapshot paging and the price facet switched on", () => {
 
   /** A snapshot search carries no index, so the router files it here. */
   const PIT_SEARCH = "unrouted-index:undefined";
+
+  /** The search backend's "snapshot expired" answer (404, as on staging). */
+  const snapshotMissing = () =>
+    Object.assign(new Error("search_phase_execution_exception"), {
+      meta: { statusCode: 404, body: { error: { root_cause: [{ type: "search_context_missing_exception" }] } } },
+    });
+  /** Answers in turn: the first call gets the first, and so on. */
+  const inTurn = (...replies: unknown[]) => {
+    let i = 0;
+    return () => replies[Math.min(i++, replies.length - 1)];
+  };
+
+  it("page 1 opens the snapshot before the analyser answers, then runs the kNN in it, then the listing in it", async () => {
+    let releaseAnalyser: () => void = () => {};
+    analyze.mockImplementation(() => new Promise((resolve) => (releaseAnalyser = () => resolve({}))));
+    esOpenPit.mockResolvedValueOnce({ id: "pit-1" });
+    embed.mockResolvedValue(VECTOR);
+    answers["meaning-knn"] = knnReply([21]);
+    answers[PIT_SEARCH] = gridReply([], 0);
+
+    const pending = unit.getProductsAndFiltersFromElastic({
+      noFilters: true,
+      usePit: true,
+      filters: { search_text: "a blue shirt" },
+    });
+    await vi.waitFor(() =>
+      expect(sent["meaning-knn"]?.pit?.id, "the meaning kNN waited for the analyser, or ran outside the new snapshot").toBe(
+        "pit-1",
+      ),
+    );
+    expect(order, "the listing query ran before the analyser answered").not.toContain(PIT_SEARCH);
+    releaseAnalyser();
+    await pending;
+
+    expect(sent[PIT_SEARCH]?.pit?.id, "the listing did not run in the snapshot the kNN used").toBe("pit-1");
+    expect("index" in sent["meaning-knn"], "the snapshot kNN still named an index").toBe(false);
+  });
+
+  it("a facets-only request runs the kNN on the index, with no snapshot", async () => {
+    embed.mockResolvedValue(VECTOR);
+    answers["meaning-knn"] = knnReply([21]);
+    answers.listing = facetReply([], 0);
+
+    await unit.getProductsAndFiltersFromElastic({ noProducts: true, filters: { search_text: "shirt" } });
+
+    expect(sent["meaning-knn"]?.index, "the facets-only kNN did not search the index").toBe(catalog_index);
+    expect(sent["meaning-knn"]?.pit, "the facets-only kNN used a snapshot").toBeUndefined();
+    expect(JSON.stringify(sent.listing.query), "the facets-only request lost search by meaning").toContain(
+      '"terms":{"id":[21]}',
+    );
+  });
+
+  it("a kNN 'snapshot missing' error reopens once, the kNN runs again in the new snapshot, then the listing", async () => {
+    embed.mockResolvedValue(VECTOR);
+    answers["meaning-knn"] = inTurn(snapshotMissing(), knnReply([21]));
+    esOpenPit.mockResolvedValueOnce({ id: "pit-new" });
+    answers[PIT_SEARCH] = gridReply([], 0);
+
+    const result: any = await unit.getProductsAndFiltersFromElastic({
+      noFilters: true,
+      usePit: true,
+      pit_id: "pit-old",
+      filters: { search_text: "dress" },
+    });
+
+    expect(sent["meaning-knn"]?.pit?.id, "the kNN was not run again in the reopened snapshot").toBe("pit-new");
+    expect(sent[PIT_SEARCH]?.pit?.id, "the listing did not run in the reopened snapshot").toBe("pit-new");
+    expect(JSON.stringify(sent[PIT_SEARCH].query), "the listing lost the meaning list after the reopen").toContain(
+      '"terms":{"id":[21]}',
+    );
+    expect(result.pit_id, "the reopened snapshot id was not handed back").toBe("pit-new");
+  });
+
+  it("an expired snapshot on the listing query reopens once and runs the kNN again in the new snapshot", async () => {
+    embed.mockResolvedValue(VECTOR);
+    answers["meaning-knn"] = inTurn(knnReply([21]), knnReply([22]));
+    answers[PIT_SEARCH] = inTurn(snapshotMissing(), gridReply([], 0));
+    esOpenPit.mockResolvedValueOnce({ id: "pit-new" });
+
+    const result: any = await unit.getProductsAndFiltersFromElastic({
+      noFilters: true,
+      usePit: true,
+      pit_id: "pit-old",
+      filters: { search_text: "dress" },
+    });
+
+    expect(sent["meaning-knn"]?.pit?.id, "the kNN was not run again in the reopened snapshot").toBe("pit-new");
+    expect(JSON.stringify(sent[PIT_SEARCH].query), "the retry did not use the id list built in the new snapshot").toContain(
+      '"terms":{"id":[22]}',
+    );
+    expect(result.pit_id, "the reopened snapshot id was not handed back").toBe("pit-new");
+  });
+
+  it("after one reopen, a second failure is not retried", async () => {
+    embed.mockResolvedValue(VECTOR);
+    answers["meaning-knn"] = inTurn(snapshotMissing(), knnReply([21]));
+    answers[PIT_SEARCH] = snapshotMissing();
+    esOpenPit.mockResolvedValueOnce({ id: "pit-new" }).mockResolvedValueOnce({ id: "pit-third" });
+
+    await expect(
+      unit.getProductsAndFiltersFromElastic({
+        noFilters: true,
+        usePit: true,
+        pit_id: "pit-old",
+        filters: { search_text: "dress" },
+      }),
+      "a second snapshot failure was hidden",
+    ).rejects.toThrow("Search failed");
+    expect(sent[PIT_SEARCH]?.pit?.id, "a second snapshot was opened after the one reopen").toBe("pit-new");
+  });
+
+  it("a kNN error that is not 'snapshot missing' does not reopen, and the words search runs", async () => {
+    embed.mockResolvedValue(VECTOR);
+    answers["meaning-knn"] = Object.assign(new Error("illegal_argument_exception"), {
+      meta: { statusCode: 400, body: { error: { root_cause: [{ type: "illegal_argument_exception" }] } } },
+    });
+    answers[PIT_SEARCH] = gridReply([], 0);
+
+    await unit.getProductsAndFiltersFromElastic({
+      noFilters: true,
+      usePit: true,
+      pit_id: "pit-old",
+      filters: { search_text: "dress" },
+    });
+
+    expect(esOpenPit, "a kNN error that is not 'snapshot missing' reopened the snapshot").not.toHaveBeenCalled();
+    expect(sent[PIT_SEARCH]?.pit?.id, "the listing left the snapshot it was sent").toBe("pit-old");
+    expect(JSON.stringify(sent[PIT_SEARCH].query), "a failed kNN still sent a meaning list").not.toContain(
+      '"terms":{"id"',
+    );
+  });
+
+  it("the price histogram uses the same OR condition, and the photo pick is sent before it", async () => {
+    embed.mockResolvedValue(VECTOR);
+    answers["meaning-knn"] = knnReply([11]);
+    answers.listing = {
+      ...facetReply([hit(twoColourProduct(11))]),
+      aggregations: {
+        ...facetReply().aggregations,
+        price_facet: { base_stats: { stats: { count: 4, min: 10, max: 50 } } },
+      },
+    };
+    answers["photo-pick"] = photoReply(11, "red-1.jpg");
+    answers.children = { aggregations: { price_facet_hist: { base_hist: { hist: { buckets: [] } } } } };
+
+    await unit.getProductsAndFiltersFromElastic({ noFilters: false, filters: { search_text: "dress" } });
+
+    expect(JSON.stringify(sent.children), "the price histogram did not count the meaning list").toContain(
+      '"terms":{"id":[11]}',
+    );
+    expect(
+      order.indexOf("photo-pick") >= 0 && order.indexOf("photo-pick") < order.indexOf("children"),
+      `the photo pick was not sent before the price histogram (order: ${order.join(", ")})`,
+    ).toBe(true);
+  });
+
+  // The store page reads its cards first (`lean`) and the closed filter sheet's
+  // prices apart. Both must count the same products, the ones found by meaning too.
+  it("the separate price read counts the same products as the lean listing read", async () => {
+    embed.mockResolvedValue(VECTOR);
+    analyze.mockResolvedValue({ name: "dress", color: "#ff0000", size: "M" });
+    answers["meaning-knn"] = knnReply([21]);
+    answers.listing = facetReply();
+    answers.children = {
+      aggregations: { price_facet: { base_stats: { stats: { count: 2, min: 10, max: 10 } } } },
+    };
+    const filters = { search_text: "red dress" };
+
+    const lean = await unit.getProductsAndFiltersFromElastic({ noFilters: false, lean: true, filters });
+    expect(order, "the lean read sent a price request, so the cards waited for it").not.toContain("children");
+    expect("global_related_scope" in sent.listing.aggs, "the lean read asked for the related categories").toBe(false);
+
+    const prices = await unit.getListingPrices({ filters, country: "", textMatch: lean.textMatch });
+
+    expect(
+      sent.children.query.bool.must,
+      "the price read (search backend) did not use the listing's own condition, so the price slider and the cards disagree",
+    ).toEqual(sent.listing.aggs.child_categories.filter.bool.must);
+    expect(JSON.stringify(sent.children.query), "the price read lost the products found by meaning").toContain('"terms":{"id":[21]}');
+    expect(prices?.total, "the price read's product count was lost").toBe(2);
+  });
 
   it("opens a snapshot for the first page and hands back the id the server rotated to", async () => {
     esOpenPit.mockResolvedValueOnce({ id: "pit-1" });

@@ -247,6 +247,39 @@ const REVIEWED: Record<string, string> = {
     "cached reader returns and nothing can freeze into a cached response. And " +
     "startTimer returns a no-op reader unless REQ_LOG is '1' — which is off by " +
     "default — so on a normal deployment the clock is not read at all.",
+
+  // The next five are in reach because getProductsAndFiltersFromElastic now
+  // runs search by meaning when the shopper typed a text. The cached home
+  // readers (GetFeaturedProducts, GetFlashDealProducts in serverRequests/
+  // home.tsx) build their filters with no search_text, so the vector step
+  // never starts on the cached path: elasticSearch.ts calls meaningVector only
+  // when cleanSearchText(filters.search_text) is not empty.
+  "services/elastic/elasticSearch.ts -> headers()":
+    "services/elastic/elasticSearch.ts:255, inside meaningVector, which reads " +
+    "the caller's address for the per-caller limit on new search texts. It runs " +
+    "only when the shopper typed a text, and the cached home readers send none.",
+
+  "services/elastic/semanticTextSearch.ts -> Date.now()":
+    "services/elastic/semanticTextSearch.ts:142 and :163, inside fetchTextVector: " +
+    "the 60-second memory of a failed model call. It runs only after " +
+    "meaningVector starts, so never on the cached path. The value stays in a " +
+    "module map and never enters the data a reader returns.",
+
+  "utils/server/otpIdentity.ts -> cookies()":
+    "utils/server/otpIdentity.ts:125, :164 and :242, inside the OTP identity " +
+    "helpers (resolveVisitId, registerGuestForOtp, resolveOtpIdentity). " +
+    "semanticTextSearch.ts imports only hashKey and normalizeIp from this file, " +
+    "two pure string helpers. The OTP helpers run in the send-OTP action only.",
+
+  "utils/server/otpIdentity.ts -> headers()":
+    "utils/server/otpIdentity.ts:242, inside resolveOtpIdentity, the send-OTP " +
+    "path. In reach through the same hashKey / normalizeIp import as the cookie " +
+    "read above; no cached reader calls it.",
+
+  "utils/cookies/server-cookie-manager.ts -> cookies()":
+    "utils/cookies/server-cookie-manager.ts:30, inside getCookieServer. In reach " +
+    "only because otpIdentity.ts imports it for the OTP helpers above. The " +
+    "cached readers never call getCookieServer through this path.",
 };
 
 /** Every source file under the folders this app's own code lives in. */
