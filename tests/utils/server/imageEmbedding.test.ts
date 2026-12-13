@@ -108,6 +108,64 @@ describe("embedSearchText", () => {
     modelSends({ error: { message: "quota" } }, 429);
     await expect(embedSearchText("red dress"), "a 429 was not refused").rejects.toMatchObject({ kind: "quota" });
   });
+
+  describe("the second key", () => {
+    const answer = (status: number) =>
+      new Response(
+        JSON.stringify(status === 200 ? { embedding: { values: Array.from({ length: 768 }, () => 1) } } : { error: { message: "no" } }),
+        { status },
+      );
+    const keyOfCall = (n: number) => fetchMock.mock.calls[n][1].headers["x-goog-api-key"];
+
+    it.each([
+      ["a 429 (quota)", 429],
+      ["a 403 (key blocked)", 403],
+      ["a 503 (model busy)", 503],
+    ])("tries the shared key after %s on the search key", async (_name, status) => {
+      fetchMock.mockReset();
+      fetchMock.mockResolvedValueOnce(answer(status)).mockResolvedValueOnce(answer(200));
+      const v = await embedSearchText("red dress");
+      expect(keyOfCall(0), "the first call did not use the search key").toBe("embed-key");
+      expect(keyOfCall(1), `after a ${status} the shared key was not tried`).toBe("shared-key");
+      expect(v.length, "the shared key's vector was not returned").toBe(768);
+    });
+
+    it("tries the shared key after a network error on the search key", async () => {
+      fetchMock.mockReset();
+      fetchMock.mockRejectedValueOnce(new TypeError("fetch failed")).mockResolvedValueOnce(answer(200));
+      await embedSearchText("red dress");
+      expect(keyOfCall(1), "after a network error the shared key was not tried").toBe("shared-key");
+    });
+
+    it("fails, so the word search runs, when both keys fail", async () => {
+      fetchMock.mockReset();
+      fetchMock.mockResolvedValueOnce(answer(429)).mockResolvedValueOnce(answer(500));
+      await expect(embedSearchText("red dress"), "a failure on both keys did not fail the call").rejects.toBeInstanceOf(EmbeddingError);
+      expect(fetchMock.mock.calls.length > 2, "a third call was made").toBe(false);
+    });
+
+    it("does not try the shared key after a timeout, so the shopper does not wait twice", async () => {
+      fetchMock.mockReset();
+      fetchMock.mockRejectedValueOnce(new DOMException("The operation timed out.", "TimeoutError")).mockResolvedValueOnce(answer(200));
+      await expect(embedSearchText("red dress"), "a timeout did not fail the call").rejects.toMatchObject({ name: "TimeoutError" });
+      expect(fetchMock.mock.calls[1], "the shared key was tried after a timeout").toBeUndefined();
+    });
+
+    it("calls only once when both env values hold the same key", async () => {
+      vi.stubEnv("GEMINI_API_KEY", "embed-key");
+      fetchMock.mockReset();
+      fetchMock.mockResolvedValueOnce(answer(429)).mockResolvedValueOnce(answer(200));
+      await expect(embedSearchText("red dress"), "the same key was tried twice").rejects.toMatchObject({ kind: "quota" });
+    });
+
+    it("calls only once with the shared key when the search key is empty", async () => {
+      vi.stubEnv("GEMINI_EMBEDDING_API_KEY", "");
+      fetchMock.mockReset();
+      fetchMock.mockResolvedValueOnce(answer(429)).mockResolvedValueOnce(answer(200));
+      await expect(embedSearchText("red dress"), "the shared key was tried twice").rejects.toMatchObject({ kind: "quota" });
+      expect(keyOfCall(0), "the shared key was not used when the search key is empty").toBe("shared-key");
+    });
+  });
 });
 
 describe("toUnitLength", () => {
