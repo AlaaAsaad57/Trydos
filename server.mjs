@@ -59,7 +59,15 @@ function readRequestId(req) {
 
 await app.prepare();
 
-const server = http.createServer(async (req, res) => {
+// Node's default limit is 16 KB of request headers. A signed-in browser sends a
+// Cookie header near that size (4 token pairs, User-Data, USER-CHAT,
+// USER-STORIES, analytics), and Node answered 431 to it. 64 KB leaves room for
+// that header plus the headers nginx adds. nginx has its own limit
+// (`large_client_header_buffers`); above it, nginx resets the connection and
+// Cloudflare shows 520.
+const MAX_REQUEST_HEADER_BYTES = 64 * 1024;
+
+const server = http.createServer({ maxHeaderSize: MAX_REQUEST_HEADER_BYTES }, async (req, res) => {
   const startNs = process.hrtime.bigint();
   const requestId = readRequestId(req);
   const method = req.method || "GET";
