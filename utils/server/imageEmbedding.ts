@@ -70,13 +70,27 @@ export const SEARCH_QUERY_PREFIX = "task: search result | query: ";
 const TEXT_TIMEOUT_MS = 3000;
 
 /** One search text in, one unit vector of 768 numbers out. The same model and
- *  size as the photos, so the vector also compares with the photo vectors. */
-export function embedSearchText(text: string): Promise<number[]> {
-  return embed({ text: SEARCH_QUERY_PREFIX + text }, TEXT_TIMEOUT_MS);
+ *  size as the photos, so the vector also compares with the photo vectors.
+ *
+ *  Its own key first. When that call fails, the shared key gets one more try
+ *  before the caller falls back to the word search. Not after a timeout: the
+ *  shopper would wait twice. Not when both env values hold the same key. */
+export async function embedSearchText(text: string): Promise<number[]> {
+  const part = { text: SEARCH_QUERY_PREFIX + text };
+  const searchKey = process.env.GEMINI_EMBEDDING_API_KEY || "";
+  const sharedKey = process.env.GEMINI_API_KEY || "";
+  if (!searchKey || !sharedKey || searchKey === sharedKey) {
+    return embed(part, TEXT_TIMEOUT_MS);
+  }
+  try {
+    return await embed(part, TEXT_TIMEOUT_MS, searchKey);
+  } catch (error) {
+    if ((error as Error)?.name === "TimeoutError") throw error;
+    return embed(part, TEXT_TIMEOUT_MS, sharedKey);
+  }
 }
 
-async function embed(part: object, timeout: number): Promise<number[]> {
-  const key = apiKey();
+async function embed(part: object, timeout: number, key = apiKey()): Promise<number[]> {
   if (!key) throw new EmbeddingError("no-key", "No Gemini key is set");
 
   const response = await fetch(API_URL, {
