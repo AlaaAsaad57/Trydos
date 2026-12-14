@@ -196,8 +196,8 @@ export async function GetGlobalProduct({
     return {
       ...freshGlobalData.data?.data,
       // A 404 means the product is gone. The page checks this flag too, because
-      // the metadata it also checks is cached for an hour and can still say
-      // "found" for a product deleted inside that hour.
+      // the metadata it also checks is cached under its own key, written at its
+      // own time, and can still say "found" for a product just deleted.
       ...(freshGlobalData?.status === 404 ? { productNotFound: true } : {}),
       globalFromRedis: false,
       globalDataTime: Number(end - start) / 1_000_000,
@@ -368,7 +368,9 @@ export async function GetProductMeta({
         ...(product?.similar_words || []),
       ],
     };
-    RedisSet(cacheKey, data, 3600);
+    // Same lifetime as the product details and prices (PRODUCT_REDIS_TTL_SECONDS),
+    // so a deleted or renamed product does not keep its old metadata longer.
+    RedisSet(cacheKey, data);
     return { ...data, metaFromRedis: false };
   } catch (error) {
     LogServerError({

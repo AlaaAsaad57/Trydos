@@ -67,8 +67,8 @@ export default async function ProductPageContent(props: ProductPageContentProps)
  * and never paints an empty shell (NaN prices, blank slider).
  */
 async function ProductGate({ meta, intercepted, params, ...rest }: ProductPageContentProps) {
-  // The product record is checked too: the metadata is cached for an hour, so
-  // it can still say "found" for a product deleted inside that hour. The catch
+  // The product record is checked too: the metadata is cached under its own
+  // key, so it can still say "found" for a product just deleted. The catch
   // is only for this check; the body still gets the original promise.
   const [metaData, globalData]: any[] = await Promise.all([
     meta,

@@ -84,9 +84,10 @@ export default async function Page({ params, searchParams }) {
   // real 307. Same URL as generateMetadata's call, so Next's request
   // memoization collapses the two into one backend hit.
   //
-  // The product record is checked too. The metadata is cached for an hour and
-  // the record for two minutes, so for a product deleted inside that hour the
-  // metadata still says "found" while the record read already gets the 404.
+  // The product record is checked too. The metadata and the record are cached
+  // under separate keys, written at different times, so for a product just
+  // deleted the metadata can still say "found" while the record read already
+  // gets the 404.
   // The catch is only for this check: the content still gets the original
   // promise and handles a failed read as before.
   const [metaData, globalData] = await Promise.all([

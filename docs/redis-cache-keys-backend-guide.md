@@ -54,7 +54,7 @@ the changed product, for **every language and every country**:
 | `product-slug:<slug>:<lang>:<country>` | the product id for a slug | 120 s |
 | `product-id-<id>-<country>-<lang>-global` | the product details | 120 s |
 | `product-id-<id>-<country>-<lang>-qtyPrices` | quantities and prices | 120 s |
-| `product-meta-v2-<slug>-<lang>-<country>` | the SEO meta (title, description, OG image) | **3600 s** |
+| `product-meta-v2-<slug>-<lang>-<country>` | the SEO meta (title, description, OG image) | 120 s |
 
 `<lang>` is one of `en`, `ar`, `tr`, `ku`. `<country>` is the country code.
 `<id>` is the numeric product id. `<slug>` is the product slug.
@@ -81,12 +81,11 @@ Rules:
   slug. The old slug key still maps to the id, so the old URL keeps working
   until it is deleted.
 - **Product deleted:** same three patterns. Until they are gone, the product
-  page can still open from the cache for up to 2 minutes (meta: 1 hour).
+  page can still open from the cache for up to 2 minutes.
 - **Price in only one country:** you may delete only that country's keys
   (`product-id-<id>-<country>-*`). Deleting all countries is also fine.
-- The `product-meta-v2` key lives **1 hour**. This is the one that matters most.
-  Without a delete, Google and shared links can show an old title, price text
-  or image for up to an hour.
+- All four keys live `PRODUCT_REDIS_TTL_SECONDS` (120 s today). Without a
+  delete, the old product stays for at most 2 minutes.
 
 ## 3. Use SCAN, never KEYS
 

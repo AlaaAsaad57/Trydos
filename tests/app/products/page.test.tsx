@@ -135,9 +135,9 @@ describe("the product page", () => {
     );
   });
 
-  // The metadata is cached for an hour, the product record for two minutes.
-  // A product deleted inside that hour still has "found" metadata, while the
-  // record read already gets the backend's 404. The page drew an empty product.
+  // The metadata and the product record are cached under separate keys. For a
+  // product just deleted, the metadata can still say "found" while the record
+  // read already gets the backend's 404. The page drew an empty product.
   it("redirects home when the metadata is still cached but the product record is gone", async () => {
     spies.GetProductMeta.mockResolvedValue({ title: "Shoe" });
     spies.GetGlobalProduct.mockResolvedValue({ productNotFound: true });

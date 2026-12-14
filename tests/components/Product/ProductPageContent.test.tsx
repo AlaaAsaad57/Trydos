@@ -177,9 +177,9 @@ describe("the product page body with the product check still running", () => {
     expect(navigationSpies.redirect, "a server redirect was tried inside the overlay slot, where it cannot move the browser").not.toHaveBeenCalled();
   });
 
-  // The metadata is cached for an hour, the product record for two minutes. A
-  // product deleted inside that hour passed the metadata check, and the overlay
-  // drew an empty product. The record read's own 404 must send the shopper home.
+  // The metadata and the product record are cached under separate keys. A
+  // product just deleted passed the metadata check, and the overlay drew an
+  // empty product. The record read's own 404 must send the shopper home.
   it("in the overlay, sends the shopper home when the metadata is still cached but the product record is gone", async () => {
     const tree: any = await ProductPageContent(
       props({
