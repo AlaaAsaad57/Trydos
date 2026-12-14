@@ -27,6 +27,7 @@ import {
   type WalletBalance,
 } from "../../DemoApp/demoWallet";
 import { SheetTitle } from "./WalletCashOutSheet";
+import Toast, { useToast } from "../chat/Toast";
 
 /**
  * Wallet Info — XD `Home Page – 23`. A sheet from y 90 with 50 px top corners.
@@ -110,11 +111,22 @@ export default function WalletInfoSheet({
     ? (fullName ?? profile.name)
     : profile.name || WALLET_RECIPIENT.name;
 
+  const [toast, showToast] = useToast();
+
   const act = (id: (typeof ACTIONS)[number]["id"]) => {
     if (id === "copy")
       navigator.clipboard?.writeText(profile.clientId).catch(() => {});
-    if (id === "share" && navigator.share)
-      navigator.share({ text: profile.clientId }).catch(() => {});
+    if (id === "share") {
+      if (navigator.share)
+        navigator.share({ text: profile.clientId }).catch(() => {});
+      // A browser with no share window (Firefox on a desktop): copy the
+      // client ID instead, and say so, so the tap is never silent.
+      else
+        navigator.clipboard
+          ?.writeText(profile.clientId)
+          .then(() => showToast(t("Copied")))
+          .catch(() => {});
+    }
   };
 
   return (
@@ -224,6 +236,11 @@ export default function WalletInfoSheet({
           >
             {profile.phone}
           </InfoField>
+
+          {/* "Copied" over the actions, after a share with no share window. */}
+          <div className="relative shrink-0" style={{ height: 0 }}>
+            <Toast text={toast} bottom={-(855 - (757 + 55)) + 12} />
+          </div>
 
           <div
             className="flex items-start shrink-0"

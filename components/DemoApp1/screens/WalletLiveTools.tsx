@@ -131,7 +131,8 @@ export function WalletMenu({ currency }: { currency: WalletCurrency | null }) {
               <Icon name={row.icon} />
             </div>
             <Txt center size={11} mt={8} style={{ whiteSpace: "normal" }}>
-              {bank(row.label)}
+              {/* A `<bdi>`: "حسابي في rdb" keeps its word order. */}
+              <bdi>{bank(row.label)}</bdi>
             </Txt>
           </motion.button>
         ))}
@@ -763,7 +764,8 @@ function LegalNameSheet({ open, onClose }: { open: boolean; onClose: () => void 
         {full ?? profile?.legal_name_masked ?? ""}
       </GreyField>
       <GreyField label={t("Status")} testId="wallet-tool-name-status">
-        {t(NAME_STATUS[profile?.legal_name_status ?? "none"] ?? "Not set")}
+        {/* A `<bdi>`: "تم التحقق منه من Trydos" keeps its word order. */}
+        <bdi>{t(NAME_STATUS[profile?.legal_name_status ?? "none"] ?? "Not set")}</bdi>
       </GreyField>
       {profile?.legal_name_script && (
         <GreyField label={t("Script")} testId="wallet-tool-name-script">

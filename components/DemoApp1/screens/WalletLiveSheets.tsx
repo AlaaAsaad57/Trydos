@@ -209,7 +209,12 @@ export function Para({
 /** A refusal, in the orange words of `Home Page – 37`. */
 export function Problem({ text }: { text: string | null }) {
   if (!text) return null;
-  return <OrangeText testId="wallet-flow-problem">{text}</OrangeText>;
+  // A `<bdi>`: an Arabic refusal with a Latin word in it keeps its word order.
+  return (
+    <OrangeText testId="wallet-flow-problem">
+      <bdi>{text}</bdi>
+    </OrangeText>
+  );
 }
 
 /** The six code boxes, centred as on the withdrawal request. */
@@ -283,7 +288,8 @@ export function MessageSheet({
       testId="wallet-flow-message"
       z={Z_MESSAGE}
     >
-      <StateBlock title={text} testId="wallet-flow-message-text" />
+      {/* A `<bdi>`: an Arabic message with "rdb" in it keeps its word order. */}
+      <StateBlock title={<bdi>{text}</bdi>} testId="wallet-flow-message-text" />
       <Bottom>
         <BackButton label={t("Close")} onClick={onClose} testId="wallet-flow-message-close" />
       </Bottom>

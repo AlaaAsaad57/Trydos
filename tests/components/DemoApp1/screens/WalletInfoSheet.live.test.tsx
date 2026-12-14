@@ -57,3 +57,35 @@ describe("the eye on Wallet Info", () => {
     expect(q("demo-wallet-info-name")?.textContent, "a refused reveal must keep the masked name").toContain("Al** As***");
   });
 });
+
+describe("share on Wallet Info", () => {
+  const writeText = vi.fn();
+  const setNavigator = (share: ((data: ShareData) => Promise<void>) | undefined) => {
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    Object.defineProperty(navigator, "share", { value: share, configurable: true });
+  };
+
+  beforeEach(() => writeText.mockReset().mockResolvedValue(undefined));
+
+  it("copies the client ID and says Copied when the browser has no share window", async () => {
+    setNavigator(undefined);
+    await openInfo();
+    await act(async () => fireEvent.click(q("demo-wallet-info-share") as HTMLElement));
+    expect(writeText, "with no share window, share must copy the client ID").toHaveBeenCalledWith("100-0708");
+    await waitFor(() =>
+      expect(q("demo-toast")?.textContent, "the shopper must see that the client ID was copied").toBe("Copied"),
+    );
+  });
+
+  it("opens the share window with the client ID when the browser has one, and copies nothing", async () => {
+    const share = vi.fn().mockResolvedValue(undefined);
+    setNavigator(share);
+    await openInfo();
+    await act(async () => fireEvent.click(q("demo-wallet-info-share") as HTMLElement));
+    expect(share, "share must open the browser's share window with the client ID").toHaveBeenCalledWith({
+      text: "100-0708",
+    });
+    expect(writeText, "with a share window, share must not also copy").not.toHaveBeenCalled();
+    expect(q("demo-toast"), "with a share window, no Copied note must show").toBeNull();
+  });
+});

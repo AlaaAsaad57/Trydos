@@ -631,7 +631,10 @@ export function FileLines({
         className={`shrink-0 ${centred ? "text-center" : ""} ${WEIGHT_CLASS[weight]}`}
         style={style}
       >
-        {children ?? text}
+        {/* A `<bdi>`, as on Home (HomeSections): the page stays left to right,
+            so an Arabic paragraph with "Trydos" or "RDB" in it takes its
+            direction from its own first letter and keeps its word order. */}
+        <bdi>{children ?? text}</bdi>
       </p>
     );
   return (

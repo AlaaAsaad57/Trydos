@@ -29,7 +29,7 @@ function WalletLinkCard({ isRtl, language, country }) {
     >
       <img className="w-[25px] h-[25px]" src="/icons/TryDosWalletIcon.svg" />
       <span className="text-[#1D1D1D] text-[14px] regular mt-[4px]">
-        {translateFunction("RDB Wallet", language)}
+        {translateFunction("Trydos Wallet", language)}
       </span>
     </div>
   );

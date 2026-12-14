@@ -29,7 +29,7 @@ describe("what the card shows", () => {
   it("shows the icon and label, and no balance, spinner or retry", async () => {
     const { container } = await renderCard();
 
-    expect(screen.getByText("RDB Wallet"), "the wallet label is missing").toBeInTheDocument();
+    expect(screen.getByText("Trydos Wallet"), "the card does not read \"Trydos Wallet\"").toBeInTheDocument();
     expect(
       container.querySelector('img[src="/icons/TryDosWalletIcon.svg"]'),
       "the wallet icon is missing",
@@ -53,7 +53,7 @@ describe("tapping the card", () => {
   it("opens the wallet page for a signed-in shopper", async () => {
     await renderCard({ userProfile: null, user: buildUser() }, true);
 
-    await userEvent.setup().click(screen.getByText("RDB Wallet"));
+    await userEvent.setup().click(screen.getByText("Trydos Wallet"));
 
     expect(routerSpies.push, "a tap did not open the wallet page").toHaveBeenCalledWith(
       "/sy-en/settings/wallet",
@@ -65,7 +65,7 @@ describe("tapping the card", () => {
     async (profile) => {
       const setLoginOpen = vi.fn();
       const { container } = await renderCard({ userProfile: profile, user: null, setLoginOpen });
-      await userEvent.setup().click(screen.getByText("RDB Wallet"));
+      await userEvent.setup().click(screen.getByText("Trydos Wallet"));
       expect(setLoginOpen, "a guest tap did not open sign-in").toHaveBeenCalledWith(true);
       expect(routerSpies.push, "a guest was sent to the wallet page").not.toHaveBeenCalled();
       expect((container.firstChild as HTMLElement).className, "the guest card is not faded").toContain("opacity-65");

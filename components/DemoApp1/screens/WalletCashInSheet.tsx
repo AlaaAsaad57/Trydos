@@ -145,6 +145,8 @@ const NETWORK = `${WALLET_CRYPTO.coin} ${WALLET_CRYPTO.chain} ${WALLET_CRYPTO.st
 /**
  * A sentence with `{slots}` in it: each slot is replaced by its node, so the
  * words round a value keep their own weight and the sentence stays one key.
+ * A `<bdi>`, as `WithBank`: an Arabic sentence with "USDT" or "Trydos" in it
+ * keeps its word order on the left-to-right page.
  */
 function Slots({
   text,
@@ -154,7 +156,7 @@ function Slots({
   slots: Record<string, React.ReactNode>;
 }) {
   return (
-    <>
+    <bdi>
       {text.split(/(\{\w+\})/).map((part, i) => {
         const name = /^\{(\w+)\}$/.exec(part)?.[1];
         return (
@@ -163,7 +165,7 @@ function Slots({
           </React.Fragment>
         );
       })}
-    </>
+    </bdi>
   );
 }
 

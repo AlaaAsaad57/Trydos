@@ -89,17 +89,25 @@ type InUse = "amount" | "phone" | "name" | null;
 const toNumber = (text: string) =>
   Number.parseFloat(text.replace(",", ".")) || 0;
 
-/** A sentence with the bank's name in it, which the file draws Bold. */
+/**
+ * A sentence with the bank's name in it, which the file draws Bold. Every
+ * `{bank}` in the sentence becomes the name.
+ *
+ * The sentence is a `<bdi>`, as on Home (HomeSections): the page stays left to
+ * right in every language, so an Arabic sentence with the Latin "rdb" in it
+ * takes its direction from its own first letter and keeps its word order.
+ */
 export function WithBank({ text }: { text: string }) {
-  // A text with no {bank} in it is drawn as it is.
-  if (!text.includes("{bank}")) return <>{text}</>;
-  const [before, after = ""] = text.split("{bank}");
+  const parts = text.split("{bank}");
   return (
-    <>
-      {before}
-      <span className="font-bold">{WALLET_BRAND.bank}</span>
-      {after}
-    </>
+    <bdi>
+      {parts.map((part, i) => (
+        <React.Fragment key={i}>
+          {i > 0 && <span className="font-bold">{WALLET_BRAND.bank}</span>}
+          {part}
+        </React.Fragment>
+      ))}
+    </bdi>
   );
 }
 
