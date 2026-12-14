@@ -445,7 +445,7 @@ describe("the listing's product grid", () => {
       ).toBe("blue shirt");
     });
 
-    it("sends the analysed words the backend returned on later pages", async () => {
+    it("later pages keep the shopper's own search text, not the analysed name", async () => {
       // A full first page, so there is still a sentinel to scroll to.
       GetProducts.mockResolvedValueOnce({
         ...aFullPage(1, [2]),
@@ -459,8 +459,8 @@ describe("the listing's product grid", () => {
       await waitFor(() =>
         expect(
           GetProducts.mock.calls[1]?.[0]?.parsedFilters?.search_text,
-          "page 2 must repeat the analysed words, not the raw ones — asking a different question gives a different result set, and paging across two of them shows duplicates and gaps",
-        ).toBe("blue shirts"),
+          "page 2 sent the analysed name instead of the shopper's own words — the server builds each page's search-by-meaning list from the text, so a different text gives a different list and shows duplicates and gaps",
+        ).toBe("blue shirt"),
       );
     });
 

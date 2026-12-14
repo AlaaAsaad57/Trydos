@@ -65,9 +65,11 @@ export function embedImage(data: Buffer, mimeType: string): Promise<number[]> {
  *  the shopper's language (text-search-frontend-guide.md, section 2). */
 export const SEARCH_QUERY_PREFIX = "task: search result | query: ";
 
-/** The guide's limit for a text call. On a timeout the search falls back to
- *  the keyword search, so a slow model must not hold the shopper. */
-const TEXT_TIMEOUT_MS = 3000;
+/** The limit for one text call. On a timeout the search falls back to the
+ *  word search, so a slow model must not hold the shopper. 1.5 s is the owner's
+ *  decision 14 (docs/search-by-meaning-decisions.md); the caller also puts one
+ *  1.5 s deadline on the whole vector step. */
+const TEXT_TIMEOUT_MS = 1500;
 
 /** One search text in, one unit vector of 768 numbers out. The same model and
  *  size as the photos, so the vector also compares with the photo vectors.

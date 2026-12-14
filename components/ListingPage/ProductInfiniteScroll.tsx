@@ -110,9 +110,10 @@ function ProductsInfiniteScroll({
   // PIT snapshot id for this filter session (ADR-009). Rotated from each
   // response; reset to the new first-page snapshot on the keyed remount.
   const pitIdRef = useRef<string | null>(pit_id);
-  // For a search session: page 1 sends the RAW query so ES analyzes it; from the
-  // response we lock the analyzed name and page 2+ reuse it (parity with the
-  // server's ProductListConainer), keeping the PIT snapshot consistent.
+  // For a search session every page sends the shopper's own text, never the
+  // analysed name: each page builds its search-by-meaning list from that text,
+  // so the same text keeps the pages in step (parity with the server's
+  // ProductListConainer).
   const searchNameRef = useRef<string | null>(searchMode ? searchQuery : null);
   // Bounded auto-advance guard: how many consecutive all-already-seen pages
   // we've skipped. Caps the auto-advance loop so it can never spin (AC-9).
@@ -185,14 +186,6 @@ function ProductsInfiniteScroll({
           getProductsReq();
         }, 3000);
         return;
-      }
-
-      // Lock the analyzed name from page 1 so subsequent pages stay consistent.
-      if (searchMode && searchNameRef.current === searchQuery) {
-        const analyzedName = response?.isAnalyzed?.name;
-        if (analyzedName && typeof analyzedName === "string") {
-          searchNameRef.current = analyzedName;
-        }
       }
 
       const sameOffset = areArraysEqual(offsetRef.current, response.offset);

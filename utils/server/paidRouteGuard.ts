@@ -45,10 +45,14 @@ type PaidCallOptions = {
  *  registration route, which keys its own limit on it. X-Real-IP first:
  *  nginx writes it, so a client cannot fake it. nginx only adds to
  *  X-Forwarded-For, so its first entry is what the client sent. */
-export const clientIp = (req: NextRequest) =>
-  req.headers.get("x-real-ip") ||
-  req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-  req.headers.get("cf-connecting-ip") ||
+export const clientIp = (req: NextRequest) => ipFromHeaders(req.headers);
+
+/** The same read as `clientIp`, for code that has the request headers but no
+ *  `NextRequest` (the listing reads them with `next/headers`). */
+export const ipFromHeaders = (headers: { get(name: string): string | null }) =>
+  headers.get("x-real-ip") ||
+  headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+  headers.get("cf-connecting-ip") ||
   "";
 
 /** Null when the call may go ahead, else the refusal to answer with. */

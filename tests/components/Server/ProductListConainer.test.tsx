@@ -29,7 +29,7 @@ const gridProps = async (args: Record<string, any>) => {
 };
 
 describe("the listing grid container", () => {
-  it("keeps the analysed search name for later pages and hands the first page to the grid", async () => {
+  it("later pages keep the shopper's own search text, not the analysed name, and the first page goes to the grid", async () => {
     const { grid, breadcrumb } = await gridProps({
       filtersDataPromise: Promise.resolve({
         products: [{ id: 1 }],
@@ -41,7 +41,10 @@ describe("the listing grid container", () => {
       serverSearch: "red shoes",
       sort: "price",
     });
-    expect(grid.parsedFilters.search_text, "the analysed name should win so pages stay consistent").toBe("red shoe");
+    expect(
+      grid.parsedFilters.search_text,
+      "later pages got the analysed name, so they would build a different search-by-meaning list than page 1",
+    ).toBe("red shoes");
     expect(grid.products, "products should be normalised before the grid gets them").toEqual([{ id: 1, normalized: true }]);
     expect(grid.boutique, "the boutique name should reach the grid").toBe("Nike");
     expect(grid.pit_id, "the search session id should reach the grid").toBe("pit");
