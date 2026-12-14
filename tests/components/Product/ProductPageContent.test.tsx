@@ -177,6 +177,25 @@ describe("the product page body with the product check still running", () => {
     expect(navigationSpies.redirect, "a server redirect was tried inside the overlay slot, where it cannot move the browser").not.toHaveBeenCalled();
   });
 
+  // The metadata is cached for an hour, the product record for two minutes. A
+  // product deleted inside that hour passed the metadata check, and the overlay
+  // drew an empty product. The record read's own 404 must send the shopper home.
+  it("in the overlay, sends the shopper home when the metadata is still cached but the product record is gone", async () => {
+    const tree: any = await ProductPageContent(
+      props({
+        meta: Promise.resolve({ title: "Shoe" }),
+        globalPromise: Promise.resolve({ productNotFound: true }),
+        intercepted: true,
+      }) as any,
+    );
+    const gate = gateOf(tree);
+
+    const decision: any = await gate.type(gate.props);
+
+    expect(decision?.type, "a deleted product with cached metadata was drawn as an empty product").toBe(NotFoundRedirect);
+    expect(decision?.props?.href, "the client redirect goes to the wrong place").toBe("/sy-en?message=product_not_found");
+  });
+
   it("on the full page, redirects a missing product on the server", async () => {
     const tree: any = await ProductPageContent(props({ meta: Promise.resolve({ productNotFound: true }) }) as any);
     const gate = gateOf(tree);

@@ -83,17 +83,26 @@ export default async function Page({ params, searchParams }) {
   // the response, so it is the only place a not-found redirect can produce a
   // real 307. Same URL as generateMetadata's call, so Next's request
   // memoization collapses the two into one backend hit.
-  const metaData = await GetProductMeta({
-    country,
-    language,
-    slug: Params.productId,
-    searchParams: SearchParams || {},
-  });
+  //
+  // The product record is checked too. The metadata is cached for an hour and
+  // the record for two minutes, so for a product deleted inside that hour the
+  // metadata still says "found" while the record read already gets the 404.
+  // The catch is only for this check: the content still gets the original
+  // promise and handles a failed read as before.
+  const [metaData, globalData] = await Promise.all([
+    GetProductMeta({
+      country,
+      language,
+      slug: Params.productId,
+      searchParams: SearchParams || {},
+    }),
+    globalPromise.catch(() => null),
+  ]);
 
   // Only a definitive 404 redirects — a transient failure returns undefined and
   // must still render the page.
   // @ts-ignore
-  if (metaData?.productNotFound) {
+  if (metaData?.productNotFound || globalData?.productNotFound) {
     redirect(`/${country}-${language}?message=product_not_found`);
   }
 

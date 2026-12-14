@@ -195,6 +195,10 @@ export async function GetGlobalProduct({
     let end = process.hrtime.bigint();
     return {
       ...freshGlobalData.data?.data,
+      // A 404 means the product is gone. The page checks this flag too, because
+      // the metadata it also checks is cached for an hour and can still say
+      // "found" for a product deleted inside that hour.
+      ...(freshGlobalData?.status === 404 ? { productNotFound: true } : {}),
       globalFromRedis: false,
       globalDataTime: Number(end - start) / 1_000_000,
     };

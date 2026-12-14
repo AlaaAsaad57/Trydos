@@ -134,4 +134,27 @@ describe("the product page", () => {
       "/sy-en?message=product_not_found",
     );
   });
+
+  // The metadata is cached for an hour, the product record for two minutes.
+  // A product deleted inside that hour still has "found" metadata, while the
+  // record read already gets the backend's 404. The page drew an empty product.
+  it("redirects home when the metadata is still cached but the product record is gone", async () => {
+    spies.GetProductMeta.mockResolvedValue({ title: "Shoe" });
+    spies.GetGlobalProduct.mockResolvedValue({ productNotFound: true });
+
+    await expect(Page(args()), "a deleted product with cached metadata did not redirect").rejects.toThrow();
+    expect(navigationSpies.redirect, "a deleted product with cached metadata went to the wrong place").toHaveBeenCalledWith(
+      "/sy-en?message=product_not_found",
+    );
+  });
+
+  it("still renders when the product record read raised, as it did before", async () => {
+    spies.GetGlobalProduct.mockReturnValue(Promise.reject(new Error("cache is down")));
+
+    const tree: any = await Page(args());
+
+    expect(tree.type, "a raising product record read stopped the page from rendering").toBe(ProductPageContent);
+    expect(navigationSpies.redirect, "a raising product record read was taken as a missing product").not.toHaveBeenCalled();
+    await expect(tree.props.globalPromise, "the content was not handed the page's own product record read").rejects.toThrow("cache is down");
+  });
 });

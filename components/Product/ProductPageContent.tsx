@@ -67,8 +67,14 @@ export default async function ProductPageContent(props: ProductPageContentProps)
  * and never paints an empty shell (NaN prices, blank slider).
  */
 async function ProductGate({ meta, intercepted, params, ...rest }: ProductPageContentProps) {
-  const metaData: any = await meta;
-  if (metaData?.productNotFound) {
+  // The product record is checked too: the metadata is cached for an hour, so
+  // it can still say "found" for a product deleted inside that hour. The catch
+  // is only for this check; the body still gets the original promise.
+  const [metaData, globalData]: any[] = await Promise.all([
+    meta,
+    rest.globalPromise?.catch(() => null),
+  ]);
+  if (metaData?.productNotFound || globalData?.productNotFound) {
     const [country, language] = params.lang.split("-");
     const target = `/${country}-${language}?message=product_not_found`;
     if (intercepted) return <NotFoundRedirect href={target} />;
