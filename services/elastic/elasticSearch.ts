@@ -722,12 +722,18 @@ export async function getProductsAndFiltersFromElastic(
     //   // Silently continue — recommendations are non-critical
     // }
 
+    // Every product in the meaning list gets the AI mark on its card, also
+    // when the words found it too (owner choice, 2026-12-14).
+    const meaningSet = new Set((meaningIds || []).map(String));
     const catalogProducts =
       normalizedProducts.custom_products?.map((s) => ({
         ...s,
         is_luck: s.redeem_price > 0,
         luck_price: s.redeem_price,
         seller_status: s?.seller_status,
+        ...(meaningSet.has(String(s?.product_id ?? s?.id))
+          ? { found_by_meaning: true }
+          : {}),
       })) ?? [];
 
     // Deduplicate: remove catalog products already present in recommendations

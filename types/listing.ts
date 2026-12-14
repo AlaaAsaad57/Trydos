@@ -30,6 +30,8 @@ export interface ListingProduct {
   flash_deal_price?: number | null;
   product_id: number | string;
   is_luck?: boolean;
+  /** Search by meaning found this product: the card shows the AI mark. */
+  found_by_meaning?: boolean;
 }
 
 export interface GAProductListItem {

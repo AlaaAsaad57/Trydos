@@ -6,6 +6,7 @@ import { GetImageUrl } from "utils/tinyUtils";
 import { GAevent } from "utils/gtag";
 import { GA_EVENT_NAMES, GA_GLOBAL_SCREEN } from "utils/GAEvents";
 import auth from "services/auth";
+import MeaningBadge from "components/products/MeaningBadge";
 
 function ProductItem({
   product,
@@ -124,6 +125,7 @@ function ProductItem({
           <div className={`result-product-text ${isRtl ? " pr-2" : " "}`}>
             {product.name}
           </div>
+          {product?.found_by_meaning && <MeaningBadge className="mx-[6px]" />}
         </div>
       </NextLink>
     </div>

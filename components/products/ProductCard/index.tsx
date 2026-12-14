@@ -16,6 +16,7 @@ import { ProductLabelsAnimated } from "components/products/ProductLabelsAnimated
 import { OldPrice } from "components/ServerWrapper/ProductWrapper/OldPrice";
 import { RenderPrice } from "components/ServerWrapper/ProductWrapper/RenderPrice";
 import FlashDealBanner from "components/products/FlashDealBanner";
+import MeaningBadge from "components/products/MeaningBadge";
 import ProductButtonWrapper from "components/ServerWrapper/ProductWrapper/ProductButtonWrapper";
 import "styles/product-card.css";
 import ProductColorsWrapper from "components/clientWrapper/product/ProductColorsWrapper";
@@ -206,6 +207,14 @@ function ProductCard({
           is_product: true,
         }}
       >
+        {product?.found_by_meaning && (
+          <MeaningBadge
+            size={14}
+            className={`absolute top-[8px] ${
+              isRtl ? "right-[8px]" : "left-[8px]"
+            } z-20 w-[24px] h-[24px] rounded-full bg-white/90 shadow-[0_1px_3px_rgba(0,0,0,0.15)]`}
+          />
+        )}
         {Sliders ? (
           <div
             className={`product-container-slider h-[290px] duration-300 w-full relative`}

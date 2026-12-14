@@ -164,7 +164,11 @@ export async function GetSearchData({
           // The products near enough to the words, at most one page (`k`).
           // So this is the number of cards, not of all matching products.
           total_size: found.products.length,
-          products: found.products,
+          // Each card shows the AI mark (components/products/MeaningBadge).
+          products: found.products.map((product) => ({
+            ...product,
+            found_by_meaning: true,
+          })),
           related_categories: found.chips.related_categories,
           brands: found.chips.brands,
           boutiques: found.chips.boutiques,
