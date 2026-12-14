@@ -22,14 +22,26 @@ interface Notification {
   };
 }
 
+// A cart product the seller disabled in the dashboard. It shows in a modal,
+// not a toast (components/global/CartNoticeModal.tsx). Several pushes can come
+// at once, so they collect in one list and the modal shows them together.
+export interface CartNotice {
+  id: string;
+  message: string;
+  image?: string;
+}
+
 interface NotificationState {
   notifications: Notification[];
+  cartNotices: CartNotice[];
 }
 
 interface NotificationActions {
   addNotification: (notification: Omit<Notification, "id">) => void;
   removeNotification: (id: string) => void;
   clearNotifications: () => void;
+  addCartNotice: (notice: Omit<CartNotice, "id">) => void;
+  clearCartNotices: () => void;
 }
 
 type NotificationStore = NotificationState & NotificationActions;
@@ -59,7 +71,27 @@ export const useNotificationStore = create<NotificationStore>((set) => ({
     })),
 
   clearNotifications: () => set({ notifications: [] }),
+
+  cartNotices: [],
+
+  addCartNotice: (notice) =>
+    set((state) => ({
+      cartNotices: [
+        ...state.cartNotices,
+        {
+          ...notice,
+          id: `${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
+        },
+      ],
+    })),
+
+  clearCartNotices: () => set({ cartNotices: [] }),
 }));
+
+// Shows a cart product that is no longer available in the cart-notice modal.
+export const showCartNotice = (message: string, image?: string) => {
+  useNotificationStore.getState().addCartNotice({ message, image });
+};
 
 // Helper functions to show notifications
 export const showSuccessNotification = (

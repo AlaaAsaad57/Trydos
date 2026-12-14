@@ -3511,6 +3511,9 @@ const translations = {
   "Map borders are not available for this country": "Bu ülke için harita sınırları mevcut değil",
   "Search by meaning (test)": "Anlama göre ara (deneme)",
   "Search by meaning is not available now. Showing word search results.": "Anlama göre arama şu anda kullanılamıyor. Kelime arama sonuçları gösteriliyor.",
+  "No longer available": "Artık mevcut değil",
+  "View cart": "Sepeti gör",
+  "This item is no longer available": "Bu ürün artık mevcut değil",
 };
 
 export default translations;

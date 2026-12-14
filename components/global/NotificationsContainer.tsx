@@ -10,6 +10,7 @@ import { useAppStore } from "store";
 import { getTwoLetters } from "components/Chat/chatsFunctions";
 import { watchChannel } from "store/chat/actions";
 import CallComponent from "components/Chat/components/CallComponent";
+import CartNoticeModal from "components/global/CartNoticeModal";
 const NotificationsContainer = () => {
   const { notifications, removeNotification } = useNotificationStore();
   const [dismissingIds, setDismissingIds] = useState<Set<string>>(new Set());
@@ -619,6 +620,8 @@ const NotificationsContainer = () => {
       {isCallIncoming && (
         <CallComponent reply={() => {}} isCallIncoming={isCallIncoming} />
       )}
+      {/* Portals itself into its own host at the end of <body>. */}
+      <CartNoticeModal />
     </>,
     host,
   );

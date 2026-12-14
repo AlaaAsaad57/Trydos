@@ -3478,6 +3478,9 @@ const translations = {
   "Map borders are not available for this country": "حدود الخريطة غير متوفرة لهذا البلد",
   "Search by meaning (test)": "البحث بالمعنى (تجريبي)",
   "Search by meaning is not available now. Showing word search results.": "البحث بالمعنى غير متاح الآن. نعرض نتائج البحث بالكلمات.",
+  "No longer available": "لم يعد متوفراً",
+  "View cart": "عرض السلة",
+  "This item is no longer available": "هذا المنتج لم يعد متوفراً",
 };
 
 export default translations;

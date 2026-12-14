@@ -3528,6 +3528,9 @@ const translations = {
   "Map borders are not available for this country": "سنووری نەخشە بۆ ئەم وڵاتە بەردەست نییە",
   "Search by meaning (test)": "گەڕان بەپێی واتا (تاقیکردنەوە)",
   "Search by meaning is not available now. Showing word search results.": "گەڕان بەپێی واتا ئێستا بەردەست نییە. ئەنجامەکانی گەڕان بە وشە پیشان دەدرێن.",
+  "No longer available": "چیتر بەردەست نییە",
+  "View cart": "بینینی سەبەتە",
+  "This item is no longer available": "ئەم بەرهەمە چیتر بەردەست نییە",
 };
 
 export default translations;
