@@ -12,6 +12,8 @@ import {
   type WalletEntry as ApiEntry,
   type WalletProfile,
 } from "services/wallet/core/types";
+import { useAppStore } from "store";
+import { getCurrency } from "utils/tinyUtils";
 import type { DemoKey } from "../DemoApp/demoKeys";
 import { lineDate, lineLook, receiptFromLine, type ReceiptView } from "./walletView";
 import {
@@ -29,8 +31,35 @@ import {
  *
  * Every currency the backend returns gets a card, in the backend's order: the
  * design's card for USD and SYP, the same layout with the currency's sign for
- * any other.
+ * any other. When the backend returns no currency yet, the shopper still sees
+ * one card for their country's currency (from `/mobile/home/currency`) at 0.
  */
+
+/** Uppercase ISO currency code from the currency API / store object, or null. */
+const currencyCodeOf = (value: unknown): string | null => {
+  if (!value || typeof value !== "object") return null;
+  const raw =
+    (value as { code?: unknown; currency_code?: unknown }).code ??
+    (value as { currency_code?: unknown }).currency_code;
+  if (typeof raw !== "string") return null;
+  const code = raw.trim().toUpperCase();
+  return code || null;
+};
+
+/** Zero-balance placeholder for the shopper's country currency when the wallet has none yet. */
+const zeroBalance = (code: string): ApiBalance => ({
+  currency_code: code,
+  balance: "0",
+  held: "0",
+  uncleared: "0",
+  available_for_spend: "0",
+  available_for_cash_out: "0",
+  status: "active",
+  client_number: null,
+  client_number_display: null,
+  legal_name_masked: null,
+  legal_name_status: null,
+});
 
 /** The design's card for each currency it draws. */
 const CARD_FOR: Record<string, WalletBalance> = Object.fromEntries(
@@ -73,16 +102,23 @@ function currencyName(code: string, language: string) {
 
 /**
  * The balance cards, one per currency the backend returns, with the amount
- * the shopper can spend (`available_for_spend`). USD and SYP keep the design's
- * card; another currency gets the dollar card's layout with its own sign and
- * words (`symbol`, `text`).
+ * the shopper can spend (`available_for_spend`). When `balances` is empty and
+ * `fallbackCurrency` is given, draws one card for that currency at 0. USD and
+ * SYP keep the design's card; another currency gets the dollar card's layout
+ * with its own sign and words (`symbol`, `text`).
  */
 export function toCards(
   balances: ApiBalance[],
   language = "en",
   t: (key: DemoKey) => string = (key) => key,
+  fallbackCurrency?: string | null,
 ): WalletBalance[] {
-  return balances.map((b) => {
+  const fallback =
+    balances.length === 0 && typeof fallbackCurrency === "string"
+      ? fallbackCurrency.trim().toUpperCase()
+      : "";
+  const list = fallback ? [zeroBalance(fallback)] : balances;
+  return list.map((b) => {
     const code = b.currency_code.toUpperCase();
     const currency = code.toLowerCase();
     const amount = formatAmount(b.available_for_spend);
@@ -208,6 +244,8 @@ export function useWalletData(
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<string | null>(null);
   const [balances, setBalances] = useState<ApiBalance[]>([]);
+  const [fallbackCode, setFallbackCode] = useState<string | null>(null);
+  const storeCurrency = useAppStore((s) => s.currency);
   const [lines, setLines] = useState<Record<string, ApiEntry[]>>({});
   /** Per currency code: the last page loaded, and whether a next one exists. */
   const [pages, setPages] = useState<Record<string, { page: number; more: boolean }>>({});
@@ -263,16 +301,35 @@ export function useWalletData(
     if (isRefusal(bal)) {
       setNotice(refusalText(bal.message, fallbackNotice));
       setBalances([]);
+      setFallbackCode(null);
       setLoading(false);
       return;
     }
     setNotice(null);
-    // Only what the backend returns: no currency, no card (owner, 2026-12-10).
     const shown = Array.isArray(bal.data) ? bal.data : [];
     setBalances(shown);
+    if (shown.length === 0) {
+      const existing = currencyCodeOf(useAppStore.getState().currency);
+      if (existing) {
+        setFallbackCode(existing);
+      } else {
+        const fetched = await getCurrency({
+          callback: (data: { currency?: unknown }) => {
+            if (data?.currency) useAppStore.getState().setCurrency(data.currency);
+          },
+        });
+        if (!alive.current) return;
+        setFallbackCode(
+          currencyCodeOf(fetched) ??
+            currencyCodeOf(useAppStore.getState().currency),
+        );
+      }
+    } else {
+      setFallbackCode(null);
+    }
     await loadFirstPages(shown.map((b) => b.currency_code.toUpperCase()));
     if (alive.current) setLoading(false);
-  }, [fallbackNotice, reloadLink]);
+  }, [fallbackNotice, loadFirstPages, reloadLink]);
 
   useEffect(() => {
     alive.current = true;
@@ -323,10 +380,18 @@ export function useWalletData(
     setPages(nextPages);
   };
 
+  const fallbackCurrency =
+    !loading && !notice && balances.length === 0
+      ? (currencyCodeOf(storeCurrency) ?? fallbackCode)
+      : null;
+
   const setLegacy = (on: boolean) => {
     legacyRef.current = on;
     setLegacyState(on);
-    loadFirstPages(Object.keys(pages));
+    const codes = Object.keys(pages);
+    loadFirstPages(
+      codes.length ? codes : fallbackCurrency ? [fallbackCurrency] : [],
+    );
   };
 
   const cashOutMax = (currency: WalletCurrency) =>
@@ -352,7 +417,7 @@ export function useWalletData(
     loading,
     notice,
     balances,
-    cards: toCards(balances, language, t),
+    cards: toCards(balances, language, t, fallbackCurrency),
     entriesFor,
     cashOutMax,
     hasMore,

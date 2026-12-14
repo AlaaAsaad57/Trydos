@@ -10,8 +10,13 @@ vi.mock("services/wallet/core/api", () => ({
   getRdbLink: vi.fn(),
   getDevices: vi.fn(),
 }));
+vi.mock("utils/tinyUtils", () => ({
+  getCurrency: vi.fn(),
+}));
 
 import * as api from "services/wallet/core/api";
+import { useAppStore } from "store";
+import { getCurrency } from "utils/tinyUtils";
 import {
   toCards,
   toEntries,
@@ -103,6 +108,25 @@ describe("the wallet's balance cards", () => {
     expect(odd.text?.name, "a currency with no Intl name must still be named").toBeTruthy();
     expect(odd.symbol, "a currency with no Intl symbol must still show a mark").toBeTruthy();
   });
+
+  it("shows one 0-balance card for the fallback country currency when balances are empty", () => {
+    const [syp] = toCards([], "en", (k) => k, "SYP");
+    expect(syp?.currency, "the fallback SYP card was not created").toBe("syp");
+    expect(syp?.amount, "the fallback card must start at zero").toBe("0.00");
+    expect(syp?.icon, "the fallback SYP card did not keep its design icon").toBe("flagSy");
+
+    const [tryCard] = toCards([], "en", (k) => k, "try");
+    expect(tryCard?.code, "a non-design fallback currency lost its code").toBe("TRY");
+    expect(tryCard?.amount, "a non-design fallback card must start at zero").toBe("0.00");
+    expect(tryCard?.symbol, "a non-design fallback card has no symbol").toBeTruthy();
+  });
+
+  it("ignores the fallback currency when the backend already returned balances", () => {
+    const cards = toCards([balance("USD", "10")], "en", (k) => k, "SYP");
+    expect(cards.map((c) => c.code), "fallback currency must not be appended when balances exist").toEqual([
+      "USD",
+    ]);
+  });
 });
 
 describe("the wallet's statement lines", () => {
@@ -163,10 +187,12 @@ describe("paging the statement", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    useAppStore.setState({ currency: null });
     (api.getProfile as any).mockResolvedValue(ok({ legal_name_locked: true }));
     (api.getBalances as any).mockResolvedValue(ok([balance("USD", "10")]));
     (api.getRdbLink as any).mockResolvedValue({ ok: false, status: 404, reason: "not_found", message: "", extra: {} });
     (api.getDevices as any).mockResolvedValue(ok([]));
+    (getCurrency as any).mockResolvedValue(null);
   });
 
   it("loads the next page and adds its lines after the first ones", async () => {
@@ -192,14 +218,62 @@ describe("paging the statement", () => {
     expect(result.current.hasMore("usd"), "a full statement still offers more").toBe(false);
   });
 
-  it("shows no card when the backend returns no currency", async () => {
+  it("shows one 0-balance card from the store currency when the backend returns no currency", async () => {
+    useAppStore.setState({ currency: { code: "SYP", symbol: "SYP", exchange_rate: 1 } });
     (api.getBalances as any).mockResolvedValue(ok([]));
     (api.getStatement as any).mockResolvedValue(page([], 0));
     const { result } = renderHook(() => useWalletData("en", "off"));
     await waitFor(() => expect(result.current.loading, "the first load never ended").toBe(false));
 
-    expect(result.current.cards, "no currency from the backend must mean no card").toEqual([]);
-    expect(api.getBalance, "the wallet asked for USD on its own; it must show only what the backend returns").not.toHaveBeenCalled();
+    expect(
+      result.current.cards.map((c) => ({ code: c.code, amount: c.amount })),
+      "an empty wallet must show one 0-balance card for the user's currency",
+    ).toEqual([{ code: "SYP", amount: "0.00" }]);
+    expect(result.current.cashOutMax("syp"), "the 0-balance fallback card must have 0 cash-out max").toBe("0");
+    expect(getCurrency, "the currency API was called again even though the store already had it").not.toHaveBeenCalled();
+    expect(api.getBalance, "the wallet must consider the fallback balance 0 without calling getBalance").not.toHaveBeenCalled();
+  });
+
+  it("asks the currency API by country when the wallet is empty and the store has no currency yet", async () => {
+    (api.getBalances as any).mockResolvedValue(ok([]));
+    (getCurrency as any).mockImplementation(async ({ callback }: any) => {
+      const currency = { code: "TRY", symbol: "₺", exchange_rate: 34 };
+      callback({ currency, res: {} });
+      return currency;
+    });
+    const { result } = renderHook(() => useWalletData("en", "off"));
+    await waitFor(() => expect(result.current.loading, "the first load never ended").toBe(false));
+
+    expect(getCurrency, "the currency API was not asked for the country's currency").toHaveBeenCalled();
+    expect(
+      result.current.cards.map((c) => ({ code: c.code, amount: c.amount })),
+      "the wallet did not show the country currency card at 0",
+    ).toEqual([{ code: "TRY", amount: "0.00" }]);
+  });
+
+  it("shows no card when the wallet is refused, even if a country currency is known", async () => {
+    useAppStore.setState({ currency: { code: "SYP", symbol: "SYP", exchange_rate: 1 } });
+    (api.getBalances as any).mockResolvedValue({
+      ok: false,
+      status: 403,
+      reason: "disabled",
+      message: "Wallet is off",
+      extra: {},
+    });
+    const { result } = renderHook(() => useWalletData("en", "off"));
+    await waitFor(() => expect(result.current.loading, "the first load never ended").toBe(false));
+
+    expect(result.current.notice, "the refusal notice was not shown").toBe("Wallet is off");
+    expect(result.current.cards, "a refused wallet must not show a fallback card").toEqual([]);
+  });
+
+  it("shows no card when the wallet is empty and the currency API returns nothing", async () => {
+    (api.getBalances as any).mockResolvedValue(ok([]));
+    (getCurrency as any).mockResolvedValue(null);
+    const { result } = renderHook(() => useWalletData("en", "off"));
+    await waitFor(() => expect(result.current.loading, "the first load never ended").toBe(false));
+
+    expect(result.current.cards, "no currency from either API must stay empty without crashing").toEqual([]);
   });
 
   it("reads the statement of a currency with no design card", async () => {
