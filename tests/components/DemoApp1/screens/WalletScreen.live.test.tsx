@@ -46,9 +46,23 @@ const LINE: WalletEntry = {
 };
 
 describe("the cards of the real wallet", () => {
+  it("shows a skeleton card in the card's shape while balances are loading", async () => {
+    inWallet(<WalletScreen />, fakeLive({ loading: true, cards: [] }));
+    await waitFor(() =>
+      expect(q("wallet-card-skeleton"), "no skeleton card was shown while loading").not.toBeNull(),
+    );
+    const skeleton = q("wallet-card-skeleton") as HTMLElement;
+    expect(skeleton.style.height, "the skeleton card does not match the balance card height").toBe("103px");
+    expect(skeleton.style.borderRadius, "the skeleton card does not match the balance card radius").toBe("15px");
+    expect(skeleton.className, "the skeleton card does not pulse").toContain("animate-pulse");
+    expect(q("demo-wallet-cards")?.getAttribute("aria-busy"), "the card row is not marked busy while loading").toBe("true");
+    expect(q("demo-wallet-card-usd"), "a real card was drawn while still loading").toBeNull();
+  });
+
   it("draws an EUR card with its symbol", async () => {
     inWallet(<WalletScreen />, fakeLive({ cards: cards() }));
     await waitFor(() => expect(q("demo-wallet-card-eur"), "the backend returned EUR, but no EUR card was drawn").not.toBeNull());
+    expect(q("wallet-card-skeleton"), "the skeleton card stayed visible after loading ended").toBeNull();
     expect(q("demo-wallet-card-eur")?.textContent, "the EUR card does not show the euro sign").toContain("€");
     expect(q("demo-wallet-card-eur")?.textContent, "the EUR card does not show its name").toContain("Euro");
     expect(q("demo-wallet-card-usd"), "the USD card went missing next to EUR").not.toBeNull();

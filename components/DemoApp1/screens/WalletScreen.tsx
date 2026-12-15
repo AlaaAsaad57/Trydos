@@ -110,6 +110,7 @@ export default function WalletScreen() {
   const column = useColumnWidth(row);
   /** The real wallet (null on /demo, where the cards and entries are the design's). */
   const live = useWalletLive();
+  const loading = Boolean(live?.loading);
   const cards = live ? live.cards : WALLET_BALANCES;
   const smallWidth = (column - 2 * EDGE - SMALL.gap) / 2;
   const wideWidth = column - 2 * EDGE;
@@ -196,6 +197,7 @@ export default function WalletScreen() {
       >
         <motion.div
           data-pw="demo-wallet-cards"
+          aria-busy={loading || undefined}
           className="flex shrink-0"
           initial={false}
           animate={{ x: rest }}
@@ -221,23 +223,27 @@ export default function WalletScreen() {
             setGrown(Math.min(cards.length - 1, Math.max(0, next)));
           }}
         >
-          {cards.map((card, i) => (
-            <BalanceCard
-              key={card.currency}
-              balance={card}
-              wide={grown !== null}
-              width={grown === null ? smallWidth : wideWidth}
-              ml={i === 0 ? 0 : grown === null ? SMALL.gap : WIDE.gap}
-              // A tap grows the card; a tap on the grown card folds it.
-              onTap={() => {
-                if (sliding.current) return;
-                setGrown(grown === null ? i : null);
-              }}
-              onCashIn={() => setCashIn(true)}
-              onCashOut={() => setCashOut(true)}
-              onInfo={() => setInfo(true)}
-            />
-          ))}
+          {loading ? (
+            <BalanceCardSkeleton width={smallWidth} />
+          ) : (
+            cards.map((card, i) => (
+              <BalanceCard
+                key={card.currency}
+                balance={card}
+                wide={grown !== null}
+                width={grown === null ? smallWidth : wideWidth}
+                ml={i === 0 ? 0 : grown === null ? SMALL.gap : WIDE.gap}
+                // A tap grows the card; a tap on the grown card folds it.
+                onTap={() => {
+                  if (sliding.current) return;
+                  setGrown(grown === null ? i : null);
+                }}
+                onCashIn={() => setCashIn(true)}
+                onCashOut={() => setCashOut(true)}
+                onInfo={() => setInfo(true)}
+              />
+            ))
+          )}
         </motion.div>
       </div>
 
@@ -308,6 +314,67 @@ export default function WalletScreen() {
       {/* The real wallet: more of the statement, and the wallet's own pages. */}
       {live && <WalletMenu currency={currency} />}
     </ScreenPage>
+  );
+}
+
+/**
+ * A loading card in the exact shape of `BalanceCard` (103 tall, `#4A31E7`,
+ * radius 15, same shadows and placeholder slots for mark, name, amount, code),
+ * shown on the real wallet while the first balance read is in flight.
+ */
+function BalanceCardSkeleton({ width }: { width: number }) {
+  const bar = "rgba(255, 255, 255, 0.28)";
+  return (
+    <div
+      aria-hidden="true"
+      data-pw="wallet-card-skeleton"
+      className="flex items-start shrink-0 overflow-hidden animate-pulse motion-reduce:animate-none"
+      style={{
+        width,
+        height: 103,
+        borderRadius: 15,
+        background: C.purple,
+        boxShadow: CARD_SHADOW,
+        padding: "12px 12px 0",
+      }}
+    >
+      <div className="flex flex-col shrink-0">
+        <span
+          className="block rounded-full"
+          style={{ width: 20, height: 20, background: bar }}
+        />
+        <span
+          className="block"
+          style={{
+            marginTop: gapTo(150 + 20, 187, 11),
+            width: 84,
+            height: 11,
+            borderRadius: 4,
+            background: bar,
+          }}
+        />
+        <div
+          className="flex items-start shrink-0"
+          style={{ marginTop: gapTo(textBottom(187, 11), 223, 25) }}
+        >
+          <span
+            className="block"
+            style={{ width: 68, height: 25, borderRadius: 6, background: bar }}
+          />
+          <span
+            className="block"
+            style={{
+              marginTop: 227 - 9 - (223 - 25),
+              marginLeft: 6,
+              width: 24,
+              height: 9,
+              borderRadius: 3,
+              background: bar,
+            }}
+          />
+        </div>
+      </div>
+    </div>
   );
 }
 
