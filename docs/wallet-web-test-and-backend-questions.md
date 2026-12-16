@@ -59,9 +59,9 @@ From the top of the page down:
 | "Your Total Balance" and the purple card | the balance you can spend (`available_for_spend`) | `GET wallet` |
 | Tap the card | the card grows and shows **Cash In**, **Cash Out** and the QR mark | — |
 | "All Transactions" | the statement, newest first; a grey line is still clearing | `GET wallet/transactions` |
-| **Load More** | the next page of the statement | `transactions?offset=2…` |
-| **Show Old History** | adds the old wallet's lines | `transactions?include_legacy=1` |
-| **Wallet Settings** menu | the wallet's own pages, see below | — |
+| The eye beside the total | stars in place of the balances; the choice stays in this browser | — |
+| Scroll to the end of the list | the next page of the statement; the old wallet's lines come last | `transactions?offset=2…&include_legacy=1` |
+| The settings rows, under the list | the wallet's own pages, see below | — |
 
 ### Test steps, in the order of the guide
 
@@ -126,7 +126,7 @@ the device.
 | Menu row | What to check | API |
 |---|---|---|
 | **Ways To Pay** | the tabs Cash In and Cash Out; each channel's limits and fee; a channel with `usable: false` is grey | `GET wallet/methods` |
-| **Cash-out History** | every cash-out, **Load More**; a tap opens its receipt (and **Cancel** while `pending_approval`) | `GET wallet/cash-out`, `POST …/cancel` |
+| **Cash-out History** | every cash-out, more load on scroll; a tap opens its receipt (and **Cancel** while `pending_approval`) | `GET wallet/cash-out`, `POST …/cancel` |
 | **My Devices** | "This Device", the 72 h wait, **Remove** | `GET` / `DELETE wallet/devices` |
 | **Change PIN** | the current PIN, then the new one twice; **Forgot your PIN?** resets it with a WhatsApp code | `step-up change_pin`, `pin/change`, `pin/reset/start`, `pin/reset` |
 | **My Legal Name** | the masked name, its state; **Show full name** | `GET wallet/profile`, `GET wallet/profile/legal-name` |
@@ -201,8 +201,8 @@ add:
 - a link to the cash-in or the cash-out of that line?
 
 **9. `total` with `include_legacy=1`**
-Does `total` count the old lines too? The app uses `total` to know when to stop
-"Load more".
+Does `total` count the old lines too? Until we know, the app also asks for the next
+page after every full page of 20 lines.
 
 **10. Currencies**
 The design has a USD card and an SYP card. Is the wallet USD only for this release?
@@ -283,8 +283,8 @@ parts:
 | **RDB link screen:** first why and how; then pending (QR, link code, 10-minute countdown, open the app, open the website when `web_url` is set); then linked (masked name, first cash-out date, Remove link) | the "rdb Account" row, and the "My rdb Account" menu row |
 | **Cash-out state screen:** Sending…, paid with the receipt number, refused, reference | after "Withdrawal To rdb", or from the history |
 | **Message sheet** with the backend's own words, and Close | every refusal |
-| **"Wallet Settings" menu** under the statement, with 6 rows | the wallet screen |
-| **"Load More"** and **"Show / Hide Old History"** buttons | under the statement |
+| **The settings rows** under the statement, 6 rows with no title | the wallet screen |
+| **The list that loads on scroll**, with the old wallet's lines last | the statement |
 | **Ways To Pay, Cash-out History, My Devices, Change PIN, My Legal Name** sheets | the menu rows |
 | **A notice line** under "Your Total Balance", with the backend's words (for example "Verify your phone") | when the wallet cannot be used |
 | **A "Soon available" line** | the "Cash Deposit" and "Cash Withdrawal" tabs |

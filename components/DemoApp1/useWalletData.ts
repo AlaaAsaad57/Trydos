@@ -102,7 +102,9 @@ function currencyName(code: string, language: string) {
 
 /**
  * The balance cards, one per currency the backend returns, with the amount
- * the shopper can spend (`available_for_spend`). When `balances` is empty and
+ * the shopper can spend (`available_for_spend`). The backend sets that amount
+ * to 0 for a frozen wallet, so a frozen card shows the money that is kept
+ * (`balance`) and is marked `frozen`. When `balances` is empty and
  * `fallbackCurrency` is given, draws one card for that currency at 0. USD and
  * SYP keep the design's card; another currency gets the dollar card's layout
  * with its own sign and words (`symbol`, `text`).
@@ -121,11 +123,13 @@ export function toCards(
   return list.map((b) => {
     const code = b.currency_code.toUpperCase();
     const currency = code.toLowerCase();
-    const amount = formatAmount(b.available_for_spend);
+    const frozen = b.status === "frozen";
+    const amount = formatAmount(frozen ? b.balance : b.available_for_spend);
     const design = CARD_FOR[currency];
-    if (design) return { ...design, amount };
+    if (design) return { ...design, amount, frozen };
     return {
       ...CARD_FOR.usd,
+      frozen,
       currency,
       code,
       amount,
@@ -138,6 +142,9 @@ export function toCards(
     };
   });
 }
+
+/** A line's id on the page. An old wallet's line can have the number of a new one. */
+const lineId = (line: ApiEntry) => (line.legacy ? `old-${line.id}` : String(line.id));
 
 /**
  * The statement lines, newest first, in the design's shape. A line whose
@@ -156,7 +163,7 @@ export function toEntries(
     const waiting = !!clearing && clearing.getTime() > now;
     const amount = formatAmount(String(line.amount).replace(/^-/, ""));
     return {
-      id: String(line.id),
+      id: lineId(line),
       icon: look.icon,
       arrow: credit ? "arrowDown" : "arrowUp",
       title: look.title,
@@ -188,8 +195,15 @@ export function toEntries(
   });
 }
 
-/** Statement lines per page. */
+/** Statement lines per page. The old wallet's lines come after the new ones (`include_legacy`). */
 const PAGE = 20;
+
+/**
+ * Whether a next page can exist. The backend does not say if `total` counts
+ * the old wallet's lines, so a full page is also a reason to ask again.
+ */
+const hasNext = (got: ApiEntry[], loaded: number, total = 0) =>
+  got.length > 0 && (loaded < total || got.length >= PAGE);
 
 export type WalletData = {
   /** True until the first load has answered. */
@@ -209,9 +223,6 @@ export type WalletData = {
   hasMore: (currency: WalletCurrency | null) => boolean;
   /** Loads the next page of the statement (one currency, or each that has more). */
   loadMore: (currency: WalletCurrency | null) => Promise<void>;
-  /** The old wallet's history is shown after the new lines (`include_legacy`). */
-  legacy: boolean;
-  setLegacy: (on: boolean) => void;
   profile: WalletProfile | null;
   /** The pending or active RDB link; null when there is none. */
   link: RdbLink | null;
@@ -249,8 +260,6 @@ export function useWalletData(
   const [lines, setLines] = useState<Record<string, ApiEntry[]>>({});
   /** Per currency code: the last page loaded, and whether a next one exists. */
   const [pages, setPages] = useState<Record<string, { page: number; more: boolean }>>({});
-  const [legacy, setLegacyState] = useState(false);
-  const legacyRef = useRef(false);
   const [profile, setProfile] = useState<WalletProfile | null>(null);
   const [link, setLink] = useState<RdbLink | null>(null);
   const [devices, setDevices] = useState<TrustedDevice[]>([]);
@@ -264,10 +273,10 @@ export function useWalletData(
     return next;
   }, []);
 
-  /** The first page of the statement of each currency, with or without the old history. */
+  /** The first page of the statement of each currency. */
   const loadFirstPages = useCallback(async (codes: string[]) => {
     const answers = await Promise.all(
-      codes.map((code) => api.getStatement(code, 1, PAGE, legacyRef.current)),
+      codes.map((code) => api.getStatement(code, 1, PAGE, true)),
     );
     if (!alive.current) return;
     const nextLines: Record<string, ApiEntry[]> = {};
@@ -277,7 +286,7 @@ export function useWalletData(
       nextLines[codes[i]] = got;
       nextPages[codes[i]] = {
         page: 1,
-        more: answer.ok && got.length > 0 && got.length < (answer.data?.total ?? 0),
+        more: answer.ok && hasNext(got, got.length, answer.data?.total),
       };
     });
     setLines(nextLines);
@@ -359,7 +368,7 @@ export function useWalletData(
     const codes = codesFor(currency).filter((code) => pages[code]?.more);
     const answers = await Promise.all(
       codes.map((code) =>
-        api.getStatement(code, pages[code].page + 1, PAGE, legacyRef.current),
+        api.getStatement(code, pages[code].page + 1, PAGE, true),
       ),
     );
     if (!alive.current) return;
@@ -368,12 +377,16 @@ export function useWalletData(
     answers.forEach((answer, i) => {
       const code = codes[i];
       const got = answer.ok ? (answer.data?.transactions ?? []) : [];
-      const all = [...(nextLines[code] ?? []), ...got];
+      const before = nextLines[code] ?? [];
+      const known = new Set(before.map(lineId));
+      // A line made while the shopper scrolls moves the pages: one line can come twice.
+      const fresh = got.filter((line) => !known.has(lineId(line)));
+      const all = [...before, ...fresh];
       nextLines[code] = all;
       nextPages[code] = {
         page: pages[code].page + 1,
-        // A page with nothing in it, or a refusal, ends the paging.
-        more: answer.ok && got.length > 0 && all.length < (answer.data?.total ?? 0),
+        // A page with nothing new in it, or a refusal, ends the paging.
+        more: answer.ok && fresh.length > 0 && hasNext(got, all.length, answer.data?.total),
       };
     });
     setLines(nextLines);
@@ -384,15 +397,6 @@ export function useWalletData(
     !loading && !notice && balances.length === 0
       ? (currencyCodeOf(storeCurrency) ?? fallbackCode)
       : null;
-
-  const setLegacy = (on: boolean) => {
-    legacyRef.current = on;
-    setLegacyState(on);
-    const codes = Object.keys(pages);
-    loadFirstPages(
-      codes.length ? codes : fallbackCurrency ? [fallbackCurrency] : [],
-    );
-  };
 
   const cashOutMax = (currency: WalletCurrency) =>
     balances.find((b) => b.currency_code.toLowerCase() === currency)
@@ -405,7 +409,7 @@ export function useWalletData(
   ) => {
     const line = Object.values(lines)
       .flat()
-      .find((l) => String(l.id) === entryId);
+      .find((l) => lineId(l) === entryId);
     return line ? receiptFromLine(line, words, lang) : null;
   };
 
@@ -422,8 +426,6 @@ export function useWalletData(
     cashOutMax,
     hasMore,
     loadMore,
-    legacy,
-    setLegacy,
     profile,
     link,
     devices,

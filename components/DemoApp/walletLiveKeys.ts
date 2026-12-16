@@ -57,15 +57,12 @@ export const WALLET_LIVE_LABELS = [
   "Opening Balance",
   "Reversal",
   // The wallet's own pages (WalletLiveTools.tsx).
-  "Wallet settings",
   "Ways to pay",
   "Cash-out history",
   "My {bank} account",
   "My devices",
   "Change PIN",
   "My legal name",
-  "Show old history",
-  "Hide old history",
   "No fee",
   "Fee",
   "Not available",
@@ -90,6 +87,9 @@ export const WALLET_LIVE_LABELS = [
   "Link code",
   "No commission",
   "Commission",
+  // The eye beside the total.
+  "Hide balance",
+  "Show balance",
 ] as const;
 
 /** Sentences: English shows them as written (KEEP_CASE). */
@@ -98,7 +98,6 @@ export const WALLET_LIVE_SENTENCES = [
   "To keep your money safe, we send a code to your WhatsApp to trust this device.",
   "For your safety, cash out opens on {date}.",
   "The two PINs are not the same",
-  "Please wait…",
   "6 digits that are not easy to guess.",
   "Available for cash out on {date}",
   "Type this code in the {bank} app, or scan it.",
@@ -115,4 +114,5 @@ export const WALLET_LIVE_SENTENCES = [
   "A new device waits 72 hours before its first cash-out.",
   "Scan the code or open the link in the {bank} app.",
   "The code works for 10 minutes.",
+  "Your {currency} wallet is frozen. You can add money, but you cannot pay or cash out. Please contact support.",
 ] as const;

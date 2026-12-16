@@ -205,6 +205,7 @@ export function WalletLiveProvider({ children }: { children: React.ReactNode }) 
       lastOut.current = next.status;
       setCashOut(next);
     },
+    say: setMessage,
   };
 
   return (

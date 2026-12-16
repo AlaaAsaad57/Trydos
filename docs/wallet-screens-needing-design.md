@@ -57,7 +57,7 @@ A picture of every screen: `C:\Users\DELL\wallet-shots\wallet-xd-and-backend-gap
 |---|---|---|
 | Sending / processing / waiting for approval | the state while it is not final | `wallet-flow-cash-out` |
 | Refused | "Not sent, the money is back in your wallet" | `wallet-flow-cash-out` |
-| Cash-out history | every cash-out, Load more | `wallet-tool-history` |
+| Cash-out history | every cash-out, more load on scroll | `wallet-tool-history` |
 
 A **paid** cash-out uses the design's receipt (board – 18). It needs no new board.
 
@@ -65,13 +65,17 @@ A **paid** cash-out uses the design's receipt (board – 18). It needs no new bo
 
 | Screen | What it shows | `data-pw` |
 |---|---|---|
-| Wallet settings menu | 6 rows under the statement, "Load more", "Show old history" | `wallet-menu` |
+| Statement | loads on scroll; a skeleton line shows while the next lines load; the old wallet's lines come last | `wallet-statement-next` |
+| Wallet settings | 6 rows under the statement, as the rows of board – 16, with no title | `wallet-menu` |
+| Hidden balance | the eye beside the total puts stars on every card | `wallet-eye` |
+| Skeletons | the cards, the statement, the ways to pay, the cash-out history, the devices, the PIN page, the top-up code | `…-loading` |
 | Ways to pay | every channel's limits, fee and state | `wallet-tool-methods` |
 | My devices | the trusted devices, the 72 h wait, Remove | `wallet-tool-devices` |
 | My legal name | the masked name, its state, "Show full name" | `wallet-tool-name` |
 | Message | the backend's own words for every refusal, and Close | `wallet-flow-message` |
 | Wallet not available | a line under "Your Total Balance" | `wallet-notice` |
-| Loading, empty, error | no board for any of them | — |
+| Frozen wallet | a grey card, the balance that is kept, why under the cards in a dashed box; a tap on Cash Out shows the reason | `wallet-frozen-note` |
+| Empty, error | no board for any of them | — |
 
 ## Cards for currencies the design does not draw
 

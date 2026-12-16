@@ -36,6 +36,11 @@ export type WalletBalance = {
   list: DemoKey;
   amount: string;
   code: string;
+  /**
+   * The real wallet only: our team froze this currency. The money stays and
+   * new money can come in, but the shopper cannot pay or cash out.
+   */
+  frozen?: boolean;
 };
 
 export const WALLET_BALANCES: WalletBalance[] = [

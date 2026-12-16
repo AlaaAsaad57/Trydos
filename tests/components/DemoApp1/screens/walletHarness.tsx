@@ -15,6 +15,25 @@ if (typeof globalThis.ResizeObserver === "undefined") {
   } as unknown as typeof ResizeObserver;
 }
 
+/** The ends of the lists on show, watched by the page. `reachEnd()` scrolls to them. */
+const watched = new Set<{ node: Element; tell: (entries: any[]) => void }>();
+globalThis.IntersectionObserver = class {
+  mine: { node: Element; tell: (entries: any[]) => void }[] = [];
+  constructor(private tell: (entries: any[]) => void) {}
+  observe(node: Element) {
+    const one = { node, tell: this.tell };
+    this.mine.push(one);
+    watched.add(one);
+  }
+  unobserve() {}
+  disconnect() {
+    this.mine.forEach((one) => watched.delete(one));
+  }
+} as unknown as typeof IntersectionObserver;
+
+export const reachEnd = () =>
+  [...watched].forEach(({ node, tell }) => tell([{ isIntersecting: true, target: node }]));
+
 export const fakeLive = (over: Partial<WalletLive> = {}): WalletLive =>
   ({
     loading: false,
@@ -25,8 +44,6 @@ export const fakeLive = (over: Partial<WalletLive> = {}): WalletLive =>
     cashOutMax: () => "100.50",
     hasMore: () => false,
     loadMore: async () => {},
-    legacy: false,
-    setLegacy: () => {},
     profile: {
       client_number: "1000708",
       client_number_display: "100-0708",
@@ -52,6 +69,7 @@ export const fakeLive = (over: Partial<WalletLive> = {}): WalletLive =>
     ready: (then: () => void) => then(),
     setupName: vi.fn(),
     showCashOut: vi.fn(),
+    say: vi.fn(),
     ...over,
   }) as unknown as WalletLive;
 

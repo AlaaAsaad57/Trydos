@@ -109,6 +109,24 @@ describe("the wallet's balance cards", () => {
     expect(odd.symbol, "a currency with no Intl symbol must still show a mark").toBeTruthy();
   });
 
+  // The core backend sets both available amounts of a frozen wallet to 0 and
+  // keeps `balance` (test scenarios TS-SES-05, TS-OUT-19, TS-TOP-25).
+  it("shows the money kept in a frozen wallet, not 0", () => {
+    const [usd, eur] = toCards([
+      { ...balance("USD", "0"), balance: "125.50000000", status: "frozen" as const },
+      balance("EUR", "40"),
+    ]);
+    expect(usd.amount, "a frozen card must show the balance the shopper still has").toBe("125.50");
+    expect(usd.frozen, "the frozen currency's card is not marked frozen").toBe(true);
+    expect(eur.frozen, "a currency that is not frozen was marked frozen").toBeFalsy();
+  });
+
+  it("marks a frozen currency that has no design card", () => {
+    const [eur] = toCards([{ ...balance("EUR", "0"), balance: "40", status: "frozen" as const }]);
+    expect(eur.amount, "a frozen EUR card must show the balance the shopper still has").toBe("40.00");
+    expect(eur.frozen, "the frozen EUR card is not marked frozen").toBe(true);
+  });
+
   it("shows one 0-balance card for the fallback country currency when balances are empty", () => {
     const [syp] = toCards([], "en", (k) => k, "SYP");
     expect(syp?.currency, "the fallback SYP card was not created").toBe("syp");
@@ -209,7 +227,7 @@ describe("paging the statement", () => {
       "USD",
       2,
       20,
-      false,
+      true,
     ]);
     expect(
       result.current.entriesFor("usd").map((e) => e.id),
@@ -296,19 +314,55 @@ describe("paging the statement", () => {
     expect(result.current.receiptFor("nope", (k) => k, "en"), "an unknown line has a receipt").toBeNull();
   });
 
-  it("asks again from page 1 with the old history when it is turned on", async () => {
+  it("asks for the old wallet's lines from the first page on", async () => {
     (api.getStatement as any).mockResolvedValue(page([1], 1));
     const { result } = renderHook(() => useWalletData("en", "off"));
     await waitFor(() => expect(result.current.loading, "the first load never ended").toBe(false));
 
-    await act(async () => result.current.setLegacy(true));
+    expect((api.getStatement as any).mock.calls[0], "the old lines were not asked for").toEqual(["USD", 1, 20, true]);
+  });
 
-    expect(result.current.legacy, "the old history did not turn on").toBe(true);
-    expect((api.getStatement as any).mock.calls.at(-1), "the old history was not asked for").toEqual([
-      "USD",
-      1,
-      20,
-      true,
-    ]);
+  // Open question to the core backend: does `total` count the old lines?
+  it("goes on after a full page, also when the backend's total leaves out the old lines", async () => {
+    const full = Array.from({ length: 20 }, (_, i) => line({ id: i + 1 }));
+    (api.getStatement as any)
+      .mockResolvedValueOnce(ok({ total: 20, transactions: full }))
+      .mockResolvedValueOnce(ok({ total: 20, transactions: [line({ id: 99, legacy: true })] }));
+    const { result } = renderHook(() => useWalletData("en", "off"));
+    await waitFor(() => expect(result.current.loading, "the first load never ended").toBe(false));
+    expect(result.current.hasMore("usd"), "the list stopped at `total`, before the old lines").toBe(true);
+
+    await act(() => result.current.loadMore("usd"));
+
+    expect(
+      result.current.entriesFor("usd").map((e) => e.id),
+      "the old wallet's line did not come after the new lines",
+    ).toContain("old-99");
+    expect(result.current.hasMore("usd"), "a short last page still offers more").toBe(false);
+  });
+
+  it("keeps an old line and a new line with the same id apart", async () => {
+    (api.getStatement as any).mockResolvedValue(
+      ok({ total: 2, transactions: [line({ id: 1, amount: "25" }), line({ id: 1, amount: "7", legacy: true })] }),
+    );
+    const { result } = renderHook(() => useWalletData("en", "off"));
+    await waitFor(() => expect(result.current.loading, "the first load never ended").toBe(false));
+
+    expect(result.current.entriesFor("usd").map((e) => e.id), "two lines share one id").toEqual(["1", "old-1"]);
+    expect(
+      result.current.receiptFor("old-1", (k) => k, "en")?.amount,
+      "the old line opens the receipt of the new line",
+    ).toBe("7.00");
+  });
+
+  it("stops, and shows no line twice, when the next page brings the same lines again", async () => {
+    (api.getStatement as any).mockResolvedValue(page([2, 1], 9));
+    const { result } = renderHook(() => useWalletData("en", "off"));
+    await waitFor(() => expect(result.current.loading, "the first load never ended").toBe(false));
+
+    await act(() => result.current.loadMore("usd"));
+
+    expect(result.current.entriesFor("usd").map((e) => e.id), "a line is shown twice").toEqual(["2", "1"]);
+    expect(result.current.hasMore("usd"), "a page with nothing new must end the list, or it loads for ever").toBe(false);
   });
 });

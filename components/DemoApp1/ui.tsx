@@ -1539,6 +1539,7 @@ export function MenuRow({
   mt,
   icon,
   iconSize,
+  iconX = 12,
   label,
   textX,
   onClick,
@@ -1547,7 +1548,9 @@ export function MenuRow({
   mt: number;
   icon: XdIconName;
   iconSize: 18 | 30;
-  label: string;
+  /** The icon's distance to the row's edge. */
+  iconX?: number;
+  label: React.ReactNode;
   textX: number;
   onClick?: () => void;
   testId?: string;
@@ -1568,8 +1571,8 @@ export function MenuRow({
         background: C.card,
       }}
     >
-      <Icon name={icon} ml={12} />
-      <Txt size={14} ml={textX - ROW.x - 12 - iconSize}>
+      <Icon name={icon} ml={iconX} />
+      <Txt size={14} ml={textX - ROW.x - iconX - iconSize}>
         {label}
       </Txt>
     </motion.button>

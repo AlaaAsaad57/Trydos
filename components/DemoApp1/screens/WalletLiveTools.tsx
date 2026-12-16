@@ -1,21 +1,22 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { motion } from "framer-motion";
 import { useDemoNav } from "../Demo1Shell";
 import { C, fill, gapTo, textBottom } from "../demo1Layout";
-import { Icon, Txt } from "../ui";
+import { Icon, MenuRow, Txt } from "../ui";
 import { lineDate, lineLook } from "../walletView";
 import type { XdIconName } from "../../DemoApp/xdIcons";
 import type { DemoKey } from "../../DemoApp/demoKeys";
-import type { WalletCurrency } from "../../DemoApp/demoWallet";
 import { Tab, WithBank } from "./WalletCashOutSheet";
 import {
   BackButton,
   Bottom,
   CodeHead,
   DarkButton,
+  FieldsSkeleton,
   GreyField,
+  LinesSkeleton,
+  LoadOnScroll,
   OrangeNote,
   RowTag,
   SmallAction,
@@ -25,6 +26,7 @@ import {
   WayInfo,
   WayRow,
   WayTile,
+  WaysSkeleton,
 } from "./walletLiveParts";
 import {
   Boxes,
@@ -55,13 +57,13 @@ import {
  * (trydos-wallet-app-integration.md, sections 4, 5 and 8): the ways to pay
  * (`wallet/methods`), the cash-out history, the trusted devices, the PIN
  * change and the legal name. Each is a sheet, built from the wallet sheets'
- * own parts (WalletLiveSheets.tsx), and opens from the wallet menu under the
- * statement (`WalletMenu`).
+ * own parts (WalletLiveSheets.tsx), and opens from the wallet settings rows
+ * (`WalletMenu`).
  */
 
 export type WalletTool = "methods" | "history" | "devices" | "pin" | "name";
 
-// ---------- The menu under the statement ----------
+// ---------- The wallet settings rows ----------
 
 const MENU: { tool: WalletTool | "link"; icon: XdIconName; size: 18 | 30; label: DemoKey }[] = [
   { tool: "methods", icon: "wallet", size: 30, label: "Ways to pay" },
@@ -73,71 +75,32 @@ const MENU: { tool: WalletTool | "link"; icon: XdIconName; size: 18 | 30; label:
 ];
 
 /**
- * Under the statement of the real wallet: "Load more" and the old wallet's
- * history (`include_legacy`) as the small actions of `Home Page – 25`, then
- * the wallet's own pages as a row of actions with a picture over a label, as
- * Wallet Info draws its actions (`Home Page – 23`).
+ * The wallet's own pages, as the rows of the Profile menu (`Home Page – 16`):
+ * every label at x 66, and the small pictures in the middle of the 30 px
+ * place. They stand under the statement (owner, 2026-12-16), so a shopper
+ * with a long statement reaches them after its last line.
  */
-export function WalletMenu({ currency }: { currency: WalletCurrency | null }) {
+export function WalletMenu() {
   const { t } = useDemoNav();
   const live = useWalletLive();
-  const [busy, setBusy] = useState(false);
   if (!live) return null;
-  const bank = (key: DemoKey) => t(key).split("{bank}").join("rdb");
-
-  const more = async () => {
-    setBusy(true);
-    await live.loadMore(currency);
-    setBusy(false);
-  };
 
   return (
     <div className="flex flex-col shrink-0" data-pw="wallet-menu">
-      {live.hasMore(currency) && (
-        <SmallAction
-          mt={12}
-          label={t("Load more")}
-          disabled={busy}
-          onClick={more}
-          testId="wallet-statement-more"
+      {MENU.map((row, i) => (
+        <MenuRow
+          key={row.tool}
+          mt={i === 0 ? 20 : 4}
+          icon={row.icon}
+          iconSize={row.size}
+          iconX={12 + (30 - row.size) / 2}
+          // A `<bdi>`: "حسابي في rdb" keeps its word order.
+          label={<bdi>{t(row.label).split("{bank}").join("rdb")}</bdi>}
+          textX={66}
+          testId={`wallet-menu-${row.tool}`}
+          onClick={() => (row.tool === "link" ? live.openLink() : live.openTool(row.tool))}
         />
-      )}
-      <SmallAction
-        mt={8}
-        label={t(live.legacy ? "Hide old history" : "Show old history")}
-        onClick={() => live.setLegacy(!live.legacy)}
-        testId="wallet-statement-legacy"
-      />
-
-      <Txt size={11} weight="medium" ml={24} mt={24}>
-        {t("Wallet settings")}
-      </Txt>
-      <div
-        className="grid shrink-0"
-        style={{ gridTemplateColumns: "repeat(3, 1fr)", rowGap: 20, marginTop: 16, marginInline: 20 }}
-      >
-        {MENU.map((row) => (
-          <motion.button
-            key={row.tool}
-            type="button"
-            data-pw={`wallet-menu-${row.tool}`}
-            onClick={() =>
-              row.tool === "link" ? live.openLink() : live.openTool(row.tool)
-            }
-            whileTap={{ scale: 0.96 }}
-            className="flex flex-col items-center shrink-0 cursor-pointer"
-          >
-            <div className="flex items-center justify-center" style={{ height: 30 }}>
-              <Icon name={row.icon} />
-            </div>
-            <Txt center size={11} mt={8} style={{ whiteSpace: "normal" }}>
-              {/* A `<bdi>`: "حسابي في rdb" keeps its word order. */}
-              <bdi>{bank(row.label)}</bdi>
-            </Txt>
-          </motion.button>
-        ))}
-      </div>
-      <div className="shrink-0" style={{ height: 40 }} />
+      ))}
     </div>
   );
 }
@@ -274,7 +237,7 @@ function MethodsSheet({ open, onClose }: { open: boolean; onClose: () => void })
         </Tab>
       </div>
       <Problem text={problem} />
-      {tiles === null && !problem && <Para mt={24}>{t("Please wait…")}</Para>}
+      {tiles === null && !problem && <WaysSkeleton testId="wallet-tool-methods-loading" />}
 
       {brand && (
         <WayCard
@@ -355,13 +318,10 @@ function HistorySheet({ open, onClose }: { open: boolean; onClose: () => void })
   const [items, setItems] = useState<CashOut[] | null>(null);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
-  const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
   const load = async (next: number) => {
-    setBusy(true);
     const res = await api.getCashOuts({ page: next });
-    setBusy(false);
     if (isRefusal(res)) return setProblem(res.message || t("Something went wrong"));
     setProblem(null);
     setPage(next);
@@ -384,7 +344,9 @@ function HistorySheet({ open, onClose }: { open: boolean; onClose: () => void })
       testId="wallet-tool-history"
     >
       <Problem text={problem} />
-      {items === null && !problem && <Para mt={24}>{t("Please wait…")}</Para>}
+      {items === null && !problem && (
+        <LinesSkeleton rows={6} mt={24} gap={6} testId="wallet-tool-history-loading" />
+      )}
       {items?.length === 0 && (
         <Para mt={24} color={C.grey} testId="wallet-tool-history-empty">
           {t("No cash-outs yet")}
@@ -433,14 +395,8 @@ function HistorySheet({ open, onClose }: { open: boolean; onClose: () => void })
           </div>
         </div>
       ))}
-      {items && items.length < total && (
-        <SmallAction
-          mt={12}
-          label={t("Load more")}
-          disabled={busy}
-          onClick={() => load(page + 1)}
-          testId="wallet-tool-history-more"
-        />
+      {items && items.length < total && !problem && (
+        <LoadOnScroll load={() => load(page + 1)} testId="wallet-tool-history-next" />
       )}
       <div className="shrink-0" style={{ height: 35 }} />
     </FlowSheet>
@@ -494,7 +450,9 @@ function DevicesSheet({ open, onClose }: { open: boolean; onClose: () => void })
       testId="wallet-tool-devices"
     >
       <Problem text={problem} />
-      {devices === null && !problem && <Para mt={24}>{t("Please wait…")}</Para>}
+      {devices === null && !problem && (
+        <FieldsSkeleton rows={2} mt={24} testId="wallet-tool-devices-loading" />
+      )}
       {devices?.map((device, i) => {
         const mine = device.device_id === live?.deviceId;
         const active = device.status === "active";

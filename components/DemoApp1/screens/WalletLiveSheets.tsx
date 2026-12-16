@@ -18,6 +18,7 @@ import {
   Bottom,
   CodeHead,
   CodePicture,
+  CodeSkeleton,
   DarkButton,
   DepositCaption,
   FieldPair,
@@ -25,6 +26,7 @@ import {
   IconActions,
   Notice,
   OrangeNote,
+  PictureSkeleton,
   OrangeText,
   Rules,
   SmallAction,
@@ -782,7 +784,7 @@ export function ApproveSheet({
       title={request ? t(request.title) : ""}
       testId="wallet-flow-approve"
     >
-      {step === "starting" && <Para mt={40}>{t("Please wait…")}</Para>}
+      {step === "starting" && <CodeSkeleton testId="wallet-flow-approve-loading" />}
 
       {words[step] && (
         <>
@@ -922,6 +924,7 @@ export function TopUpSheet({
       >
         {cashIn && (
           <>
+            {waiting && !payload && <PictureSkeleton testId="wallet-flow-topup-loading" />}
             {waiting && payload && (
               <>
                 <CodePicture
@@ -947,7 +950,6 @@ export function TopUpSheet({
                 {state}
               </GreyField>
             </FieldPair>
-            {waiting && !payload && <Para>{t("Please wait…")}</Para>}
             {waiting && payload && (
               <>
                 <Notice>

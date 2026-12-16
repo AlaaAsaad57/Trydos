@@ -38,9 +38,14 @@ export default function Template({ children }: { children: React.ReactNode }) {
     }),
   };
 
+  // The wallet page scrolls with the document: its list loads on scroll.
+  const grows = pathname.endsWith("/settings/wallet");
+
   return (
     // Ensure the container has a stable height and hidden overflow
-    <div className="relative w-full h-[calc(100dvh-102px)] overflow-hidden">
+    <div
+      className={`relative w-full ${grows ? "overflow-x-clip" : "h-[calc(100dvh-102px)] overflow-hidden"}`}
+    >
       <AnimatePresence mode="popLayout" custom={direction} initial={false}>
         <motion.div
           key={pathname} // Crucial: must change on every route change

@@ -73,6 +73,7 @@ vi.mock("services/wallet/core/stepUp", () => ({
   resetPin: vi.fn(),
 }));
 
+import { reachEnd } from "./walletHarness";
 import * as api from "services/wallet/core/api";
 import * as stepUp from "services/wallet/core/stepUp";
 import { WalletLiveCtx } from "components/DemoApp1/walletLiveContext";
@@ -94,10 +95,6 @@ function makeLive(over: Record<string, unknown> = {}) {
       legal_name_locked: true,
       client_number_display: "100-700",
     },
-    hasMore: vi.fn(() => true),
-    loadMore: vi.fn(async () => undefined),
-    legacy: false,
-    setLegacy: vi.fn(),
     openLink: vi.fn(),
     openTool: vi.fn(),
     showCashOut: vi.fn(),
@@ -127,34 +124,43 @@ beforeEach(() => {
   boxes.last = null;
 });
 
-describe("the menu under the statement", () => {
-  it("loads more lines, turns on the old history, and opens each page", () => {
+describe("a page that waits for the core backend", () => {
+  const never = () => new Promise(() => {});
+
+  it.each([
+    ["methods", "getMethods"],
+    ["history", "getCashOuts"],
+    ["devices", "getDevices"],
+  ] as const)("shows a skeleton on %s, and no words", async (tool, call) => {
+    (api[call] as any).mockImplementation(never);
+    open(tool);
+    expect(q(`wallet-tool-${tool}-loading`), `the ${tool} page shows no skeleton while it loads`).not.toBeNull();
+    expect(document.body.textContent, `the ${tool} page still says Please wait`).not.toContain("Please wait");
+  });
+
+  it("takes the skeleton away when the answer is there", async () => {
+    (api.getDevices as any).mockResolvedValue(ok([]));
+    open("devices");
+    await waitFor(() =>
+      expect(q("wallet-tool-devices-loading"), "the skeleton stays after the devices came").toBeNull(),
+    );
+  });
+});
+
+describe("the wallet settings rows", () => {
+  it("opens the page of a row", () => {
     const live = makeLive();
     render(
       <WalletLiveCtx.Provider value={live}>
-        <WalletMenu currency="usd" />
+        <WalletMenu />
       </WalletLiveCtx.Provider>,
     );
 
-    fireEvent.click(q("wallet-statement-more")!);
-    fireEvent.click(q("wallet-statement-legacy")!);
     fireEvent.click(q("wallet-menu-devices")!);
     fireEvent.click(q("wallet-menu-link")!);
 
-    expect(live.loadMore, "Load more did not ask for the dollar statement's next page").toHaveBeenCalledWith("usd");
-    expect(live.setLegacy, "the old-history button did not turn it on").toHaveBeenCalledWith(true);
     expect(live.openTool, "the devices row did not open the devices page").toHaveBeenCalledWith("devices");
     expect(live.openLink, "the rdb account row did not open the link screen").toHaveBeenCalled();
-  });
-
-  it("offers no Load more when the whole statement is loaded", () => {
-    render(
-      <WalletLiveCtx.Provider value={makeLive({ hasMore: () => false })}>
-        <WalletMenu currency={null} />
-      </WalletLiveCtx.Provider>,
-    );
-
-    expect(q("wallet-statement-more"), "Load more is offered for a full statement").toBeNull();
   });
 });
 
@@ -313,14 +319,15 @@ describe("the cash-out history", () => {
     expect(q("wallet-tool-history-CO-2")!.textContent, "a paid cash-out does not say it was sent").toContain(
       "Sent to your rdb account",
     );
-    fireEvent.click(q("wallet-tool-history-more")!);
+    await act(async () => reachEnd());
     await waitFor(() => expect(q("wallet-tool-history-CO-1"), "the second page's cash-out is missing").not.toBeNull());
     expect(
       q("wallet-tool-history-CO-1")!.textContent,
       "a refused cash-out's words got the bank's name added at their end",
     ).toMatch(/Not sent, the money is back in your wallet$/);
     expect((api.getCashOuts as any).mock.calls[1], "the second page was not asked for").toEqual([{ page: 2 }]);
-    expect(q("wallet-tool-history-more"), "Load more stays after the last page").toBeNull();
+    await act(async () => reachEnd());
+    expect(api.getCashOuts, "the history asked for more after the last page").not.toHaveBeenCalledWith({ page: 3 });
 
     fireEvent.click(q("wallet-tool-history-CO-1")!);
     expect(live.showCashOut.mock.calls[0][0].reference, "a tap did not open that cash-out").toBe("CO-1");

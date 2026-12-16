@@ -81,7 +81,7 @@ moves.
 
 | Admin action | Then on the website | Backend words (from their guide) |
 |---|---|---|
-| **Customer wallets** → the customer → **Freeze** (reason 10 or more characters). Unfreeze needs Admin B. | Try a cash-out and a wallet order. Top-ups still work. | Not given for the website. Write what you see. |
+| **Customer wallets** → the customer → **Freeze** (reason 10 or more characters). Unfreeze needs Admin B. | Open the wallet, try a top-up, a cash-out and a wallet order. | The card is grey, the balance stays, and a dashed box says why. The top-up works. A tap on **Cash Out** shows the reason. Wallet order: `Your wallet cannot pay for orders right now.` |
 | **Blocklist** → add type "customer" with the customer's ID | Try a top-up and a cash-out | `The wallet cannot move money for this account.` |
 | **Settings** → "payout API paused" on | Try a cash-out | `Cash-out to RDB is paused for now. Please try again later.` |
 | **Methods and channels** → "From my RDB" → status disabled | Try a top-up | `This way to move money is not available right now.` |
@@ -152,17 +152,21 @@ first. Turning it on again needs Admin B.
    **Expect:** the line is grey and shows `Waiting Due in` with a time and a
    date.
 
-### W-08 · Load more and old history · Medium
-1. Use an account with more than 20 lines.
-   **Expect:** a **Load more** button under the list.
-2. Tap **Load more**.
-   **Expect:** the next lines show under the first 20. When no lines are
-   left, the button goes away.
-3. Tap **Show old history**.
-   **Expect:** the list reloads and also shows lines from the old wallet. The
-   button now reads **Hide old history**.
-4. Tap **Hide old history**.
-   **Expect:** the old lines go away.
+### W-08 · The list loads on scroll · Medium
+1. Use an account with more than 20 lines. Scroll down.
+   **Expect:** the next lines load before you reach the end. There is no
+   button. No line shows twice.
+2. Scroll to the end, with an account that has lines from the old wallet.
+   **Expect:** the old lines come after the new lines. Then the settings rows
+   show (Ways to pay, Cash-out history, and so on).
+
+### W-08b · Hide the balance · Medium
+1. Tap the eye beside "Your Total Balance".
+   **Expect:** every card shows `*****`. The eye is now open.
+2. Reload the page.
+   **Expect:** the stars are still there.
+3. Tap the eye again.
+   **Expect:** the balances show. The eye is crossed again.
 
 ### W-09 · Receipt of a line · Medium
 1. Tap any statement line.
@@ -202,7 +206,7 @@ change the PIN. Start with an account that has no legal name and no trusted
 device on this browser.
 
 ### W-11 · Safety rules sheet · High
-1. Open **Wallet settings → My rdb account → Link my rdb account**.
+1. Scroll to the settings rows. Open **My rdb account → Link my rdb account**.
    **Expect:** a sheet titled `Your transactions are safe` with three rules:
    `Your legal name`, `Trust this device` (`You can trust 2 devices.`) and
    `Cash-out opens 72 hours later`.
@@ -247,7 +251,7 @@ device on this browser.
 Use an account that has no PIN yet.
 1. Reach the PIN step (from W-13, or by **Link my rdb account** with the name
    and the device done).
-   **Expect:** `Please wait…`, then `Enter your PIN` with six boxes.
+   **Expect:** a grey skeleton, then `Enter your PIN` with six boxes.
 2. Type any 6 digits.
    **Expect:** the backend answers that no PIN is set. The website then moves
    to `Create your PIN`, with
@@ -281,7 +285,7 @@ Use an account that has no PIN yet.
 
 ## 4. Link the RDB account
 
-**Where:** **Wallet settings → My rdb account**.
+**Where:** the settings row **My rdb account**.
 
 > **Before you link:** the Trydos legal name must be the same as the RDB
 > account's identity (KYC) name (see section 3). The RDB account must also
@@ -451,11 +455,12 @@ approval threshold = 1. Put it back at the end (clearing it needs Admin B).
 
 ## 7. Wallet settings pages
 
-**Where:** under the statement. **Wallet settings** has 6 buttons.
+**Where:** under the statement. There are 6 rows, with no title.
 
 ### W-35 · Ways to pay · Medium
 1. Tap **Ways to pay**.
-   **Expect:** `Please wait…`, then two tabs, **Cash In** and **Cash Out**.
+   **Expect:** two tabs, **Cash In** and **Cash Out**, and a grey skeleton until
+   the ways show.
    The trydos | rdb card shows `Recommended` when the backend marks it, and a
    line like `1 – 2,000 USD . No commission`.
 2. Tap another way's tile.
@@ -470,7 +475,7 @@ approval threshold = 1. Put it back at the end (clearing it needs Admin B).
    **Expect:** `No cash-outs yet`.
 2. Open it on an account with cash-outs.
    **Expect:** newest first. Each line shows the date, the reference, the
-   amount and the state. **Load more** shows when there are more.
+   amount and the state. More load when you scroll.
 3. Tap a line that waits for approval.
    **Expect:** its status sheet opens, with **Cancel**.
 

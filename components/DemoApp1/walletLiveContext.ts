@@ -28,6 +28,8 @@ export type WalletLive = WalletData & {
   setupName: () => void;
   /** Opens the state of one cash-out (from the history). */
   showCashOut: (cashOut: CashOut) => void;
+  /** Shows one message over the page, with "Close". */
+  say: (text: string) => void;
 };
 
 export const WalletLiveCtx = createContext<WalletLive | null>(null);

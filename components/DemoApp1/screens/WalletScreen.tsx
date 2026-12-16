@@ -16,9 +16,10 @@ import WalletCashOutSheet from "./WalletCashOutSheet";
 import WalletInfoSheet from "./WalletInfoSheet";
 import WalletReceipt, { RECEIPT_GLASS } from "./WalletReceipt";
 import { useWalletLive } from "../walletLiveContext";
+import { useBalanceHidden } from "../useBalanceHidden";
 import { CurrencyMark, iconOf } from "../CurrencyMark";
 import type { ReceiptView } from "../walletView";
-import { OrangeNote } from "./walletLiveParts";
+import { LinesSkeleton, LoadOnScroll, OrangeNote } from "./walletLiveParts";
 import { WalletMenu } from "./WalletLiveTools";
 
 /**
@@ -91,6 +92,8 @@ const CARD_SHADOW =
   "0 3px 3px rgba(0, 0, 0, 0.16), inset 0 3px 3px rgba(255, 255, 255, 0.502)";
 /** The shadow under the amount: 0, 3, blur 3, black 50%. */
 const AMOUNT_SHADOW = "0 3px 3px rgba(0, 0, 0, 0.5)";
+/** In place of a hidden balance: always five, so the length says nothing. */
+const STARS = "*****";
 
 export default function WalletScreen() {
   const { t, back, locale } = useDemoNav();
@@ -111,6 +114,7 @@ export default function WalletScreen() {
   /** The real wallet (null on /demo, where the cards and entries are the design's). */
   const live = useWalletLive();
   const loading = Boolean(live?.loading);
+  const { hidden, toggle } = useBalanceHidden();
   const cards = live ? live.cards : WALLET_BALANCES;
   const smallWidth = (column - 2 * EDGE - SMALL.gap) / 2;
   const wideWidth = column - 2 * EDGE;
@@ -118,6 +122,12 @@ export default function WalletScreen() {
   const currency = balance?.currency ?? null;
   const entries = live ? live.entriesFor(currency) : entriesFor(currency);
   const rest = grown === null ? 0 : -grown * column;
+  /** The frozen currencies on show: the grown card's, or every card's. */
+  const frozen = (balance ? [balance] : cards).filter((card) => card.frozen);
+  const frozenText = (card: WalletBalance) =>
+    t(
+      "Your {currency} wallet is frozen. You can add money, but you cannot pay or cash out. Please contact support.",
+    ).replace("{currency}", card.code);
 
   return (
     <ScreenPage
@@ -178,7 +188,22 @@ export default function WalletScreen() {
         >
           {balance?.text?.total ?? t(balance ? balance.total : "your total balance")}
         </Txt>
-        <Icon name="eyeHidden" />
+        {live ? (
+          // The board's crossed eye hides the balance; the open eye shows it.
+          // The button is 34 px for the finger and takes the picture's 14 px.
+          <button
+            type="button"
+            data-pw="wallet-eye"
+            aria-label={t(hidden ? "Show balance" : "Hide balance")}
+            onClick={toggle}
+            className="shrink-0 cursor-pointer"
+            style={{ padding: 10, margin: -10 }}
+          >
+            <Icon name={hidden ? "productEye" : "eyeHidden"} />
+          </button>
+        ) : (
+          <Icon name="eyeHidden" />
+        )}
       </div>
       {/* The backend's words when the wallet cannot be used (switched off,
           a phone not verified). */}
@@ -230,6 +255,7 @@ export default function WalletScreen() {
               <BalanceCard
                 key={card.currency}
                 balance={card}
+                hidden={Boolean(live) && hidden}
                 wide={grown !== null}
                 width={grown === null ? smallWidth : wideWidth}
                 ml={i === 0 ? 0 : grown === null ? SMALL.gap : WIDE.gap}
@@ -239,7 +265,10 @@ export default function WalletScreen() {
                   setGrown(grown === null ? i : null);
                 }}
                 onCashIn={() => setCashIn(true)}
-                onCashOut={() => setCashOut(true)}
+                // A frozen wallet cannot send money: say why, and open no form.
+                onCashOut={() =>
+                  card.frozen ? live?.say(frozenText(card)) : setCashOut(true)
+                }
                 onInfo={() => setInfo(true)}
               />
             ))
@@ -277,10 +306,25 @@ export default function WalletScreen() {
         </AnimatePresence>
       </div>
 
-      <Txt size={11} weight="medium" ml={24} data-pw="demo-wallet-list-title">
+      {/* No board draws a frozen wallet: the orange note of `Home Page – 20`. */}
+      {frozen.map((card, i) => (
+        <OrangeNote key={card.currency} mt={i === 0 ? 0 : 4} testId="wallet-frozen-note" dashed>
+          {/* A `<bdi>`: an Arabic line with "USD" in it keeps its word order. */}
+          <bdi>{frozenText(card)}</bdi>
+        </OrangeNote>
+      ))}
+
+      <Txt
+        size={11}
+        weight="medium"
+        ml={24}
+        mt={frozen.length ? 12 : undefined}
+        data-pw="demo-wallet-list-title"
+      >
         {balance?.text?.list ?? t(balance ? balance.list : "All Transactions")}
       </Txt>
 
+      {loading && <LinesSkeleton rows={6} mt={287 - textBottom(272, 11)} testId="wallet-statement-loading" />}
       <AnimatePresence initial={false}>
         {entries.map((entry, i) => (
           <motion.div
@@ -311,8 +355,15 @@ export default function WalletScreen() {
           </motion.div>
         ))}
       </AnimatePresence>
-      {/* The real wallet: more of the statement, and the wallet's own pages. */}
-      {live && <WalletMenu currency={currency} />}
+      {live?.hasMore(currency) && (
+        <LoadOnScroll load={() => live.loadMore(currency)} testId="wallet-statement-next" />
+      )}
+      {live && (
+        <>
+          <WalletMenu />
+          <div className="shrink-0" style={{ height: 40 }} />
+        </>
+      )}
     </ScreenPage>
   );
 }
@@ -393,6 +444,7 @@ function BalanceCardSkeleton({ width }: { width: number }) {
  */
 function BalanceCard({
   balance,
+  hidden,
   wide,
   width,
   ml,
@@ -402,6 +454,8 @@ function BalanceCard({
   onInfo,
 }: {
   balance: WalletBalance;
+  /** Stars in place of the amount (the eye beside the total). */
+  hidden: boolean;
   wide: boolean;
   /** The card's width in px, measured from the page column. */
   width: number;
@@ -426,7 +480,7 @@ function BalanceCard({
       style={{
         height: 103,
         borderRadius: 15,
-        background: C.purple,
+        background: balance.frozen ? C.frozen : C.purple,
         boxShadow: CARD_SHADOW,
         padding: "12px 12px 0",
       }}
@@ -454,7 +508,15 @@ function BalanceCard({
             color={C.white}
             style={{ minWidth: 84 - 24, textShadow: AMOUNT_SHADOW }}
           >
-            {balance.amount}
+            {hidden ? (
+              // The font draws a star at the top of the line: 8 px down puts
+              // the stars in the middle, and the space fills the amount's slot.
+              <span className="relative" style={{ top: 8, letterSpacing: 3 }}>
+                {STARS}
+              </span>
+            ) : (
+              balance.amount
+            )}
           </Txt>
           <Txt
             size={9}
@@ -506,6 +568,7 @@ function BalanceCard({
               label={t("Cash Out")}
               testId={`demo-wallet-cash-out-${balance.currency}`}
               onClick={onCashOut}
+              faded={balance.frozen}
             />
           </div>
         </motion.div>
@@ -524,11 +587,14 @@ function CardAction({
   label,
   onClick,
   testId,
+  faded = false,
 }: {
   icon: "cashIn" | "cashOut";
   label: string;
   onClick?: () => void;
   testId: string;
+  /** Not possible now (a frozen wallet). A tap still answers with the reason. */
+  faded?: boolean;
 }) {
   return (
     <motion.button
@@ -540,6 +606,7 @@ function CardAction({
       }}
       whileTap={{ scale: 0.96 }}
       className="flex flex-col items-center shrink-0 cursor-pointer"
+      style={faded ? { opacity: 0.45 } : undefined}
     >
       <Icon name={icon} ml={1} />
       <Txt size={11} color={C.card} mt={gapTo(189 + 20, 226, 11)}>

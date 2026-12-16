@@ -1,11 +1,11 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import CustomQRCode from "components/Login/Enhanced/ui/CustomQRCode";
 import { useDemoNav } from "../Demo1Shell";
-import { C, fill, gapTo } from "../demo1Layout";
-import { Box, Icon, Stroke, Txt } from "../ui";
+import { C, fill, gapTo, lineBox } from "../demo1Layout";
+import { Box, Icon, Stroke, Txt, fromCentre } from "../ui";
 import type { XdIconName } from "../../DemoApp/xdIcons";
 import { WALLET_BRAND } from "../../DemoApp/demoWallet";
 import { Brand, SheetButton } from "./WalletCashOutSheet";
@@ -59,19 +59,22 @@ export function OrangeNote({
   children,
   mt = 12,
   testId,
+  dashed = false,
 }: {
   children: React.ReactNode;
   mt?: number;
   testId?: string;
+  /** A dashed line round the box, in the colour of the words (a frozen wallet). */
+  dashed?: boolean;
 }) {
   return (
     <div
       data-pw={testId}
-      className="shrink-0 text-center"
+      className="relative shrink-0 text-center"
       style={{
         marginTop: mt,
         marginInline: 20,
-        padding: "6px 12px",
+        padding: dashed ? "10px 12px" : "6px 12px",
         borderRadius: 8,
         background: C.noteTint,
         color: C.expiry,
@@ -80,6 +83,168 @@ export function OrangeNote({
       }}
     >
       {children}
+      {dashed && <Stroke color={C.expiry} radius={8} dash="3 3" />}
+    </div>
+  );
+}
+
+// ---------- Skeletons: the shape of what is on its way ----------
+
+/** One bar of a skeleton, in place of a text or a picture. */
+function Bone({ w, h, mt, radius = 4 }: { w: number; h: number; mt?: number; radius?: number }) {
+  return (
+    <span
+      className="block shrink-0"
+      style={{ width: w, maxWidth: "100%", height: h, marginTop: mt, borderRadius: radius, background: C.line, opacity: 0.5 }}
+    />
+  );
+}
+
+/** The frame of a skeleton: it pulses, and a screen reader skips it. */
+function Bones({ testId, children }: { testId: string; children: React.ReactNode }) {
+  return (
+    <div
+      data-pw={testId}
+      aria-hidden="true"
+      className="flex flex-col shrink-0 animate-pulse motion-reduce:animate-none"
+    >
+      {children}
+    </div>
+  );
+}
+
+/** Statement lines (`Home Page – 11`): 50 tall, the picture, two lines of text and the amount. */
+export function LinesSkeleton({ rows, mt, gap = 4, testId }: { rows: number; mt: number; gap?: number; testId: string }) {
+  return (
+    <Bones testId={testId}>
+      {Array.from({ length: rows }, (_, i) => (
+        <div
+          key={i}
+          className="flex items-start shrink-0"
+          style={{ marginTop: i === 0 ? mt : gap, marginInline: 12, height: 50, padding: "10px 12px 0", borderRadius: 15, background: C.card }}
+        >
+          <Bone w={16} h={16} radius={8} />
+          <div className="flex flex-col" style={{ marginLeft: 8 }}>
+            <Bone w={110} h={12} />
+            <Bone w={70} h={9} mt={9} />
+          </div>
+          <div className="ml-auto">
+            <Bone w={56} h={12} />
+          </div>
+        </div>
+      ))}
+    </Bones>
+  );
+}
+
+/** Fields (`Home Page – 23`): 55 tall, the label over the value. */
+export function FieldsSkeleton({ rows, mt, testId }: { rows: number; mt: number; testId: string }) {
+  return (
+    <Bones testId={testId}>
+      {Array.from({ length: rows }, (_, i) => (
+        <div
+          key={i}
+          className="shrink-0"
+          style={{ marginTop: i === 0 ? mt : 16, marginInline: 20, height: 55, padding: "11px 12px 0", borderRadius: 15, background: C.card }}
+        >
+          <Bone w={80} h={10} />
+          <Bone w={180} h={12} mt={10} />
+        </div>
+      ))}
+    </Bones>
+  );
+}
+
+/** The ways to pay: the big card (`WayCard`), two tiles and the info card. */
+export function WaysSkeleton({ testId }: { testId: string }) {
+  const card = { borderRadius: 15, background: C.card };
+  return (
+    <Bones testId={testId}>
+      <div
+        className="flex flex-col items-center justify-center"
+        style={{ ...card, marginTop: 16, marginInline: 20, height: 188 }}
+      >
+        <Bone w={170} h={28} />
+        <Bone w={158} h={22} mt={16} radius={8} />
+      </div>
+      <div className="flex" style={{ marginTop: 9, marginInline: 20, gap: 8 }}>
+        <div style={{ ...card, width: 125, height: 125 }} />
+        <div style={{ ...card, width: 125, height: 125 }} />
+      </div>
+      <div className="flex flex-col items-center" style={{ ...card, marginTop: 22, marginInline: 20, height: 110, paddingTop: 18 }}>
+        <Bone w={90} h={10} />
+        <Bone w={240} h={10} mt={14} />
+        <Bone w={200} h={10} mt={18} />
+      </div>
+    </Bones>
+  );
+}
+
+/** The code page (`Home Page – 101`): its two head lines and the six 60 px boxes. */
+export function CodeSkeleton({ testId }: { testId: string }) {
+  return (
+    <Bones testId={testId}>
+      <div style={{ marginLeft: 40, marginTop: 36 }}>
+        <Bone w={130} h={12} />
+        <Bone w={190} h={26} mt={14} />
+        <Bone w={150} h={14} mt={18} />
+      </div>
+      <div className="flex" style={{ marginLeft: fromCentre(20, 430), marginTop: 30, gap: 6 }}>
+        {Array.from({ length: 6 }, (_, i) => (
+          <Bone key={i} w={60} h={60} radius={15} />
+        ))}
+      </div>
+    </Bones>
+  );
+}
+
+/** The code of a top-up (`Home Page – 37`): the 232 px picture, its line, the time left and the code's field. */
+export function PictureSkeleton({ testId }: { testId: string }) {
+  return (
+    <Bones testId={testId}>
+      <div className="flex flex-col items-center" style={{ marginTop: 16 }}>
+        <Bone w={232} h={232} radius={15} />
+        <Bone w={140} h={14} mt={11} />
+        <Bone w={110} h={10} mt={13} />
+      </div>
+      <div style={{ marginTop: 18, marginInline: 20, height: 55, padding: "11px 12px 0", borderRadius: 15, background: C.card }}>
+        <Bone w={80} h={10} />
+        <Bone w={120} h={12} mt={10} />
+      </div>
+    </Bones>
+  );
+}
+
+/** How far before the end of a list the next page starts to load. */
+const LOAD_AHEAD = "0px 0px 600px 0px";
+
+/**
+ * The end of a list that loads on scroll: near the screen, it asks for the
+ * next page, and shows a skeleton line until the lines are there. Draw it only
+ * while the list has a next page.
+ */
+export function LoadOnScroll({ load, testId }: { load: () => Promise<unknown>; testId: string }) {
+  const end = useRef<HTMLDivElement>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (busy || !end.current) return;
+    const watch = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry.isIntersecting) return;
+        watch.disconnect();
+        setBusy(true);
+        load().finally(() => setBusy(false));
+      },
+      { rootMargin: LOAD_AHEAD },
+    );
+    watch.observe(end.current);
+    return () => watch.disconnect();
+  }, [busy, load]);
+
+  return (
+    <div ref={end} className="shrink-0" style={{ height: 54 }}>
+      {busy && <LinesSkeleton rows={1} mt={4} testId={testId} />}
     </div>
   );
 }
@@ -549,9 +714,11 @@ export function StateBlock({
   return (
     <div data-pw={testId} className="flex flex-col items-center shrink-0" style={{ marginTop: 40 }}>
       {icon && <Icon name={icon} />}
-      <Txt center size={16} mt={icon ? 16 : 0}>
+      {/* Not a `Txt`: its `whitespace-nowrap` wins over an inline style, and a
+          long message of the backend was cut at both edges of the screen. */}
+      <p className="font-normal text-center" style={{ marginTop: icon ? 16 : 0, marginInline: 32, fontSize: 16, lineHeight: `${lineBox(16)}px`, color: C.ink }}>
         {title}
-      </Txt>
+      </p>
       {value && (
         <Txt center size={24} mt={8}>
           {value}

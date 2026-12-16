@@ -67,6 +67,8 @@ export const C = {
   line: "#D3D3D3",
   placeholder: "#D3D3D3",
   purple: "#4A31E7",
+  /** The real wallet's card of a frozen currency, in place of `purple`. No board draws it. */
+  frozen: "#707070",
   /** The pale purple behind "Recommended" on the cash-out sheet. */
   purpleTint: "#F5F4FF",
   /** The chosen tab on the cash-out form. */

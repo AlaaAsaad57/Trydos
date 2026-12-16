@@ -42,10 +42,10 @@ vi.mock("components/DemoApp1/screens/WalletReceipt", () => ({
 }));
 vi.mock("components/Login/Enhanced/ui/CustomQRCode", () => ({ default: () => null }));
 vi.mock("components/Login/Enhanced/ui/RdbPinInputs", () => ({ default: () => null }));
-vi.mock("services/wallet/core/api", () => ({ removeRdbLink: vi.fn(), getCashIn: vi.fn(), cancelCashIn: vi.fn() }));
+vi.mock("services/wallet/core/api", () => ({ startStepUp: vi.fn(() => new Promise(() => {})), removeRdbLink: vi.fn(), getCashIn: vi.fn(), cancelCashIn: vi.fn() }));
 vi.mock("services/wallet/core/stepUp", () => ({}));
 
-import { LinkSheet, SetupSheet, TopUpSheet } from "components/DemoApp1/screens/WalletLiveSheets";
+import { ApproveSheet, LinkSheet, SetupSheet, TopUpSheet } from "components/DemoApp1/screens/WalletLiveSheets";
 import type { CashIn, RdbLink } from "services/wallet/core/types";
 
 const q = (pw: string) => document.querySelector(`[data-pw="${pw}"]`) as HTMLElement | null;
@@ -170,6 +170,21 @@ describe("the first use", () => {
   });
 });
 
+describe("the PIN page", () => {
+  it("shows a skeleton of the code page until the core backend answers", () => {
+    render(
+      <ApproveSheet
+        request={{ action: "link_rdb", title: "Link your {bank} account" } as any}
+        onApproved={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(q("wallet-flow-approve-loading"), "no skeleton stands where the PIN boxes will be").not.toBeNull();
+    expect(document.body.textContent, "the PIN page still says Please wait").not.toContain("Please wait");
+  });
+});
+
 describe("the top-up from RDB", () => {
   const WAITING: CashIn = {
     reference: "CI-55F02A",
@@ -203,6 +218,13 @@ describe("the top-up from RDB", () => {
       /^Within \d\d:\d\d minutes$/,
     );
     expect(q("demo-wallet-receipt"), "a top-up that waits shows a receipt").toBeNull();
+  });
+
+  it("shows a skeleton of the code while the code is on its way", () => {
+    render(<TopUpSheet cashIn={{ ...WAITING, client_payload: null } as any} onChange={vi.fn()} onClose={vi.fn()} />);
+
+    expect(q("wallet-flow-topup-loading"), "no skeleton stands where the code will be").not.toBeNull();
+    expect(document.body.textContent, "the top-up still says Please wait").not.toContain("Please wait");
   });
 
   it("shows an added top-up on the design's receipt (Home Page – 18)", () => {
