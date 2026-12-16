@@ -1,7 +1,7 @@
 // Pure helpers shared by server and client code. This file must stay free of
 // the statically-imported translation tables (utils/server/index.tsx) — client
 // components import from here so anything added below ships in client bundles.
-import { getMediaImageBaseUrl, getMediaVideoBaseUrl, toMediaUrl } from "utils/mediaUrl";
+import { getMediaImageBaseUrl, getMediaVideoBaseUrl, replaceOldMediaHost, toMediaUrl } from "utils/mediaUrl";
 
 export const getConfiguredImage = ({
   src,
@@ -22,7 +22,7 @@ export const getConfiguredImage = ({
   }
   // c_lpad, not c_pad: the media server keeps the box shape but never makes a
   // small photo bigger, so the file holds no made-up pixels.
-  return path.replace(
+  return replaceOldMediaHost(path).replace(
     "/upload",
     `/upload/h_${height}${width ? `,w_${width}` : ""},${
       c_pad ? "w_800,c_lpad" : "c_lpad,b_auto"
@@ -35,7 +35,7 @@ export const GetImageUrl = (url) => {
 
   if (url?.file_path) {
     if (url?.file_path?.includes("media_server")) {
-      return url?.file_path;
+      return replaceOldMediaHost(url.file_path);
     }
     // The same joining rule as the text route below. This branch used to
     // concatenate the media address and the path with nothing between them, so a
@@ -49,7 +49,7 @@ export const GetImageUrl = (url) => {
 
   const path = url;
   if (typeof path !== "string") return url;
-  if (path.includes("http")) return path;
+  if (path.includes("http")) return replaceOldMediaHost(path);
   // The gateway returns a bare sub_path (e.g. "customers/profile/x.jpg") with no
   // leading slash, whereas the core backend returned a full URL / leading-slash
   // path. Ensure exactly one slash between the media base and a relative path so
@@ -74,7 +74,7 @@ export const configureImageForBoutique = (src) => {
 
 export const buildOgImageUrl = (rawUrl: string | null | undefined): string | null => {
   if (!rawUrl || typeof rawUrl !== "string") return null;
-  const normalizedUrl = rawUrl?.replace("media_server.ramaaz.dev", "media.ramaaz.dev");
+  const normalizedUrl = replaceOldMediaHost(rawUrl);
   if (!normalizedUrl?.includes("/upload/")) return normalizedUrl;
   // Keeps c_pad on purpose: social sites expect exactly 1200x630.
   return normalizedUrl.replace(

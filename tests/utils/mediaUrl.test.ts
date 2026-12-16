@@ -5,6 +5,7 @@ import {
   getMediaVideoBaseUrl,
   isKnownMediaHost,
   KNOWN_MEDIA_HOSTS,
+  replaceOldMediaHost,
   toMediaPath,
   toMediaUrl,
 } from "utils/mediaUrl";
@@ -97,13 +98,22 @@ describe("toMediaUrl — the media base is added only when a file is shown", () 
     ).toBe(`${BASE}/chat/file/9f2c.jpg`);
   });
 
-  it("AC-9: leaves a full URL unchanged, on a known media host and on any other host", () => {
+  it("loads an old record from the media base when its media server is switched off", () => {
     vi.stubEnv("NEXT_PUBLIC_MEDIA_SERVER_BASE_URL", BASE);
 
     expect(
       toMediaUrl("https://media_server.ramaaz.dev/chat/file/a.jpg"),
-      "an old record on a known media host must be shown as it is stored",
-    ).toBe("https://media_server.ramaaz.dev/chat/file/a.jpg");
+      "a file on the stopped host media_server.ramaaz.dev must load from the media base",
+    ).toBe(`${BASE}/chat/file/a.jpg`);
+  });
+
+  it("AC-9: leaves a full URL unchanged on a working media host and on any other host", () => {
+    vi.stubEnv("NEXT_PUBLIC_MEDIA_SERVER_BASE_URL", BASE);
+
+    expect(
+      toMediaUrl("https://new-media.ramaaz.dev/chat/file/a.jpg"),
+      "a record on a media host that still works must be shown as it is stored",
+    ).toBe("https://new-media.ramaaz.dev/chat/file/a.jpg");
     expect(
       toMediaUrl("https://res.cloudinary.com/x/image/upload/a.jpg"),
       "a full URL on another host must be shown as it is stored (owner decision, OQ-9)",
@@ -143,6 +153,55 @@ describe("toMediaUrl — the media base is added only when a file is shown", () 
     );
     expect(shown, "the result must not contain the text 'undefined'").not.toContain("undefined");
     expect(shown, "the result must not contain the text 'null'").not.toContain("null");
+  });
+});
+
+// The old media servers are switched off. Each request to them fails only after
+// about 20 seconds. Ten such story pictures held back the script files of the
+// next page, so a tap on Home took 12 to 15 seconds (measured 2026-12-16).
+describe("replaceOldMediaHost — a saved link on a stopped media server", () => {
+  const BASE = "https://new-media.example.com";
+
+  it("moves both stopped hosts to the media base and keeps the path and the query", () => {
+    vi.stubEnv("NEXT_PUBLIC_MEDIA_SERVER_BASE_URL", BASE);
+
+    expect(
+      replaceOldMediaHost("https://media_server.ramaaz.dev/video/upload/stories/1.mp4?target=snapshot"),
+      "media_server.ramaaz.dev is switched off, so the link must use the media base",
+    ).toBe(`${BASE}/video/upload/stories/1.mp4?target=snapshot`);
+    expect(
+      replaceOldMediaHost("https://media.ramaaz.dev/image/upload/a.jpg"),
+      "media.ramaaz.dev is switched off, so the link must use the media base",
+    ).toBe(`${BASE}/image/upload/a.jpg`);
+    expect(
+      replaceOldMediaHost("http://MEDIA_SERVER.ramaaz.dev:8080/image/upload/a.jpg"),
+      "http, a port or capital letters must not hide a stopped host",
+    ).toBe(`${BASE}/image/upload/a.jpg`);
+  });
+
+  it("puts one slash after the host when the saved link has two", () => {
+    vi.stubEnv("NEXT_PUBLIC_MEDIA_SERVER_BASE_URL", BASE);
+
+    expect(
+      replaceOldMediaHost("https://media_server.ramaaz.dev//image/upload/stories/1.jpg"),
+      "some story records have two slashes after the host",
+    ).toBe(`${BASE}/image/upload/stories/1.jpg`);
+  });
+
+  it("does not touch a link that only contains the old name", () => {
+    vi.stubEnv("NEXT_PUBLIC_MEDIA_SERVER_BASE_URL", BASE);
+
+    const other = "https://cdn.example.org/a.jpg?from=media_server.ramaaz.dev";
+    expect(replaceOldMediaHost(other), "only the host of the link may decide").toBe(other);
+    const longer = "https://media.ramaaz.dev.example.org/a.jpg";
+    expect(replaceOldMediaHost(longer), "a longer host name is another server").toBe(longer);
+  });
+
+  it("keeps the link when no media base is set", () => {
+    vi.stubEnv("NEXT_PUBLIC_MEDIA_SERVER_BASE_URL", "");
+
+    const old = "https://media_server.ramaaz.dev/image/upload/a.jpg";
+    expect(replaceOldMediaHost(old), "with no media base there is no new host to use").toBe(old);
   });
 });
 

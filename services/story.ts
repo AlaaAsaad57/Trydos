@@ -238,7 +238,8 @@ class StoryService {
     return story?.name || translateFunction("Unknown");
   }
   configureStory(story) {
-    // A story saved as a path loads from the media base; an old full URL is kept.
+    // A story saved as a path loads from the media base; an old full URL is kept,
+    // unless its media server is switched off.
     const withMediaBase = (url?: string): string =>
       url ? String(toMediaUrl(url)) : "";
 

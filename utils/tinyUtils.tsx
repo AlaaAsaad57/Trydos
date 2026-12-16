@@ -7,7 +7,7 @@ import { isSearchPath } from "components/DemoApp1/appRoutes";
 import { fetchData, abortInFlightForLogout } from "./fetchData";
 import Image from "next/image";
 import { REQUESTS_DATA } from "./Requests";
-import { getMediaImageBaseUrl, getMediaVideoBaseUrl } from "./mediaUrl";
+import { getMediaImageBaseUrl, getMediaVideoBaseUrl, replaceOldMediaHost } from "./mediaUrl";
 
 export const ChatConroller = (payload) => {
   try {
@@ -330,7 +330,7 @@ export const GetAddressString = (location) => {
 export const GetImageUrl = (url) => {
   if (url?.file_path) {
     if (url?.file_path?.includes("media_server")) {
-      return url?.file_path;
+      return replaceOldMediaHost(url.file_path);
     } else {
       // Same one-slash rule as the plain-text route below. Without it a record
       // whose path has no leading slash ran the host and the path together.
@@ -342,7 +342,7 @@ export const GetImageUrl = (url) => {
     }
   }
   if (!url || typeof url !== "string") return url;
-  if (url && url?.includes("http")) return url;
+  if (url && url?.includes("http")) return replaceOldMediaHost(url);
   // Go returns a bare sub_path (e.g. "customers/profile/x.jpg") with no leading
   // slash, whereas legacy Laravel returned a full URL / leading-slash path.
   // Ensure exactly one slash between the media base and a relative path so both
