@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import jsQR from "jsqr";
+import type jsQR from "jsqr";
 import { translateFunction } from "utils/functions";
 import { parseQrPayload, type ScannedQr } from "services/qrLogin";
 import "public/styles/qrLogin.css";
@@ -17,6 +17,8 @@ type Props = {
 
 // The camera view of the phone scanner (components/Login/QrScanFlow.tsx).
 // It reads frames with jsQR until it finds a Trydos QR link.
+// jsQR is 45 KB and this file is in every page's first load (the navbar holds the
+// sign-in screens), so jsQR loads only when the camera opens.
 function QrScannerModal({ isRtl, language, onDetected, onClose }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -36,6 +38,7 @@ function QrScannerModal({ isRtl, language, onDetected, onClose }: Props) {
 
   useEffect(() => {
     let mounted = true;
+    let readCode: typeof jsQR;
 
     const stop = () => {
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
@@ -64,7 +67,7 @@ function QrScannerModal({ isRtl, language, onDetected, onClose }: Props) {
       }
       ctx.drawImage(video, 0, 0, w, h);
       const img = ctx.getImageData(0, 0, w, h);
-      const code = jsQR(img.data, w, h, { inversionAttempts: "dontInvert" });
+      const code = readCode(img.data, w, h, { inversionAttempts: "dontInvert" });
       const qr = code ? parseQrPayload(code.data) : null;
       if (qr && !doneRef.current) {
         doneRef.current = true;
@@ -77,6 +80,8 @@ function QrScannerModal({ isRtl, language, onDetected, onClose }: Props) {
     };
 
     (async () => {
+      // Both start together, so the reader does not wait for the camera answer.
+      const reader = import("jsqr").catch(() => null);
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
           video: { facingMode: "environment" },
@@ -91,10 +96,19 @@ function QrScannerModal({ isRtl, language, onDetected, onClose }: Props) {
           videoRef.current.srcObject = stream;
           await videoRef.current.play();
         }
-        rafRef.current = requestAnimationFrame(tick);
       } catch {
         if (mounted) setError(t("Camera unavailable — allow camera access to scan"));
+        return;
       }
+      const loaded = await reader;
+      if (!mounted) return;
+      if (!loaded) {
+        stop();
+        setError(t("Something went wrong"));
+        return;
+      }
+      readCode = loaded.default;
+      rafRef.current = requestAnimationFrame(tick);
     })();
 
     return () => {
