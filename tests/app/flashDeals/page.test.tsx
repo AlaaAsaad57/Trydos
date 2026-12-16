@@ -15,6 +15,8 @@ const spies = vi.hoisted(() => ({
 }));
 
 vi.mock("next/root-params", () => ({ lang: async () => spies.lang.current }));
+// Server code (`server-only`): the listing screen calls it, and no case here does.
+vi.mock("serverRequests/Search", () => ({ GetSearchSuggestion: vi.fn() }));
 vi.mock("serverRequests", () => ({ fetchCurrency: (...a: unknown[]) => spies.fetchCurrency(...a) }));
 vi.mock("services/elastic/elasticSearch", () => ({
   getProductsAndFiltersFromElastic: (...a: unknown[]) => spies.getProductsAndFiltersFromElastic(...a),
