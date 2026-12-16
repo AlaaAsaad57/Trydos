@@ -146,7 +146,9 @@ first. Turning it on again needs Admin B.
 1. Look at the list under the cards.
    **Expect:** lines are newest first. Each line has a title, a date, an
    amount, and an arrow (down = money in, up = money out). A money-out amount
-   starts with `-`. A line for an order shows the order number (`#5120`).
+   starts with `-`. A money-in amount has no sign. The list does not show the
+   balance after each line. This is the design, not a bug. A line for an order
+   shows the order number (`#5120`).
 2. Find a line for money that is still clearing (for example, a top-up paid by
    an RDB account that is not linked).
    **Expect:** the line is grey and shows `Waiting Due in` with a time and a
