@@ -169,13 +169,13 @@ describe("the locale root layout — media and words (Stage 7e part 1)", () => {
     ).toContain("https://example.com");
   });
 
-  it("opens an early connection to the old media host too", async () => {
+  it("opens no connection to the stopped media server", async () => {
     const { default: RootLayout } = await loadLayout();
     const tree: any = await RootLayout({ children: null, modal: null });
     expect(
       preconnectLinks(tree),
-      "the layout has no <link rel=\"preconnect\"> to media_server.ramaaz.dev, which product photos still use",
-    ).toContain("https://media_server.ramaaz.dev");
+      "the layout still connects to media_server.ramaaz.dev, which is switched off; replaceOldMediaHost moves its links to the media base",
+    ).not.toContain("https://media_server.ramaaz.dev");
   });
 
   it("the real layout skips the preview-only words", async () => {
