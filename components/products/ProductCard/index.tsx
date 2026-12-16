@@ -210,7 +210,7 @@ function ProductCard({
         {product?.found_by_meaning && (
           <MeaningBadge
             size={14}
-            className={`absolute top-[8px] ${
+            className={`absolute top-[14px] ${
               isRtl ? "right-[8px]" : "left-[8px]"
             } z-20 w-[24px] h-[24px] rounded-full bg-white/90 shadow-[0_1px_3px_rgba(0,0,0,0.15)]`}
           />

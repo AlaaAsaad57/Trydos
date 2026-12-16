@@ -78,6 +78,20 @@ describe("normalizeListingProduct utility", () => {
     ).toBeUndefined();
   });
 
+  it("keeps the search-by-meaning mark, so the listing card can show the AI badge", () => {
+    const found = normalizeListingProduct({ product_id: 301, found_by_meaning: true });
+    const byWords = normalizeListingProduct({ product_id: 302 });
+
+    expect(
+      found.found_by_meaning,
+      "a product found by meaning lost its mark, so its listing card shows no AI badge",
+    ).toBe(true);
+    expect(
+      byWords.found_by_meaning,
+      "a product found only by words was marked as found by meaning",
+    ).toBeUndefined();
+  });
+
   it("handles empty or null inputs gracefully without crashing", () => {
     const normalized = normalizeListingProduct(null);
     expect(normalized.product_id, "should return undefined product_id for null input").toBeUndefined();
