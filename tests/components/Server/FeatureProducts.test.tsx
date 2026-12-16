@@ -41,6 +41,20 @@ describe("the featured row", () => {
     ).toBe("rtl");
   });
 
+  it("loads the first card's picture early and keeps the other cards lazy", async () => {
+    // The first card's picture is the largest thing on the first screen of Home.
+    // As a lazy picture it came about 1.3 seconds later (measured 2026-12-16).
+    productCard.mockClear();
+    await renderWithProviders(
+      <FeatureProducts lang="sy-en" currencyData={null} fetauredProductsData={{ data: { products: products(3) } }} />,
+    );
+    const isEarly = (id: number) =>
+      Boolean(productCard.mock.calls.map(([p]) => p).find((p) => (p.product.product_id ?? p.product.id) === id)?.priority);
+    expect(isEarly(0), "the first featured card must load its picture early").toBe(true);
+    expect(isEarly(1), "the second featured card must stay lazy").toBe(false);
+    expect(isEarly(2), "the third featured card must stay lazy").toBe(false);
+  });
+
   it("has no Show More tile with eight products or fewer, left to right in English", async () => {
     const { container } = await renderWithProviders(
       <FeatureProducts lang="sy-en" currencyData={null} fetauredProductsData={{ data: { products: products(2) } }} />,

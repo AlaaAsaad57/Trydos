@@ -56,6 +56,8 @@ function FeatureProducts({ lang, fetauredProductsData, currencyData }) {
             country={country}
             language={language}
             sliders={false}
+            // The first card's picture is the largest thing on Home's first screen.
+            priority={key === 0}
           />
         ))}
         {featuredProducts?.data?.products?.length > 8 && (
