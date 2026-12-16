@@ -8,7 +8,14 @@ const GetProductPriceQtyDetails = vi.fn();
 const GetStarttingSetting = vi.fn();
 const getCurrency = vi.fn();
 
+// The body renders per request; outside a request `connection` throws.
+vi.mock("next/server", async (importOriginal) => ({
+  ...(await importOriginal<any>()),
+  connection: async () => {},
+}));
 vi.mock("serverRequests/product", () => ({
+  GetSocialInfoForProduct: async () => null,
+  GetProductGeneralData: async () => null,
   GetGlobalProduct: (...args: any[]) => GetGlobalProduct(...args),
   GetProductPriceQtyDetails: (...args: any[]) => GetProductPriceQtyDetails(...args),
 }));
@@ -39,6 +46,8 @@ vi.mock("components/Product/ProductFooter", () => ({ default: () => null }));
 vi.mock("components/Server/product/RelatedProductsSection", () => ({ default: () => null }));
 
 import ProductPageContent from "components/Product/ProductPageContent";
+import NotFoundRedirect from "components/global/NotFoundRedirect";
+import { navigationSpies } from "../../mocks/nextNavigation";
 
 /** The first value of a prop with this name anywhere in the returned tree. */
 function findProp(node: any, name: string): any {
@@ -79,6 +88,36 @@ describe("the product page body", () => {
     expect(findProp(tree, "globalPromise"), "sections should share the one product read").toBe("global");
     expect(findProp(tree, "color"), "the chosen colour should reach the sections").toBe("red");
     expect(findProp(tree, "activeSize"), "the chosen size should reach the sizes section").toBe("M");
+  });
+
+  // The metadata and the product record are cached under separate keys. For a
+  // product just deleted the metadata can still say "found" while the record
+  // read already gets the 404, and the page drew an empty product.
+  describe("a deleted product whose metadata is still cached", () => {
+    const body = (intercepted: boolean) => {
+      GetGlobalProduct.mockResolvedValue({ productNotFound: true });
+      const { type, props }: any = (
+        ProductPageContent({
+          params: { lang: "sy-en", productId: "shoe" },
+          searchParams: {},
+          meta: Promise.resolve({ title: "Shoe" }),
+          intercepted,
+        }) as any
+      ).props.children;
+      return type(props);
+    };
+
+    it("in the overlay, sends the shopper home from the browser", async () => {
+      const decision: any = await body(true);
+      expect(decision?.type, "a deleted product was drawn as an empty product").toBe(NotFoundRedirect);
+      expect(decision?.props?.href, "the browser redirect goes to the wrong place").toBe("/sy-en?message=product_not_found");
+    });
+
+    it("on the full page, redirects on the server", async () => {
+      navigationSpies.redirect.mockClear();
+      await expect(body(false), "a deleted product did not redirect").rejects.toThrow();
+      expect(navigationSpies.redirect, "the redirect goes to the wrong place").toHaveBeenCalledWith("/sy-en?message=product_not_found");
+    });
   });
 
   it("works without any query values", async () => {

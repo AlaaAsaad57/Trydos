@@ -341,6 +341,27 @@ describe("GetGlobalProduct", () => {
     ).toHaveBeenCalled();
   });
 
+  // The page's "does this product exist" check used to read only the metadata,
+  // which is cached under its own key. A product just deleted passed the check,
+  // this read got a fresh 404, and the page drew an empty product. So this read
+  // must say "not found" itself.
+  it("reports a product the backend does not have as not found", async () => {
+    cacheSpies.GetFromRedis.mockResolvedValueOnce(null as any);
+    fetchServerData.mockResolvedValueOnce(refusedEnvelope(404) as any);
+
+    const { GetGlobalProduct } = await load();
+    const result = await GetGlobalProduct(args);
+
+    expect(
+      (result as any)?.productNotFound,
+      "a 404 from the product backend (gateway for a guest) was not reported as a missing product",
+    ).toBe(true);
+    expect(
+      cacheSpies.RedisSet,
+      "a product the backend does not have was written to the cache",
+    ).not.toHaveBeenCalled();
+  });
+
   it("AC-37 BUG-2: a refused request returns a record with no id and no signal the caller can read", async () => {
     cacheSpies.GetFromRedis.mockResolvedValueOnce(null as any);
     fetchServerData.mockResolvedValueOnce(refusedEnvelope() as any);
@@ -595,6 +616,28 @@ describe("GetProductMeta", () => {
       (result as any)?.openGraph?.images?.[0]?.url,
       "a product with no picture did not fall back to the site image",
     ).toBe(`${SITE}/opengraph-image.png`);
+  });
+
+  // The metadata used to be kept for an hour while the product details and
+  // prices are kept for PRODUCT_REDIS_TTL_SECONDS (2 minutes). A deleted or
+  // renamed product kept its old metadata for up to an hour.
+  it("keeps the metadata in the cache exactly as long as the product details", async () => {
+    fetchServerData.mockResolvedValueOnce({
+      data: { data: metaProduct() },
+    } as any);
+
+    const { GetProductMeta } = await load();
+    await GetProductMeta(args);
+
+    // The spy is typed with no arguments, so the calls are read as any[].
+    const metaWrite = (cacheSpies.RedisSet.mock.calls as any[][]).find(
+      ([key]) => key === "product-meta-v2-test-product-en-sy",
+    );
+    expect(metaWrite, "the metadata was not written to the cache").toBeDefined();
+    expect(
+      metaWrite?.[2],
+      `the metadata got its own cache lifetime (${metaWrite?.[2]} s) instead of the product details' default`,
+    ).toBeUndefined();
   });
 
   it("AC-19 serves cached metadata without asking the backend", async () => {

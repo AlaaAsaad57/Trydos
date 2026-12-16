@@ -152,8 +152,10 @@ async function ProductBody({
   ]);
 
   // Only a definitive 404 leaves. A transient failure returns undefined and must
-  // still render the product.
-  if (metaData?.productNotFound) {
+  // still render the product. The product record is checked too: the metadata is
+  // cached under its own key, so it can still say "found" for a product just
+  // deleted.
+  if (metaData?.productNotFound || global?.productNotFound) {
     const target = `/${country}-${language}?message=product_not_found`;
     if (intercepted) return <NotFoundRedirect href={target} />;
     redirect(target);
