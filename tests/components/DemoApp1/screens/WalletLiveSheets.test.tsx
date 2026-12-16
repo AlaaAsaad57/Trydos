@@ -27,7 +27,7 @@ vi.mock("components/DemoApp1/screens/WalletCashOutSheet", async (importOriginal)
   // The real one: it decides where the bank's name goes.
   WithBank: ((await importOriginal()) as any).WithBank,
   SheetButton: ({ label, onClick, testId }: any) => (
-    <button data-pw={testId} onClick={onClick} disabled={!onClick}>
+    <button data-pw={testId} data-part="sheet-button" onClick={onClick} disabled={!onClick}>
       {label}
     </button>
   ),
@@ -98,6 +98,25 @@ describe("the RDB link screen, while the link waits for approval", () => {
     expect(openSpy.mock.calls, "the button did not open web_url as given, in a new tab").toEqual([
       [url, "_blank", "noopener,noreferrer"],
     ]);
+  });
+
+  it("opens a web deep_link of the RDB app in a new tab, on the design's button", () => {
+    const url = "https://rdb.example/link/al.abc";
+    show({ ...PENDING, deep_link: url });
+
+    const button = q("wallet-flow-link-open-app");
+    expect(button?.dataset.part, "'Open the rdb app' is not the design's 60 px button").toBe("sheet-button");
+    fireEvent.click(button!);
+    expect(openSpy.mock.calls, "the link's 'Open the rdb app' did not open a new tab").toEqual([
+      [url, "_blank", "noopener,noreferrer"],
+    ]);
+  });
+
+  it("opens no empty tab for an rdb:// deep_link", () => {
+    show(PENDING);
+
+    fireEvent.click(q("wallet-flow-link-open-app")!);
+    expect(openSpy, "an rdb:// link opened a tab that would stay empty").not.toHaveBeenCalled();
   });
 
   it("shows no website button while web_url is null", () => {
@@ -218,6 +237,24 @@ describe("the top-up from RDB", () => {
       /^Within \d\d:\d\d minutes$/,
     );
     expect(q("demo-wallet-receipt"), "a top-up that waits shows a receipt").toBeNull();
+  });
+
+  it("opens the RDB app in a new tab, on the design's button", () => {
+    const url = "https://rdb.example/pay/4821397705";
+    render(
+      <TopUpSheet
+        cashIn={{ ...WAITING, client_payload: { ...WAITING.client_payload!, deep_link: url } }}
+        onChange={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+
+    const button = q("wallet-flow-topup-open-app");
+    expect(button?.dataset.part, "'Open the rdb app' is not the design's 60 px button").toBe("sheet-button");
+    fireEvent.click(button!);
+    expect(openSpy.mock.calls, "the top-up's 'Open the rdb app' did not open a new tab").toEqual([
+      [url, "_blank", "noopener,noreferrer"],
+    ]);
   });
 
   it("shows a skeleton of the code while the code is on its way", () => {

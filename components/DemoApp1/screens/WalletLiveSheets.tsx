@@ -254,6 +254,16 @@ export function Boxes({
   );
 }
 
+/**
+ * Opens the RDB app's link. A web link opens in a new tab, so this sheet stays
+ * open and sees the payment or the approval. An `rdb://` link starts the app
+ * and never leaves this page; a new tab would only stay empty.
+ */
+const openRdbApp = (link: string) => {
+  if (/^https?:\/\//i.test(link)) window.open(link, "_blank", "noopener,noreferrer");
+  else window.location.href = link;
+};
+
 /** "Within 29:59 minutes" (`Home Page – 37`). */
 const withinText = (t: (key: DemoKey) => string, seconds: number) =>
   t("Within {time} minutes").replace("{time}", clock(seconds));
@@ -855,9 +865,9 @@ const CASH_IN_WORDS: Record<string, DemoKey> = {
  * A top-up from RDB, after it is made, drawn as the deposit code of `Home
  * Page – 26`: the QR with "trydos Deposit 5 USD" under it, the time left
  * (`– 37`), the code to type in the RDB app and the state as grey fields, the
- * note, and the actions (open the RDB app, copy the code). The sheet reads the
- * top-up every 4 s while it waits for the payment. An added top-up is shown on
- * the design's receipt (`– 18`); one that ended without it, in the orange
+ * note, the dark button of `– 32` that opens the RDB app, and "copy". The sheet
+ * reads the top-up every 4 s while it waits for the payment. An added top-up is
+ * shown on the design's receipt (`– 18`); one that ended without it, in the orange
  * words of `– 37`.
  */
 export function TopUpSheet({
@@ -955,16 +965,18 @@ export function TopUpSheet({
                 <Notice>
                   <WithBank text={t("Type this code in the {bank} app, or scan it.")} />
                 </Notice>
+                {/* Over "copy", so a 402 pt iPhone shows it with no scroll. */}
+                {payload.deep_link && (
+                  <div className="flex flex-col shrink-0" style={{ marginTop: 16 }}>
+                    <DarkButton
+                      label={<WithBank text={t("Open the {bank} app")} />}
+                      onClick={() => openRdbApp(payload.deep_link)}
+                      testId="wallet-flow-topup-open-app"
+                    />
+                  </div>
+                )}
                 <IconActions
                   actions={[
-                    {
-                      icon: "infoRequest",
-                      label: <WithBank text={t("Open the {bank} app")} />,
-                      onClick: () => {
-                        window.location.href = payload.deep_link;
-                      },
-                      testId: "wallet-flow-topup-open-app",
-                    },
                     {
                       icon: "infoCopy",
                       label: t("copy"),
@@ -1067,6 +1079,9 @@ export function LinkSheet({
     onRemoved();
   };
 
+  /** The guide: open `web_url` exactly as given, and only when it is set. */
+  const webUrl = link?.web_url && /^https:\/\//i.test(link.web_url) ? link.web_url : null;
+
   const opensLater =
     link?.status === "active" &&
     link.first_payout_allowed_at &&
@@ -1136,32 +1151,30 @@ export function LinkSheet({
             <WithBank text={t("Open the {bank} app on this phone, or scan the code with it.")} />
           </Notice>
           <Problem text={problem} />
-          {(link.deep_link || (link.web_url && /^https:\/\//i.test(link.web_url))) && (
-            <Txt center size={12} mt={16}>
-              {t("Or try direct link to")}
-            </Txt>
+          {(link.deep_link || webUrl) && (
+            <Bottom>
+              <Txt center size={12}>
+                {t("Or try direct link to")}
+              </Txt>
+              {link.deep_link && (
+                <DarkButton
+                  label={<WithBank text={t("Open the {bank} app")} />}
+                  onClick={() => openRdbApp(link.deep_link)}
+                  testId="wallet-flow-link-open-app"
+                />
+              )}
+              {/* A new tab keeps this sheet open, so it still sees the approval. */}
+              {webUrl && (
+                <BackButton
+                  label={<WithBank text={t("Open the {bank} website")} />}
+                  onClick={() => {
+                    window.open(webUrl, "_blank", "noopener,noreferrer");
+                  }}
+                  testId="wallet-flow-link-open-web"
+                />
+              )}
+            </Bottom>
           )}
-          {link.deep_link && (
-            <SmallAction
-              label={<WithBank text={t("Open the {bank} app")} />}
-              onClick={() => {
-                window.location.href = link.deep_link;
-              }}
-              testId="wallet-flow-link-open-app"
-            />
-          )}
-          {/* The guide: open `web_url` exactly as given, and only when it is set.
-              A new tab keeps this sheet open, so it still sees the approval. */}
-          {link.web_url && /^https:\/\//i.test(link.web_url) && (
-            <SmallAction
-              label={<WithBank text={t("Open the {bank} website")} />}
-              onClick={() => {
-                window.open(link.web_url, "_blank", "noopener,noreferrer");
-              }}
-              testId="wallet-flow-link-open-web"
-            />
-          )}
-          <div className="shrink-0" style={{ height: 35 }} />
         </>
       )}
 
