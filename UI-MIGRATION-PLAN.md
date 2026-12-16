@@ -2032,3 +2032,39 @@ on slow internet; SEO and load time must hold or improve. The real 307 for a mis
 - The product's `GetProductMeta` runs with its first reads, not before them.
 - Not done on purpose: streaming reviews apart from the photo. Rating, heart and reviews sit across one large
   component, the tapped photo already shows at once, and the risk is higher than the gain.
+
+---
+
+## Sync from `development`, 2026-12-16 (35 commits after `3a5e3e364`, up to `55cfdb307`)
+
+The fixes came over as single cherry-picks, **not** as a merge. So `git log ui-migrations..development` still lists
+the commits that were left out, and a later merge into `development` does not remove them there.
+
+### Taken
+
+| From `development` | What | Note |
+|---|---|---|
+| `c484585bf`, `7c180189c`, `b66e98ea5`, `839f89236` | Visitor address and country behind nginx, Grafana, server docs | as they are |
+| `296bb232c` | The phone-change code goes as POST | as it is |
+| `00cf0df87` | Request headers up to 64 KB (the 520 error) | as it is |
+| `5112a2f9f` | Pictures saved on a stopped media server | also: no early connection to that server |
+| `5c0b0b8bd`, `839e6ac10`, `0c9eaa470` | QR reader loads with the camera; first featured picture; Syria's flag | as they are |
+| `8fb8af12d` | Loaded story pages stay | written again for `useHomeStories` |
+| `db45500be`, `0516090d2` | A deleted product goes home | written again for `ProductBody` |
+| `b46b4d666` | Wallet Info: Share copies the client ID | only this part; the wallet here already mirrors |
+| `c391e177f`, `9bb9f8a6d`, `37f805849`, `c19a1edf9`, `aa115fb8a` | Search by meaning on the listing | has no screen of its own; `getListingPrices` uses the same match |
+
+### Left for later rounds: no design yet
+
+| From `development` | What | What it needs |
+|---|---|---|
+| `1eef8cee4`, `a16e298a3`, `510571234` | The "AI" mark on products found by meaning | a place on the new product card and in the search results |
+| `1e7020e78` | A dialog when a seller disables a product in the cart | a board for the dialog; until then the toast shows, as before |
+| `c391e177f` (the switch only) | "Search by meaning (test)" in the search overlay | a decision: a switch in the new overlay, or always on. The server part is here (`GetSearchData({ semantic })`) |
+
+### Left out on purpose
+
+- **The real wallet** stays on `development` only (owner, 2026-12-10): `aad413cfe`, `cc114cd82`, `c8ca76a79`,
+  `eb4d60847`, `43fa4ca99`, `2c227f267`, `b714dc201`, `55cfdb307`, `fbc987f80`, `93845481a`.
+- **The deploy workflows** `de402689d` and `f24b57fc9`: they are protected paths (`.github/workflows/**`), and the
+  new one starts only on a push to `development`.
