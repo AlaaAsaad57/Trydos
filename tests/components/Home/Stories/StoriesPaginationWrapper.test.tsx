@@ -71,6 +71,31 @@ describe("StoriesPaginationWrapper", () => {
     );
   });
 
+  it("does not undo a change made to the list while the next page was loading", async () => {
+    let answer: (value: unknown) => void = () => {};
+    fetchData.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    const { store } = await renderWithProviders(
+      <StoriesPaginationWrapper next_page_url="page-2" userData={null} />,
+      { store: { storiesData: [{ id: 1, stories: [{ id: 100, is_seen: false }] }] } },
+    );
+    await scrollToEnd();
+
+    // The shopper watches a story while the stories service still answers.
+    act(() => {
+      (store as any).setState({ storiesData: [{ id: 1, stories: [{ id: 100, is_seen: true }] }] });
+    });
+    await act(async () => {
+      answer({ success: true, data: { data: [{ id: 9, stories: [{ id: 90 }] }], next_page_url: null } });
+    });
+
+    const list = (store.getState() as any).storiesData;
+    expect(list.map((s: any) => s.id), "the next page was not added after page 1").toEqual([1, 9]);
+    expect(
+      list[0].stories[0].is_seen,
+      "the next page put back the old copy of page 1, so a story watched while it loaded looks unwatched again",
+    ).toBe(true);
+  });
+
   it("stops paging when the stories service says there is no next page", async () => {
     fetchData.mockResolvedValue({ success: true, data: { data: [], next_page_url: null } });
     await renderWithProviders(<StoriesPaginationWrapper next_page_url="page-2" userData={null} />);

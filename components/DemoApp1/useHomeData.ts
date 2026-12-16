@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { useAppStore } from "store";
 import { GetUnviewedStory, SelectStory } from "store/homepage/actions";
@@ -121,6 +121,7 @@ export function useHomeStories({
   const viewerStoryId = useAppStore((s) => s.userStories?.id);
   const storiesData = useAppStore((s) => s.storiesData);
   const setStoryData = useAppStore((s) => s.setStoryData);
+  const mergeFirstStoriesPage = useAppStore((s) => s.mergeFirstStoriesPage);
   const storiesRefreshing = useAppStore((s) => s.storiesRefreshing);
   const setStoriesRefreshing = useAppStore((s) => s.setStoriesRefreshing);
   const pathname = usePathname();
@@ -160,8 +161,19 @@ export function useHomeStories({
     };
   }, [language, country]);
 
+  // Only the FIRST page this row gets replaces the list. A later one is page 1
+  // filtered again (the sign-in filled the store). By then the pager may have
+  // added page 2 and moved its counter on, so it is merged in front and the
+  // later pages stay.
+  const seeded = useRef(false);
   useEffect(() => {
-    if (firstPage) setStoryData(firstPage);
+    if (!firstPage) return;
+    if (seeded.current) {
+      mergeFirstStoriesPage(firstPage);
+    } else {
+      seeded.current = true;
+      setStoryData(firstPage);
+    }
   }, [firstPage]);
 
   // The add-story card spins until the list or the page changes, the same

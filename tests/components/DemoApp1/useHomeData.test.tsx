@@ -221,6 +221,30 @@ describe("useHomeStories (the stories row)", () => {
     );
   });
 
+  // On a wide screen page 1 does not fill the row, so page 2 loads at once. Then
+  // the sign-in fills the store, and page 1 is filtered again for the viewer.
+  it("keeps the later pages when page 1 is filtered again after the shopper's profile arrives", async () => {
+    fetchData.mockResolvedValue({ data: { data: [person(1, [photo(1, false)])] } });
+    const { result } = renderHook(() =>
+      useHomeStories({ language: "en", country: "sy" }),
+    );
+    await waitFor(() =>
+      expect(
+        result.current.stories?.map((s) => s.id),
+        "page 1 from the stories backend never reached the row",
+      ).toEqual(["1"]),
+    );
+    const { storiesData, setStoryData } = useAppStore.getState();
+    act(() => setStoryData([...(storiesData ?? []), person(2, [photo(2, false)])] as any));
+
+    act(() => useAppStore.setState({ userProfile: { phone: "0900000000" } } as any));
+
+    expect(
+      result.current.stories?.map((s) => s.id),
+      "page 1 was filtered again for the viewer and the row threw away page 2; the page counter has already moved on, so those people can never be reached again",
+    ).toEqual(["1", "2"]);
+  });
+
   it("gives an empty row when the stories backend fails", async () => {
     fetchData.mockRejectedValue(new Error("stories backend down"));
     const { result } = renderHook(() =>
