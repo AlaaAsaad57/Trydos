@@ -6,11 +6,14 @@ import { translateFunction } from "utils/functions";
 export default function MeaningBadge({
   size = 12,
   className = "",
+  language,
 }: {
   size?: number;
   className?: string;
+  /** Needed where the server draws the badge: it cannot read the page address. */
+  language?: string;
 }) {
-  const label = translateFunction("Found by meaning");
+  const label = translateFunction("Found by meaning", language);
   // One gradient id per badge: a list of cards draws many badges.
   const fill = `meaning-badge-${useId()}`;
   return (
