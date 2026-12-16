@@ -121,7 +121,8 @@ describe("the listing metadata", () => {
       `${SITE}/sy-en/featured/boutiques/shop-a/categories/dresses/brands/acme/colors/ff0000,0000ff/sizes/M,L/prices/10,50/tags_names/summer/search/gown`,
     );
     expect(meta.openGraph.images[0], "the boutique banner was not the share picture").toEqual({
-      url: "https://media.ramaaz.dev/upload/w_1200,h_630,c_pad/f_jpg/q_90/b.jpg",
+      // The banner was saved on a stopped media server, so it moves to the media base.
+      url: "https://example.com/upload/w_1200,h_630,c_pad/f_jpg/q_90/b.jpg",
       width: 1200,
       height: 630,
       type: "image/jpeg",

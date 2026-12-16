@@ -1,18 +1,18 @@
 // Force update - increment this version when you want to force update
 const CACHE_VERSION = "v1.0.8";
-const BASE_MEDIA_URL =
-  "https://media_server.ramaaz.dev/image/upload";
+const MEDIA_SERVER = "https://new-mediav3.ramaaz.dev";
+const BASE_MEDIA_URL = `${MEDIA_SERVER}/image/upload`;
+// Old media servers that are switched off. Their files are on MEDIA_SERVER under
+// the same path (see replaceOldMediaHost in utils/mediaUrl.ts).
+const STOPPED_MEDIA_HOST =
+  /^https?:\/\/(media_server|media)\.ramaaz\.dev(:\d+)?\/+/i;
 // Get image url function
-const GetImageUrl = (url) => {
-  if (url?.file_path) {
-    if (url?.file_path?.includes("media_server")) {
-      return url?.file_path;
-    } else {
-      return BASE_MEDIA_URL + url?.file_path;
-    }
-  }
+const GetImageUrl = (value) => {
+  const url = value?.file_path || value;
   if (!url || typeof url !== "string") return url;
-  if (url && url?.includes("http")) return url;
+  if (url.includes("http")) {
+    return url.replace(STOPPED_MEDIA_HOST, `${MEDIA_SERVER}/`);
+  }
   return BASE_MEDIA_URL + url;
 };
 // Skip waiting and claim clients immediately

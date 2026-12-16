@@ -60,19 +60,41 @@ export function isKnownMediaHost(hostname: string): boolean {
 
 const isFullUrl = (value: string) => /^https?:\/\//i.test(value);
 
+/** Old media servers that are switched off. Their files are on the server of the
+ *  media base, under the same path. */
+const STOPPED_MEDIA_HOSTS = ["media_server.ramaaz.dev", "media.ramaaz.dev"];
+
+/**
+ * A saved full URL on a stopped media server, moved to the media base.
+ *
+ * A request to a stopped server fails only after about 20 seconds. On Home, ten
+ * such pictures held back the script files of the next page, so a tap took 12 to
+ * 15 seconds. Any other value is returned unchanged.
+ */
+export function replaceOldMediaHost(url: string): string {
+  const base = getMediaServerBaseUrl();
+  if (!base) return url;
+  // Some story records have two slashes after the host; keep one.
+  const [, host, path] = /^https?:\/\/([^/:?#]+)(?::\d+)?\/+(.*)$/i.exec(url) ?? [];
+  if (!host || !STOPPED_MEDIA_HOSTS.includes(host.toLowerCase())) return url;
+  return `${base}/${path}`;
+}
+
 /**
  * The value a browser can load, for a stored story or chat file.
  *
  * A path gets the plain media base in front (one slash between them, any query
- * kept). A full URL is returned unchanged, whatever its host. Values that are not
- * media references — empty, null, undefined, the voice marker "false", data:,
- * blob: and protocol-relative "//" values — are returned unchanged.
+ * kept). A full URL is returned unchanged, unless it is on a stopped media server
+ * (see replaceOldMediaHost). Values that are not media references — empty, null,
+ * undefined, the voice marker "false", data:, blob: and protocol-relative "//"
+ * values — are returned unchanged.
  */
 export function toMediaUrl<T>(value: T): T | string {
   if (typeof value !== "string" || !value) return value;
   if (value === "false") return value;
   if (/^(data|blob):/i.test(value)) return value;
-  if (isFullUrl(value) || value.startsWith("//")) return value;
+  if (isFullUrl(value)) return replaceOldMediaHost(value);
+  if (value.startsWith("//")) return value;
   const path = `/${value.replace(/^\/+/, "")}`;
   return `${getMediaServerBaseUrl()}${path}`;
 }

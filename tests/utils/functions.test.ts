@@ -534,6 +534,17 @@ describe("getConfiguredImage", () => {
     );
   });
 
+  it("resizes a picture from the stopped media server on the media base", async () => {
+    const { getConfiguredImage } = await loadFunctions();
+    const old = "https://media_server.ramaaz.dev/image/upload/v1/a.jpg";
+    const moved = "https://example.com/image/upload/h_100,c_lpad,b_auto/f_auto/q_auto:good/fl_lossy/so_0/v1/a.jpg";
+    expect(getConfiguredImage({ src: old, height: 100 }), "a saved link kept the stopped host").toBe(moved);
+    expect(
+      getConfiguredImage({ src: { file_path: old }, height: 100 }),
+      "an upload record kept the stopped host",
+    ).toBe(moved);
+  });
+
   it("returns the path unchanged for an object that is not on the media host", async () => {
     const { getConfiguredImage } = await loadFunctions();
     expect(

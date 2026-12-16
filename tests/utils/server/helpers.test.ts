@@ -105,6 +105,16 @@ describe("preparing a picture for a slot (getConfiguredImage)", () => {
     ).toBe(expected);
   });
 
+  it("resizes a picture from the stopped media server on the media base", () => {
+    const old = "https://media_server.ramaaz.dev/image/upload/v1/a.jpg";
+    const moved = "https://example.com/image/upload/h_100,c_lpad,b_auto/f_auto/q_auto:good/fl_lossy/so_0/v1/a.jpg";
+    expect(getConfiguredImage({ src: old, height: 100 }), "a saved link kept the stopped host").toBe(moved);
+    expect(
+      getConfiguredImage({ src: { file_path: old }, height: 100 }),
+      "an upload record kept the stopped host",
+    ).toBe(moved);
+  });
+
   it("leaves an upload record from anywhere else alone", () => {
     expect(
       getConfiguredImage({ src: { file_path: "/plain/a.jpg" }, height: 100 }),
@@ -145,6 +155,17 @@ describe("building a picture address (GetImageUrl)", () => {
     ).toBe("https://media_server.example.com/a.jpg");
   });
 
+  it("moves a picture on the stopped media server to the media base, as text and as a record", () => {
+    const old = "https://media_server.ramaaz.dev/image/upload/customers/profile/a.jpg";
+    expect(GetImageUrl(old), "a saved link on the stopped host must use the media base").toBe(
+      `${MEDIA_IMAGE}/customers/profile/a.jpg`,
+    );
+    expect(
+      GetImageUrl({ file_path: old }),
+      "an upload record on the stopped host must use the media base",
+    ).toBe(`${MEDIA_IMAGE}/customers/profile/a.jpg`);
+  });
+
   it("adds the missing slash to an upload record's path as well", () => {
     // This route used to glue a path with no leading slash straight onto the
     // media address ("…example.comcustomers/a.jpg" — a picture that cannot
@@ -174,16 +195,18 @@ describe("preparing the wide pictures (configureImageForBoutique, buildOgImageUr
 
   it("sizes the sharing picture to what the social sites expect", () => {
     expect(
-      buildOgImageUrl("https://media.ramaaz.dev/image/upload/v1/a.jpg"),
+      buildOgImageUrl("https://new-mediav3.ramaaz.dev/image/upload/v1/a.jpg"),
     ).toBe(
-      "https://media.ramaaz.dev/image/upload/w_1200,h_630,c_pad/f_jpg/q_90/v1/a.jpg",
+      "https://new-mediav3.ramaaz.dev/image/upload/w_1200,h_630,c_pad/f_jpg/q_90/v1/a.jpg",
     );
   });
 
-  it("moves a sharing picture off the internal host onto the public one", () => {
+  it("moves a sharing picture off the stopped media server onto the media base", () => {
+    // It used to go to media.ramaaz.dev, which is switched off as well.
     expect(
       buildOgImageUrl("https://media_server.ramaaz.dev/image/upload/v1/a.jpg"),
-    ).toContain("https://media.ramaaz.dev/");
+      "a shared link must not show a picture from a stopped media server",
+    ).toBe(`${MEDIA_IMAGE}/w_1200,h_630,c_pad/f_jpg/q_90/v1/a.jpg`);
   });
 
   it("leaves a sharing picture alone when it is not on the media server", () => {

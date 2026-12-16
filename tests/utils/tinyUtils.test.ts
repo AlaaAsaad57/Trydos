@@ -145,6 +145,17 @@ describe("building a picture address (GetImageUrl)", () => {
     expect(GetImageUrl(record)).toBe(record.file_path);
   });
 
+  it("moves a picture on the stopped media server to the media base, as text and as a record", () => {
+    const old = "https://media_server.ramaaz.dev/image/upload/customers/profile/a.jpg";
+    expect(GetImageUrl(old), "a saved link on the stopped host must use the media base").toBe(
+      `${MEDIA_IMAGE}/customers/profile/a.jpg`,
+    );
+    expect(
+      GetImageUrl({ file_path: old }),
+      "an upload record on the stopped host must use the media base",
+    ).toBe(`${MEDIA_IMAGE}/customers/profile/a.jpg`);
+  });
+
   it("adds the missing slash to an upload record's path as well", () => {
     // This route used to join the host and the path with nothing between them,
     // while the plain-text route above added the slash. Both behave the same

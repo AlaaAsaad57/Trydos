@@ -10,6 +10,7 @@ import {
   COOKIE_NAMES,
 } from "./cookies/cookie-manager";
 import { REQUESTS_DATA } from "./Requests";
+import { replaceOldMediaHost } from "./mediaUrl";
 import { readStoredLastPaths } from "./history";
 import { ReportError } from "./errorReported";
 import { posthogCaptureException } from "./posthog";
@@ -113,7 +114,7 @@ export const _isStoreLastJson = () => {
 export const getConfiguredImage = ({ src, width, height, q, c_pad }: any) => {
   // c_lpad: the media server keeps the box shape but never upscales.
   if (typeof src === "string") {
-    return src.replace(
+    return replaceOldMediaHost(src).replace(
       "/upload",
       `/upload/h_${height}${width ? `,w_${width}` : ""},${
         c_pad ? "w_800,c_lpad" : "c_lpad,b_auto"
@@ -124,7 +125,7 @@ export const getConfiguredImage = ({ src, width, height, q, c_pad }: any) => {
     // Replace "/upload" and keep the slash that follows it, exactly as the
     // text branch above does — otherwise the rest of the path is glued to the
     // settings ("…/so_0v1/b.jpg").
-    return src.file_path.replace(
+    return replaceOldMediaHost(src.file_path).replace(
       "/upload",
       `/upload/h_${height}${width ? `,w_${width}` : ""},${
         c_pad ? "w_800,c_lpad" : "c_lpad,b_auto"
