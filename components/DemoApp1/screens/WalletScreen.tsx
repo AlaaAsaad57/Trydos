@@ -670,8 +670,17 @@ function EntryRow({
           mt={gapTo(textBottom(21, 13), 39, 11)}
           style={{ whiteSpace: "pre" }}
         >
-          <span className="font-light">{entry.date}</span>
-          {entry.note ? ` | ${entry.note}` : ""}
+          {/* A `<bdi>`: an Arabic month keeps its day beside it, and the
+              note ("#1246") stays whole after them. */}
+          <bdi>
+            <span className="font-light">{entry.date}</span>
+            {entry.note && (
+              <>
+                {" | "}
+                <bdi dir="ltr">{entry.note}</bdi>
+              </>
+            )}
+          </bdi>
         </Txt>
       </div>
 

@@ -72,6 +72,14 @@ describe("the receipt of the real wallet", () => {
     expect(card, "an empty receiver printed the wallet words alone").not.toContain(" wallet ");
   });
 
+  it("keeps the time apart from the day and the month in Arabic", () => {
+    render(<WalletReceipt open onClose={() => {}} view={{ ...EMPTY, date: "16.ديسمبر | 14:55" }} />);
+    expect(
+      cell("date")?.querySelector("bdi")?.textContent,
+      "the receipt's date does not take its direction from the Arabic month, so the time lands inside the date",
+    ).toBe("16.ديسمبر | 14:55");
+  });
+
   it("fills the cells the view has", () => {
     render(<WalletReceipt open onClose={() => {}} view={EMPTY} />);
     expect(cell("date")?.textContent, "the date is not the line's").toContain("10.december | 17:55");

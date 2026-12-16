@@ -170,7 +170,8 @@ export default function WalletReceipt({
                 }}
               >
                 <Cell w={124} label={t("Date & time")} testId="date">
-                  {receipt.date}
+                  {/* A `<bdi>`: an Arabic month keeps its day beside it. */}
+                  <bdi>{receipt.date}</bdi>
                 </Cell>
                 <Cell w={124} ml={4} label={t("reference")} testId="reference">
                   {receipt.reference}

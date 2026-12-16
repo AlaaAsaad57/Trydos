@@ -132,6 +132,20 @@ describe("the list that loads on scroll", () => {
   });
 });
 
+describe("a line of the list in Arabic", () => {
+  it("keeps the order number apart from the day and the month", async () => {
+    const line = { ...LINE, date: "16.ديسمبر", note: "#1246" };
+    inWallet(<WalletScreen />, fakeLive({ cards: cards(), entriesFor: () => [line] }));
+    await waitFor(() => expect(q("demo-wallet-entry-9"), "the real line was not drawn").not.toBeNull());
+
+    const parts = [...q("demo-wallet-entry-9")!.querySelectorAll("bdi")];
+    const whole = parts.find((part) => part.textContent === "16.ديسمبر | #1246");
+    expect(whole, "the date line does not take its direction from the Arabic month, so the order number lands inside the date").toBeDefined();
+    const order = parts.find((part) => part.textContent === "#1246");
+    expect(order?.getAttribute("dir"), "the order number is not kept left to right, so its # moves to the end").toBe("ltr");
+  });
+});
+
 describe("the cards of the real wallet", () => {
   it("shows a skeleton card in the card's shape while balances are loading", async () => {
     inWallet(<WalletScreen />, fakeLive({ loading: true, cards: [] }));
