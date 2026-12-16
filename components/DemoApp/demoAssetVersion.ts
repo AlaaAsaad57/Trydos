@@ -12,7 +12,7 @@
  * Change this value whenever you change a file under public/assets/demo/xd
  * or public/assets/demo/home/brands.
  */
-export const DEMO_ASSET_VERSION = "2026-11-11";
+export const DEMO_ASSET_VERSION = "2026-12-16";
 
 /** The URL of a demo picture, with the version mark. */
 export const demoAsset = (path: string) => `${path}?v=${DEMO_ASSET_VERSION}`;
