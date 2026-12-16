@@ -92,6 +92,7 @@ export const XD_ICON_SIZE = {
   eyeHidden: { w: 14, h: 14 },
   dollarWhite: { w: 20, h: 20 },
   dollarDark: { w: 20, h: 20 },
+  /** Syria's flag. The file draws the flag of Palestine here (owner, 2026-12-16). */
   flagSy: { w: 20, h: 20 },
   qrWhite: { w: 20, h: 20 },
   cashIn: { w: 20, h: 20 },
