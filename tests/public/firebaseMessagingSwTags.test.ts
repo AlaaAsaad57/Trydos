@@ -338,6 +338,88 @@ describe("a chat push in the background for a muted chat", () => {
   });
 });
 
+// A voice or video call card must pop up again when it replaces an old card.
+//
+// The call card is tagged `call-<channel id>`, and the channel id is the same
+// for every call between the same two people. The card has
+// `requireInteraction`, and nothing closes it when the call ends, so the card
+// of the last call stays in the notification panel. A new card with the same
+// tag and no `renotify` replaces that old card in silence: no popup and no
+// sound, so the user never sees that someone is calling.
+describe("a call push in the background", () => {
+  function loadBackgroundHandler() {
+    const source = readFileSync(
+      join(process.cwd(), "public/firebase-messaging-sw.js"),
+      "utf8",
+    );
+    let handler: ((payload: unknown) => Promise<void>) | undefined;
+    const showNotification = vi.fn();
+    const self = {
+      addEventListener: () => {},
+      location: { origin: "https://trydos.test" },
+      clients: { matchAll: async () => [] },
+      registration: { showNotification, getNotifications: async () => [] },
+    };
+    const firebase = {
+      initializeApp: () => {},
+      messaging: () => ({
+        onBackgroundMessage: (fn: typeof handler) => {
+          handler = fn;
+        },
+      }),
+    };
+    new Function("self", "importScripts", "firebase", "caches", "clients", source)(
+      self,
+      () => {},
+      firebase,
+      {},
+      self.clients,
+    );
+    expect(
+      handler,
+      "public/firebase-messaging-sw.js no longer registers messaging.onBackgroundMessage",
+    ).toBeDefined();
+    return { handler: handler!, showNotification };
+  }
+
+  const buildCallPush = (
+    eventType: "VoiceCallEvent" | "VideoCallEvent",
+    callType: "audio" | "video",
+  ) => ({
+    data: {
+      type: eventType,
+      data: JSON.stringify({
+        user: { name: "Trydos Relogin 387447", photo_path: "" },
+        payload: {
+          payload: { channelId: "588", user_id: 657, type: callType },
+        },
+      }),
+    },
+  });
+
+  it.each([
+    ["voice", "VoiceCallEvent", "audio"],
+    ["video", "VideoCallEvent", "video"],
+  ] as const)(
+    "a %s call card pops up again when it replaces the card of an earlier call",
+    async (name, eventType, callType) => {
+      const { handler, showNotification } = loadBackgroundHandler();
+
+      await handler(buildCallPush(eventType, callType));
+
+      const options = showNotification.mock.calls[0]?.[1];
+      expect(
+        options?.tag,
+        `the ${name} call card is not grouped by its channel (tag ${options?.tag})`,
+      ).toBe("call-588");
+      expect(
+        options?.renotify,
+        `the ${name} call card has no renotify, so it replaces the old card of channel 588 with no popup and no sound`,
+      ).toBe(true);
+    },
+  );
+});
+
 // A click on a notification. Order-status cards reuse a tab that is already
 // open on the same order and ask it to load its data again; every other card
 // keeps opening a new tab.
