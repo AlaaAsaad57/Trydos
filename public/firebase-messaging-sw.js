@@ -596,8 +596,12 @@ messaging.onBackgroundMessage(async function (payload) {
           { action: "reply", title: "Reply" },
           { action: "reject", title: "Reject" },
         ],
+        // The tag is the same for every call between the same two people, and
+        // the card of the last call stays in the panel. `renotify` makes the
+        // new card pop up and ring; without it the browser replaces the old
+        // card in silence. `renotify` needs a tag, so it stays in this branch.
         ...(callInfo.channelId
-          ? { tag: `call-${callInfo.channelId}` }
+          ? { tag: `call-${callInfo.channelId}`, renotify: true }
           : {}),
         data: {
           call_id: callInfo.channelId,
