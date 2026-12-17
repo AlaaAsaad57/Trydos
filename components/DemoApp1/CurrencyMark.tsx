@@ -40,7 +40,7 @@ export function CurrencyMark({
         minWidth: 20,
         height: 20,
         marginTop: mt,
-        marginLeft: ml,
+        marginInlineStart: ml,
         fontSize: 18,
         lineHeight: "20px",
         color,

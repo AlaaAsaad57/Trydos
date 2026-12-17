@@ -39,3 +39,18 @@ export function useDemoNav(): DemoNav {
   if (!value) throw new Error("useDemoNav must be used inside a screen shell");
   return value;
 }
+
+/**
+ * The writing direction of the screens under it: "rtl" for Arabic and
+ * Kurdish. The new screens are left to right; the wallet is the first one
+ * drawn both ways (WalletDir). A `Layer` (a sheet, the receipt) is in a
+ * portal on <body>, outside the page's `dir`, so it reads this and sets the
+ * same `dir` on itself.
+ */
+export type WritingDir = "ltr" | "rtl";
+
+export const DirCtx = createContext<WritingDir>("ltr");
+
+/** The direction of a locale segment such as `sy-ar`. */
+export const dirOf = (locale: string): WritingDir =>
+  ["ar", "ku"].includes(locale.split("-")[1] ?? "") ? "rtl" : "ltr";

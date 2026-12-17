@@ -25,6 +25,7 @@ import BodyScreen from "./screens/BodyScreen";
 import AddressListScreen from "./screens/AddressListScreen";
 import AddressFormScreen from "./screens/AddressFormScreen";
 import WalletScreen from "./screens/WalletScreen";
+import WalletDir from "./WalletDir";
 import OrdersScreen from "./screens/OrdersScreen";
 import OrderDetailScreen from "./screens/OrderDetailScreen";
 import ChatListScreen from "./screens/ChatListScreen";
@@ -80,7 +81,11 @@ export default function Demo1ScreenView({ screen }: { screen: DemoScreen }) {
     case "settings/profile/address/new":
       return <AddressFormScreen />;
     case "settings/wallet":
-      return <WalletScreen />;
+      return (
+        <WalletDir>
+          <WalletScreen />
+        </WalletDir>
+      );
     case "settings/orders":
       return <OrdersScreen />;
   }

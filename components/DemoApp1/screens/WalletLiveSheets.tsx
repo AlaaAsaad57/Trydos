@@ -240,7 +240,7 @@ export function Boxes({
       key={id}
       data-pw={`wallet-flow-boxes-${id}`}
       className="shrink-0"
-      style={{ marginLeft: fromCentre(20, 430), marginTop: 28 }}
+      style={{ marginInlineStart: fromCentre(20, 430), marginTop: 28 }}
     >
       <RdbPinInputs
         value={value}
@@ -823,7 +823,7 @@ export function ApproveSheet({
               disabled={busy}
               onClick={forgot}
               className="shrink-0 self-start cursor-pointer"
-              style={{ marginTop: 20, marginLeft: 40, fontSize: 12, color: C.blue }}
+              style={{ marginTop: 20, marginInlineStart: 40, fontSize: 12, color: C.blue }}
             >
               {t("Forgot your PIN?")}
             </button>

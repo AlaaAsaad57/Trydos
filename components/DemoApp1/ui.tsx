@@ -18,6 +18,7 @@ import type { DemoKey } from "../DemoApp/demoKeys";
 import { Box, Icon, Txt, type Weight } from "../DemoApp/ui";
 import { followTopTint, holdTopTint, type TintHome } from "../DemoApp/topTint";
 import { SHEET_TRANSITION } from "./screens/buyMotion";
+import { DirCtx } from "./screenNav";
 import {
   BANNER,
   BODY_Y,
@@ -111,9 +112,9 @@ const WEIGHT_CLASS: Record<Weight, string> = {
 /** Moves a centred block `nudge` px right (or left) by padding one side. */
 const offCentre = (nudge: number): React.CSSProperties =>
   nudge > 0
-    ? { paddingLeft: nudge * 2 }
+    ? { paddingInlineStart: nudge * 2 }
     : nudge < 0
-      ? { paddingRight: -nudge * 2 }
+      ? { paddingInlineEnd: -nudge * 2 }
       : {};
 
 /**
@@ -374,6 +375,8 @@ export function Layer({
   style?: React.CSSProperties;
 }) {
   const mounted = useMounted();
+  // The layer is on <body>, outside the page's `dir`: it takes the page's direction here.
+  const dir = React.useContext(DirCtx);
   useScrollLock(true);
   // Inside AnimatePresence a closing layer stays mounted while it fades;
   // the top follows the start of the fade, with the page under it.
@@ -517,6 +520,7 @@ export function Layer({
       )}
       <div
         ref={anchor}
+        dir={dir === "rtl" ? "rtl" : undefined}
         style={{
           ...EDGE_ANCHOR,
           position: "absolute",
@@ -602,7 +606,7 @@ export function FileLines({
           ...spans.map(
             (span) =>
               span.scrollWidth +
-              (centred ? 0 : Number.parseFloat(span.style.marginLeft) || 0),
+              (centred ? 0 : Number.parseFloat(span.style.marginInlineStart) || 0),
           ),
         );
       }
@@ -616,7 +620,7 @@ export function FileLines({
   const own = ownWords && fits;
   const style: React.CSSProperties = {
     marginTop: mt,
-    marginLeft: ml,
+    marginInlineStart: ml,
     width,
     fontFamily: family,
     fontSize: size,
@@ -649,7 +653,7 @@ export function FileLines({
           key={i}
           className={`block shrink-0 whitespace-pre ${centred ? "text-center" : ""}`}
           style={{
-            marginLeft: centred ? undefined : line.x - left,
+            marginInlineStart: centred ? undefined : line.x - left,
             minHeight: lineHeight,
           }}
         >
@@ -1243,12 +1247,13 @@ export function ScreenHeader({
           style={{
             gridColumn: 1,
             gridRow: 1,
-            marginLeft: 7.5,
+            marginInlineStart: 7.5,
             width: 44,
             height: HEADER.height,
           }}
         >
-          <XdIcon name="back" />
+          {/* The back arrow points to the start side: right in RTL. */}
+          <XdIcon name="back" className="rtl:-scale-x-100" />
         </button>
       )}
       {title && (
@@ -1285,8 +1290,8 @@ export function ScreenHeader({
               name={icon}
               className="shrink-0"
               style={{
-                marginLeft: 4,
-                marginRight: -(4 + XD_ICON_SIZE[icon].w),
+                marginInlineStart: 4,
+                marginInlineEnd: -(4 + XD_ICON_SIZE[icon].w),
               }}
             />
           )}
@@ -1307,7 +1312,7 @@ export function ScreenHeader({
             style={{
               gridColumn: 3,
               gridRow: 1,
-              marginRight: 20,
+              marginInlineEnd: 20,
               fontSize: 16,
               lineHeight: `${lineBox(16)}px`,
               color: C.ink,
@@ -1561,10 +1566,10 @@ export function MenuRow({
       data-pw={testId}
       onClick={onClick}
       whileTap={{ scale: 0.985 }}
-      className="flex items-center shrink-0 cursor-pointer text-left"
+      className="flex items-center shrink-0 cursor-pointer text-start"
       style={{
         marginTop: mt,
-        marginLeft: ROW.x,
+        marginInlineStart: ROW.x,
         width: fill(ROW.x),
         height: 60,
         borderRadius: ROW.radius,

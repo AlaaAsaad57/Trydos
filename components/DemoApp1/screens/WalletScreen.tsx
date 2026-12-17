@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useContext, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { useDemoNav } from "../Demo1Shell";
+import { DirCtx } from "../screenNav";
 import { C, DESIGN_W, fill, gapTo, textBottom } from "../demo1Layout";
 import { Box, Icon, ScreenHeader, ScreenPage, Txt } from "../ui";
 import {
@@ -121,7 +122,13 @@ export default function WalletScreen() {
   const balance = grown === null ? null : (cards[grown] ?? null);
   const currency = balance?.currency ?? null;
   const entries = live ? live.entriesFor(currency) : entriesFor(currency);
-  const rest = grown === null ? 0 : -grown * column;
+  /**
+   * 1 left to right, -1 right to left. In RTL the cards run from the right,
+   * so the row moves right to show a later card, and a swipe to the right
+   * opens the next one.
+   */
+  const side = useContext(DirCtx) === "rtl" ? -1 : 1;
+  const rest = grown === null ? 0 : -side * grown * column;
   /** The frozen currencies on show: the grown card's, or every card's. */
   const frozen = (balance ? [balance] : cards).filter((card) => card.frozen);
   const frozenText = (card: WalletBalance) =>
@@ -175,7 +182,7 @@ export default function WalletScreen() {
           a slot that wide, so a longer line in another language pushes it. */}
       <div
         className="flex items-start shrink-0"
-        style={{ marginTop: gapTo(100, 123, 11), marginLeft: 24 }}
+        style={{ marginTop: gapTo(100, 123, 11), marginInlineStart: 24 }}
       >
         <Txt
           size={11}
@@ -218,7 +225,7 @@ export default function WalletScreen() {
       <div
         ref={row}
         className="flex w-full shrink-0"
-        style={{ marginTop: 138 - textBottom(123, 11), paddingLeft: EDGE }}
+        style={{ marginTop: 138 - textBottom(123, 11), paddingInlineStart: EDGE }}
       >
         <motion.div
           data-pw="demo-wallet-cards"
@@ -239,10 +246,12 @@ export default function WalletScreen() {
               sliding.current = false;
             }, 50);
             if (grown === null) return;
+            const offset = move.offset.x * side;
+            const velocity = move.velocity.x * side;
             const next =
-              move.offset.x < -SLIDE.far || move.velocity.x < -SLIDE.fast
+              offset < -SLIDE.far || velocity < -SLIDE.fast
                 ? grown + 1
-                : move.offset.x > SLIDE.far || move.velocity.x > SLIDE.fast
+                : offset > SLIDE.far || velocity > SLIDE.fast
                   ? grown - 1
                   : grown;
             setGrown(Math.min(cards.length - 1, Math.max(0, next)));
@@ -416,7 +425,7 @@ function BalanceCardSkeleton({ width }: { width: number }) {
             className="block"
             style={{
               marginTop: 227 - 9 - (223 - 25),
-              marginLeft: 6,
+              marginInlineStart: 6,
               width: 24,
               height: 9,
               borderRadius: 3,
@@ -485,7 +494,7 @@ function BalanceCard({
         padding: "12px 12px 0",
       }}
       initial={false}
-      animate={{ width, marginLeft: ml }}
+      animate={{ width, marginInlineStart: ml }}
       transition={GROW}
     >
       <div className="flex flex-col shrink-0">
@@ -532,7 +541,7 @@ function BalanceCard({
       {wide && (
         <motion.div
           className="flex flex-col shrink-0"
-          style={{ width: 406 - 302, marginLeft: "auto" }}
+          style={{ width: 406 - 302, marginInlineStart: "auto" }}
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={{ ...GROW, delay: 0.15 }}
@@ -655,12 +664,12 @@ function EntryRow({
       }}
       className={`flex items-start ${onOpen ? "cursor-pointer" : ""}`}
     >
-      <div className="flex flex-col shrink-0" style={{ marginLeft: 12 }}>
+      <div className="flex flex-col shrink-0" style={{ marginInlineStart: 12 }}>
         <Icon name={entry.icon} mt={8} />
         <Icon name={entry.arrow} mt={28 - (8 + 16)} ml={1} />
       </div>
 
-      <div className="flex flex-col shrink-0" style={{ marginLeft: 48 - 40 }}>
+      <div className="flex flex-col shrink-0" style={{ marginInlineStart: 48 - 40 }}>
         <Txt size={13} weight="medium" color={ink} mt={gapTo(0, 21, 13)}>
           {t(entry.title)}
         </Txt>
@@ -685,8 +694,8 @@ function EntryRow({
       </div>
 
       <div
-        className="flex flex-col items-end shrink-0 ml-auto"
-        style={{ marginRight: 12 }}
+        className="flex flex-col items-end shrink-0 ms-auto"
+        style={{ marginInlineEnd: 12 }}
       >
         <Txt
           size={13}
@@ -695,9 +704,11 @@ function EntryRow({
           mt={gapTo(0, 21, 13)}
           style={{ whiteSpace: "pre" }}
         >
-          <span className={entry.latest ? "font-bold" : "font-medium"}>
+          {/* Left to right in every language: in RTL the minus of "-50"
+              would move to the number's right side. */}
+          <bdi dir="ltr" className={entry.latest ? "font-bold" : "font-medium"}>
             {entry.amount}
-          </span>
+          </bdi>
           <span className="font-bold"> </span>
           {entry.unit}
         </Txt>

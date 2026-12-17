@@ -173,7 +173,7 @@ export default function WalletInfoSheet({
               className="shrink-0"
               style={{
                 marginTop: 210.32 - textBottom(180, 24),
-                marginLeft: fromCentre(39.93, 430),
+                marginInlineStart: fromCentre(39.93, 430),
                 width: 350,
                 height: 350,
               }}
@@ -186,7 +186,7 @@ export default function WalletInfoSheet({
             <Icon
               name="qrWallet"
               mt={210.32 - textBottom(180, 24)}
-              style={{ marginLeft: fromCentre(39.93, 430) }}
+              style={{ marginInlineStart: fromCentre(39.93, 430) }}
             />
           )}
 
@@ -234,7 +234,8 @@ export default function WalletInfoSheet({
             testId="demo-wallet-info-phone"
             medium
           >
-            {profile.phone}
+            {/* A phone number reads left to right, also in RTL. */}
+            <bdi dir="ltr">{profile.phone}</bdi>
           </InfoField>
 
           {/* "Copied" over the actions, after a share with no share window. */}
@@ -248,7 +249,7 @@ export default function WalletInfoSheet({
             // row keeps the file's slots and stays centred as in the file.
             style={{
               marginTop: 855 - (757 + 55),
-              marginLeft: fromCentre(ACTIONS[0].x, 430),
+              marginInlineStart: fromCentre(ACTIONS[0].x, 430),
               paddingBottom: 930 - 895,
             }}
           >
@@ -275,8 +276,8 @@ export default function WalletInfoSheet({
                     name={action.icon}
                     style={
                       action.off > 0
-                        ? { marginLeft: action.off * 2 }
-                        : { marginRight: -action.off * 2 }
+                        ? { marginInlineStart: action.off * 2 }
+                        : { marginInlineEnd: -action.off * 2 }
                     }
                   />
                   <Txt size={11} mt={gapTo(855 + 20, 892, 11)}>
@@ -342,7 +343,7 @@ export function InfoField({
         </Txt>
       </div>
       {mark && !onMark && (
-        <Icon name="eyeGrey" mt={20 - 8} style={{ marginLeft: "auto" }} />
+        <Icon name="eyeGrey" mt={20 - 8} style={{ marginInlineStart: "auto" }} />
       )}
       {mark && onMark && (
         <button
@@ -350,7 +351,7 @@ export function InfoField({
           data-pw={`${testId}-eye`}
           onClick={onMark}
           className="shrink-0 cursor-pointer"
-          style={{ marginLeft: "auto", marginTop: 20 - 8, padding: 0 }}
+          style={{ marginInlineStart: "auto", marginTop: 20 - 8, padding: 0 }}
         >
           <Icon name="eyeGrey" />
         </button>

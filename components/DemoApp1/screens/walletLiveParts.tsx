@@ -124,11 +124,11 @@ export function LinesSkeleton({ rows, mt, gap = 4, testId }: { rows: number; mt:
           style={{ marginTop: i === 0 ? mt : gap, marginInline: 12, height: 50, padding: "10px 12px 0", borderRadius: 15, background: C.card }}
         >
           <Bone w={16} h={16} radius={8} />
-          <div className="flex flex-col" style={{ marginLeft: 8 }}>
+          <div className="flex flex-col" style={{ marginInlineStart: 8 }}>
             <Bone w={110} h={12} />
             <Bone w={70} h={9} mt={9} />
           </div>
-          <div className="ml-auto">
+          <div className="ms-auto">
             <Bone w={56} h={12} />
           </div>
         </div>
@@ -184,12 +184,12 @@ export function WaysSkeleton({ testId }: { testId: string }) {
 export function CodeSkeleton({ testId }: { testId: string }) {
   return (
     <Bones testId={testId}>
-      <div style={{ marginLeft: 40, marginTop: 36 }}>
+      <div style={{ marginInlineStart: 40, marginTop: 36 }}>
         <Bone w={130} h={12} />
         <Bone w={190} h={26} mt={14} />
         <Bone w={150} h={14} mt={18} />
       </div>
-      <div className="flex" style={{ marginLeft: fromCentre(20, 430), marginTop: 30, gap: 6 }}>
+      <div className="flex" style={{ marginInlineStart: fromCentre(20, 430), marginTop: 30, gap: 6 }}>
         {Array.from({ length: 6 }, (_, i) => (
           <Bone key={i} w={60} h={60} radius={15} />
         ))}
@@ -283,7 +283,7 @@ export function CodeHead({
         {title}
       </Txt>
       {under && (
-        <Txt size={16} weight="medium" ml={40} mt={12} style={{ marginRight: 40, whiteSpace: "normal" }}>
+        <Txt size={16} weight="medium" ml={40} mt={12} style={{ marginInlineEnd: 40, whiteSpace: "normal" }}>
           {under}
         </Txt>
       )}
@@ -369,12 +369,12 @@ export function GreyField({
             data-pw={mark.testId}
             onClick={mark.onClick}
             className="shrink-0 cursor-pointer"
-            style={{ marginLeft: "auto", marginTop: 12, padding: 0 }}
+            style={{ marginInlineStart: "auto", marginTop: 12, padding: 0 }}
           >
             <Icon name="eyeGrey" />
           </button>
         ) : (
-          <Icon name="eyeGrey" mt={12} style={{ marginLeft: "auto" }} />
+          <Icon name="eyeGrey" mt={12} style={{ marginInlineStart: "auto" }} />
         ))}
     </div>
   );
@@ -551,7 +551,7 @@ export function AgreeButtons({
         onClick={onAgree}
         whileTap={{ scale: 0.98 }}
         className="relative flex flex-col shrink-0 cursor-pointer"
-        style={{ marginLeft: 30, width: fill(30), height: 60, borderRadius: 20, background: C.cryptoBlue }}
+        style={{ marginInlineStart: 30, width: fill(30), height: 60, borderRadius: 20, background: C.cryptoBlue }}
       >
         <Txt center size={16} color={C.white} mt={gapTo(0, 36, 16)}>
           {agree}
@@ -608,16 +608,16 @@ export function Rules({ title, rules, testId }: { title: React.ReactNode; rules:
             <div className="shrink-0" style={{ marginTop: 2 }}>
               <Dot big ok={rule.ok} />
             </div>
-            <span className="block font-normal min-w-0" style={{ marginLeft: 6, fontSize: 12, lineHeight: "18px", color: C.ink }}>
+            <span className="block font-normal min-w-0" style={{ marginInlineStart: 6, fontSize: 12, lineHeight: "18px", color: C.ink }}>
               {rule.text}
             </span>
           </div>
           {rule.notes.map((note, n) => (
-            <div key={n} className="flex items-start shrink-0" style={{ marginTop: 4, marginLeft: 40, marginRight: 20 }}>
+            <div key={n} className="flex items-start shrink-0" style={{ marginTop: 4, marginInlineStart: 40, marginInlineEnd: 20 }}>
               <div className="shrink-0" style={{ marginTop: 4 }}>
                 <Dot big={false} ok={note.ok} />
               </div>
-              <span className="block font-light min-w-0" style={{ marginLeft: 6, fontSize: 12, lineHeight: "18px", color: C.ring }}>
+              <span className="block font-light min-w-0" style={{ marginInlineStart: 6, fontSize: 12, lineHeight: "18px", color: C.ring }}>
                 {note.text}
               </span>
             </div>
@@ -760,7 +760,7 @@ export function WayCard({
       onClick={onClick}
       whileTap={onClick ? { scale: 0.985 } : undefined}
       className="shrink-0 cursor-pointer"
-      style={{ marginTop: 16, marginLeft: 20, width: fill(20) }}
+      style={{ marginTop: 16, marginInlineStart: 20, width: fill(20) }}
     >
       <Box w="100%" h={188} radius={15} fill={C.card} stroke={C.purple} strokeAlign="center" className="flex flex-col">
         <Box
@@ -770,7 +770,7 @@ export function WayCard({
           radius={8}
           fill={recommended ? C.purpleTint : "transparent"}
           className="self-end"
-          style={{ marginRight: 6, minWidth: 94, padding: "0 8px" }}
+          style={{ marginInlineEnd: 6, minWidth: 94, padding: "0 8px" }}
         >
           {recommended && (
             <Txt center size={11} color={C.purple} mt={gapTo(0, 15, 11)} data-pw={`${testId}-recommended`}>

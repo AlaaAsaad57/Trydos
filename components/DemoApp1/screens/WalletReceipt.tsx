@@ -58,7 +58,9 @@ export default function WalletReceipt({
     type: `${t("receive")} | ${t("Cash Deposit")}`,
     status: t("succeeded"),
     sender: WALLET_RECEIPT.sender,
-    receiver: `${WALLET_RECEIPT.receiver} ${t("wallet")} ${WALLET_RECEIPT.code}`,
+    // The phone number between U+2066 (LRI) and U+2069 (PDI): a left-to-right
+    // run of its own, so in RTL its "+" stays in front of the digits.
+    receiver: `⁦${WALLET_RECEIPT.receiver}⁩ ${t("wallet")} ${WALLET_RECEIPT.code}`,
   };
   return (
     <AnimatePresence>
@@ -98,7 +100,7 @@ export default function WalletReceipt({
               className="flex flex-col shrink-0"
               style={{
                 marginTop: 149 - 50,
-                marginLeft: 12,
+                marginInlineStart: 12,
                 width: fill(12),
                 height: 568,
                 borderRadius: 50,
@@ -135,7 +137,7 @@ export default function WalletReceipt({
                   className="shrink-0"
                   style={{
                     marginTop: 277 - textBottom(255, 40),
-                    marginLeft: fromCentre(180 - 12, 406),
+                    marginInlineStart: fromCentre(180 - 12, 406),
                     width: 69.72,
                     height: 69.72,
                   }}
@@ -146,7 +148,7 @@ export default function WalletReceipt({
                 <Icon
                   name="receiptQr"
                   mt={277 - textBottom(255, 40)}
-                  style={{ marginLeft: fromCentre(180 - 12, 406) }}
+                  style={{ marginInlineStart: fromCentre(180 - 12, 406) }}
                 />
               )}
               <Txt
@@ -165,7 +167,7 @@ export default function WalletReceipt({
                 className="flex shrink-0"
                 style={{
                   marginTop: 383 - textBottom(367, 16),
-                  marginLeft: 12,
+                  marginInlineStart: 12,
                   width: fill(12),
                 }}
               >
@@ -183,7 +185,7 @@ export default function WalletReceipt({
               </div>
               <div
                 className="flex shrink-0"
-                style={{ marginTop: 4, marginLeft: 12, width: fill(12) }}
+                style={{ marginTop: 4, marginInlineStart: 12, width: fill(12) }}
               >
                 <Cell
                   w={252}
@@ -206,7 +208,7 @@ export default function WalletReceipt({
               </div>
               <div
                 className="flex shrink-0"
-                style={{ marginTop: 4, marginLeft: 12, width: fill(12) }}
+                style={{ marginTop: 4, marginInlineStart: 12, width: fill(12) }}
               >
                 <Cell w={382} label={t("Sender")} testId="sender">
                   {receipt.sender}
@@ -214,7 +216,7 @@ export default function WalletReceipt({
               </div>
               <div
                 className="flex shrink-0"
-                style={{ marginTop: 4, marginLeft: 12, width: fill(12) }}
+                style={{ marginTop: 4, marginInlineStart: 12, width: fill(12) }}
               >
                 <Cell w={382} label={t("Receiver")} testId="receiver">
                   {receipt.receiver}
@@ -234,7 +236,7 @@ export default function WalletReceipt({
                 className="flex items-start shrink-0"
                 style={{
                   marginTop: 664 - (625 + 25),
-                  marginLeft: fromCentre(145 - 12, 406),
+                  marginInlineStart: fromCentre(145 - 12, 406),
                 }}
               >
                 {/* The slot runs from one label's start to the next: 252 - 145. */}
@@ -298,7 +300,7 @@ function Cell({
       fill={C.card}
       data-pw={`demo-wallet-receipt-${testId}`}
       className="flex flex-col"
-      style={{ flex: `${w} 1 0px`, minWidth: 0, paddingLeft: 12 }}
+      style={{ flex: `${w} 1 0px`, minWidth: 0, paddingInlineStart: 12 }}
     >
       <div className="flex items-start shrink-0" style={{ marginTop: 8 }}>
         <Txt size={11} color={C.grey}>
@@ -307,7 +309,7 @@ function Cell({
         {marks && (
           <div
             className="flex items-start shrink-0"
-            style={{ marginLeft: "auto", marginRight: 12 }}
+            style={{ marginInlineStart: "auto", marginInlineEnd: 12 }}
           >
             {marks.map((mark, i) => (
               <Icon key={mark} name={mark} ml={i === 0 ? 0 : 4} />
@@ -350,7 +352,7 @@ function Action({
     >
       <Icon
         name={icon}
-        style={off > 0 ? { marginLeft: off * 2 } : { marginRight: -off * 2 }}
+        style={off > 0 ? { marginInlineStart: off * 2 } : { marginInlineEnd: -off * 2 }}
       />
       <Txt size={11} mt={gapTo(664 + 20, 701, 11)}>
         {label}

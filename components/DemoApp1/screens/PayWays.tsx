@@ -48,9 +48,9 @@ export default function PayWays({
           key={way.id}
           className="flex flex-col shrink-0"
           style={{
-            marginLeft: i === 0 ? 20 : 8,
+            marginInlineStart: i === 0 ? 20 : 8,
             // The row ends 20 px after the last tile, as it starts.
-            marginRight: i === WALLET_CASH_IN_WAYS.length - 1 ? 20 : 0,
+            marginInlineEnd: i === WALLET_CASH_IN_WAYS.length - 1 ? 20 : 0,
           }}
         >
           <motion.button

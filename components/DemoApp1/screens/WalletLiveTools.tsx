@@ -214,7 +214,7 @@ function MethodsSheet({ open, onClose }: { open: boolean; onClose: () => void })
     >
       <div
         className="flex shrink-0"
-        style={{ marginTop: 24, marginLeft: 20, width: fill(20) }}
+        style={{ marginTop: 24, marginInlineStart: 20, width: fill(20) }}
       >
         <Tab
           chosen={direction === "cash_in"}
@@ -371,11 +371,11 @@ function HistorySheet({ open, onClose }: { open: boolean; onClose: () => void })
             background: C.card,
           }}
         >
-          <div className="flex flex-col shrink-0" style={{ marginLeft: 12 }}>
+          <div className="flex flex-col shrink-0" style={{ marginInlineStart: 12 }}>
             <Icon name={lineLook("cash_out").icon} mt={8} />
             <Icon name="arrowUp" mt={28 - (8 + 16)} ml={1} />
           </div>
-          <div className="flex flex-col shrink-0" style={{ marginLeft: 8 }}>
+          <div className="flex flex-col shrink-0" style={{ marginInlineStart: 8 }}>
             <Txt size={13} weight="medium" mt={gapTo(0, 21, 13)}>
               {t(lineLook("cash_out").title)}
             </Txt>
@@ -384,7 +384,7 @@ function HistorySheet({ open, onClose }: { open: boolean; onClose: () => void })
               {` | ${item.reference}`}
             </Txt>
           </div>
-          <div className="flex flex-col items-end shrink-0 ml-auto" style={{ marginRight: 12 }}>
+          <div className="flex flex-col items-end shrink-0 ms-auto" style={{ marginInlineEnd: 12 }}>
             <Txt size={13} weight="light" mt={gapTo(0, 21, 13)} style={{ whiteSpace: "pre" }}>
               <span className="font-medium">{formatAmount(item.amount)}</span>
               {` ${item.currency_code === "USD" ? "$" : item.currency_code}`}
@@ -645,7 +645,7 @@ function ChangePinSheet({ open, onClose }: { open: boolean; onClose: () => void 
               disabled={busy}
               onClick={forgot}
               className="shrink-0 self-start cursor-pointer"
-              style={{ marginTop: 20, marginLeft: 40, fontSize: 12, color: C.blue }}
+              style={{ marginTop: 20, marginInlineStart: 40, fontSize: 12, color: C.blue }}
             >
               {t("Forgot your PIN?")}
             </button>

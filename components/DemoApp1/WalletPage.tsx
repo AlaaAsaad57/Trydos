@@ -9,6 +9,7 @@ import { NavCtx } from "./screenNav";
 import DemoKeyboard from "./keyboard/DemoKeyboard";
 import WalletScreen from "./screens/WalletScreen";
 import { WalletLiveProvider } from "./walletLive";
+import WalletDir from "./WalletDir";
 import { useAppStore } from "store";
 
 /**
@@ -93,9 +94,11 @@ export default function WalletPage({
           style={{ maxWidth: PAGE_MAX, minHeight: "100dvh", overflowX: "clip" }}
         >
           {verified && (
-            <WalletLiveProvider>
-              <WalletScreen />
-            </WalletLiveProvider>
+            <WalletDir>
+              <WalletLiveProvider>
+                <WalletScreen />
+              </WalletLiveProvider>
+            </WalletDir>
           )}
         </div>
         <DemoKeyboard locale={locale} t={t} />

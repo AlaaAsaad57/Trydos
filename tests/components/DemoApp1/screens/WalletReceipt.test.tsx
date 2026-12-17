@@ -53,6 +53,15 @@ describe("the receipt on /demo", () => {
     expect(card, "the demo receipt lost its type").toContain("receive | Cash Deposit");
     expect(document.querySelector('[data-icon="receiptQr"]'), "the demo receipt lost its drawn QR").not.toBeNull();
   });
+
+  it("keeps the receiver's phone number left to right, so its + stays in front in RTL", () => {
+    render(<WalletReceipt open onClose={() => {}} />);
+    const receiver = cell("receiver")?.textContent ?? "";
+    // U+2066 (LRI) … U+2069 (PDI): the number is its own left-to-right run.
+    expect(receiver, "the receiver's phone number is not isolated left to right, so RTL puts its + at the end").toMatch(
+      /⁦\+\d+⁩/,
+    );
+  });
 });
 
 describe("the receipt of the real wallet", () => {
