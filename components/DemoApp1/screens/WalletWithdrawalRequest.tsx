@@ -160,11 +160,13 @@ export function RequestCode({
         </div>
 
         {/* The boxes keep their size: the row is 390 wide at x 20, so it
-            stays on the screen's centre. */}
+            stays on the screen's centre. A code is typed left to right,
+            also in an RTL wallet. */}
         <div
+          dir="ltr"
           className="shrink-0"
           style={{
-            marginInlineStart: fromCentre(20, 430),
+            marginLeft: fromCentre(20, 430),
             marginTop: 502 - (412 + 14),
           }}
         >

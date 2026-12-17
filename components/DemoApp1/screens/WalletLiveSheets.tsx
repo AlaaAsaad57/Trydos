@@ -239,8 +239,10 @@ export function Boxes({
     <div
       key={id}
       data-pw={`wallet-flow-boxes-${id}`}
+      // A code is typed left to right, also in an RTL wallet.
+      dir="ltr"
       className="shrink-0"
-      style={{ marginInlineStart: fromCentre(20, 430), marginTop: 28 }}
+      style={{ marginLeft: fromCentre(20, 430), marginTop: 28 }}
     >
       <RdbPinInputs
         value={value}
