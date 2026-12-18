@@ -1551,6 +1551,7 @@ export function SheetButton({
   stroke,
   dash,
   onClick,
+  disabled = false,
   testId,
 }: {
   mt?: number;
@@ -1561,19 +1562,22 @@ export function SheetButton({
   stroke?: string;
   dash?: string;
   onClick?: () => void;
+  /** The button cannot be used: no tap, no press animation. */
+  disabled?: boolean;
   testId: string;
 }) {
   return (
     <motion.button
       type="button"
       data-pw={testId}
-      onClick={onClick}
+      onClick={disabled ? undefined : onClick}
+      disabled={disabled}
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       transition={{ duration: 0.2 }}
-      whileTap={{ scale: 0.98 }}
-      className="relative flex flex-col shrink-0 cursor-pointer"
+      whileTap={disabled ? undefined : { scale: 0.98 }}
+      className={`relative flex flex-col shrink-0 ${disabled ? "cursor-default" : "cursor-pointer"}`}
       style={{
         marginTop: mt,
         marginInlineStart: 20,

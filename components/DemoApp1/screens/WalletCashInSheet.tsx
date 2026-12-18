@@ -811,8 +811,10 @@ function Rdb({
                 label={
                   <WithBank text={t("Connect & request from your {bank}")} />
                 }
-                // – 32 draws the button dark; it starts the top-up once an amount is typed.
-                fill={C.inkSoft}
+                // – 32 draws the button dark. In the real wallet it is grey and
+                // inactive until an amount is typed, like DarkButton.
+                fill={live && !canSend ? C.hint : C.inkSoft}
+                disabled={!!live && !canSend}
                 onClick={
                   canSend ? () => live.topUp(amount, balance.currency) : undefined
                 }

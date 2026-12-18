@@ -40,6 +40,18 @@ describe("From My rdb in the real wallet", () => {
     expect(q("wallet-cash-in-bank-account"), "the hand-built rdb Account row is still there").toBeNull();
   });
 
+  it("keeps Connect & Request inactive until an amount is typed", async () => {
+    const live = fakeLive();
+    await openFromMyRdb(live);
+    const button = () => q("demo-wallet-cash-in-connect") as HTMLButtonElement;
+    expect(button().disabled, "with an empty amount, Connect & Request must be inactive").toBe(true);
+    await act(async () => fireEvent.click(button()));
+    expect(live.topUp, "a tap with an empty amount must not ask the core backend for a top-up").not.toHaveBeenCalled();
+    const input = q("demo-wallet-cash-in-amount-input") as HTMLInputElement;
+    await act(async () => fireEvent.change(input, { target: { value: "5" } }));
+    expect(button().disabled, "once an amount is typed, Connect & Request must be active").toBe(false);
+  });
+
   it("tops up the EUR card in EUR", async () => {
     const [eur] = toCards(
       [
