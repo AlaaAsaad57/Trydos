@@ -165,6 +165,8 @@ When in doubt, stop and ask the Workflow Owner.
 
 **Read `docs/claude/workflow-governance.md` before you work on any `_specs/<ticket>/` item or any `/wf:*` stage.** It holds the stages, hard stops, forbidden actions, review gates and small-change rules. Do not edit it; it is a copy of the `wf` plugin text.
 
+**Read `docs/claude/ticket-docs-writing.md` before you write or change any `_specs/<ticket>/` doc.** It says how to write each section as a short reel in the `wf` shape, and how to explain the work in chat after each stage.
+
 **Mission.** This repository hosts the Trydos storefront — a multilingual
 e-commerce / live-shopping web app (Next.js App Router, two backends: the
 **gateway** and the **core** backend). The mission of the engineering workflow is
