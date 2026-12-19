@@ -276,6 +276,15 @@ const REVIEWED: Record<string, string> = {
     "path. In reach through the same hashKey / normalizeIp import as the cookie " +
     "read above; no cached reader calls it.",
 
+  "serverRequests/radis/index.ts -> Date.now()":
+    "serverRequests/radis/index.ts, inside checkCacheMemory: the memory guard " +
+    "asks whether its last Redis memory reading is 5 seconds old. In reach " +
+    "because serverRequests/cached/currency.ts calls getGatewayCurrency, which " +
+    "stores the rate with StoreCurrency, and StoreCurrency asks the guard. Safe: " +
+    "the value only decides whether a cache write is skipped and when memory is " +
+    "read again. It stays in a module variable and never enters the data a " +
+    "cached reader returns, so nothing can freeze into a cached response.",
+
   "utils/cookies/server-cookie-manager.ts -> cookies()":
     "utils/cookies/server-cookie-manager.ts:30, inside getCookieServer. In reach " +
     "only because otpIdentity.ts imports it for the OTP helpers above. The " +

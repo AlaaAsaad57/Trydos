@@ -57,6 +57,9 @@ const fake = vi.hoisted(() => {
     // ever touch this object.
     get: vi.fn(),
     getBuffer: vi.fn(),
+    // The memory guard's reading. By default: no memory limit, so cache
+    // writes go on and every other block in this file is unaffected.
+    info: vi.fn(async () => "# Memory\r\nused_memory:1000\r\nmaxmemory:0\r\n"),
     set: vi.fn(),
     incr: vi.fn(),
     expire: vi.fn(),
@@ -116,6 +119,7 @@ vi.mock("utils/serverErrorReporter", () => ({
 import {
   fixedWindowRateLimit,
   flushOtpLimitsAction,
+  forgetCacheMemoryState,
   getCachedVector,
   getCurrencyFromCache,
   GetFromRedis,
@@ -564,6 +568,195 @@ describe("the vector cache (4-byte numbers)", () => {
     await expect(setCachedVector("vec", vector, 60), "a failed write threw").resolves.toBeUndefined();
     expect(reportedTypes(), "the failed read was not reported").toContain("redis getCachedVector failed");
     expect(reportedTypes(), "the failed write was not reported").toContain("redis setCachedVector failed");
+  });
+});
+
+describe("the memory guard for cache writes", () => {
+  // Redis memory limit in the readings below: 1,000,000 bytes, so 1% = 10,000.
+  const MAX = 1_000_000;
+  const reading = (usedPercent: number, max = MAX) =>
+    `# Memory\r\nused_memory:${Math.round((usedPercent / 100) * max)}\r\n` +
+    `used_memory_human:1M\r\nmaxmemory:${max}\r\nmaxmemory_policy:noeviction\r\n`;
+  const vector = Array.from({ length: 768 }, () => 0.01);
+  let clock = 1_000_000;
+
+  /** Let the memory read that the last write started finish. */
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  /** Put the guard on a reading: one write starts the read, then 5 s pass. */
+  const readMemory = async (text: string) => {
+    fake.client.info.mockResolvedValueOnce(text);
+    clock += 5000;
+    await RedisSet("warm-up", 1, 10);
+    await settle();
+    fake.client.set.mockClear();
+  };
+
+  /** Which of the three cache writers reached Redis. */
+  const cacheWritesThatHappened = async () => {
+    fake.client.set.mockClear();
+    await RedisSet("product", { a: 1 }, 120);
+    await StoreCurrency("sy", { rate: 1 });
+    await setCachedVector("vec", vector, 600);
+    return fake.client.set.mock.calls.map((call) => call[0]);
+  };
+
+  const guardReports = () =>
+    LogServerError.mock.calls
+      .map((call: any[]) => call[0])
+      .filter((report: any) => /^cache writes (paused|resumed)/.test(report?.type ?? ""));
+
+  beforeEach(() => {
+    forgetCacheMemoryState();
+    vi.spyOn(Date, "now").mockImplementation(() => clock);
+    fake.client.set.mockReset().mockResolvedValue("OK");
+    fake.client.info.mockClear();
+    fake.client.incr.mockReset().mockResolvedValue(1);
+    fake.client.ttl.mockReset().mockResolvedValue(60);
+    fake.client.expire.mockReset();
+  });
+
+  afterEach(() => {
+    forgetCacheMemoryState();
+    vi.mocked(Date.now).mockRestore();
+  });
+
+  it("above the line, cache writes are skipped without an error", async () => {
+    await readMemory(reading(75));
+
+    await expect(cacheWritesThatHappened(), "a cache write reached Redis above the line").resolves.toEqual([]);
+    expect(reportedTypes(), "a skipped write was reported as a failure").not.toContain("redis RedisSet failed");
+  });
+
+  it("above the line, limits, the OTP guard and deletes still run", async () => {
+    await readMemory(reading(99));
+    fake.client.eval.mockResolvedValueOnce([0, 60]);
+    const del = vi.fn(async () => 1);
+
+    await fixedWindowRateLimit("rl", 3, 60);
+    await otpRateLimit({ sid: SID, ip: IP, phone: PHONE });
+    await withStandIn("del", del, () => removeRedis("k"));
+
+    expect(fake.client.incr, "a rate-limit counter was skipped above the line").toHaveBeenCalledWith("rl");
+    expect(fake.client.eval, "the OTP guard was skipped above the line").toHaveBeenCalled();
+    expect(del, "a delete was skipped above the line").toHaveBeenCalledWith("k");
+  });
+
+  it("below the line, with no memory limit, or with a failed memory read, cache writes happen", async () => {
+    await readMemory(reading(50));
+    expect(await cacheWritesThatHappened(), "a cache write was skipped below the line").toEqual([
+      "product",
+      "currency-sy",
+      "vec",
+    ]);
+
+    await readMemory("# Memory\r\nused_memory:990000\r\nmaxmemory:0\r\n");
+    expect(await cacheWritesThatHappened(), "a cache write was skipped with no memory limit").toHaveLength(3);
+
+    fake.client.info.mockRejectedValueOnce(new Error("NOPERM"));
+    clock += 5000;
+    await RedisSet("warm-up", 1, 10);
+    await settle();
+    expect(await cacheWritesThatHappened(), "a cache write was skipped after a failed memory read").toHaveLength(3);
+    fake.client.info.mockRejectedValueOnce(new Error("NOPERM"));
+    clock += 5000;
+    await RedisSet("warm-up", 1, 10);
+    await settle();
+    expect(
+      reportedTypes().filter((type) => type === "redis memory read failed: cache writes go on"),
+      "a failed memory read was not reported exactly once",
+    ).toHaveLength(1);
+  });
+
+  it("the line is 70% by default, moves with the env value, ignores a bad value; on the line counts as above", async () => {
+    await readMemory(reading(69.9));
+    expect(await cacheWritesThatHappened(), "at 69.9% a non-vector cache write was skipped").toEqual([
+      "product",
+      "currency-sy",
+    ]);
+    forgetCacheMemoryState();
+    await readMemory(reading(70));
+    expect(await cacheWritesThatHappened(), "exactly on the 70% line a cache write happened").toEqual([]);
+
+    for (const bad of ["", "abc", "0", "150"]) {
+      vi.stubEnv("CACHE_PAUSE_AT_MEMORY_PERCENT", bad);
+      forgetCacheMemoryState();
+      await readMemory(reading(70));
+      expect(await cacheWritesThatHappened(), `the value ${JSON.stringify(bad)} did not mean 70%`).toEqual([]);
+    }
+
+    vi.stubEnv("CACHE_PAUSE_AT_MEMORY_PERCENT", "80");
+    forgetCacheMemoryState();
+    await readMemory(reading(75));
+    expect(await cacheWritesThatHappened(), "with the line at 80%, 75% skipped a non-vector write").toEqual([
+      "product",
+      "currency-sy",
+    ]);
+    forgetCacheMemoryState();
+    await readMemory(reading(80));
+    expect(await cacheWritesThatHappened(), "with the line at 80%, 80% did not skip").toEqual([]);
+  });
+
+  it("vectors pause 10 points under the line; the other caches keep writing", async () => {
+    await readMemory(reading(59.9));
+    expect(await cacheWritesThatHappened(), "at 59.9% a write was skipped").toHaveLength(3);
+    await readMemory(reading(60));
+    expect(
+      await cacheWritesThatHappened(),
+      "at 60% (line 70 minus 10) the vector was written, or another cache was skipped",
+    ).toEqual(["product", "currency-sy"]);
+  });
+
+  it("many writes in 5 s cause one memory read; a write does not wait for a slow memory read", async () => {
+    fake.client.info.mockImplementationOnce(() => new Promise(() => {}));
+    clock += 5000;
+
+    const writes = Array.from({ length: 100 }, (_, i) => RedisSet(`k${i}`, i, 10));
+    await expect(
+      Promise.race([Promise.all(writes).then(() => "done"), new Promise((r) => setTimeout(() => r("waited"), 200))]),
+      "a cache write waited for the memory read",
+    ).resolves.toBe("done");
+    clock += 4999;
+    await RedisSet("one-more", 1, 10);
+    expect(fake.client.info, "100 writes while one read was on its way sent more than one memory read").toHaveBeenCalledTimes(1);
+
+    clock += 1;
+    await RedisSet("after-5-s", 1, 10);
+    expect(fake.client.info, "no new memory read after 5 s").toHaveBeenCalledTimes(2);
+  });
+
+  it("one report going above, none while above, one going back under the resume point; numbers only", async () => {
+    await readMemory(reading(75));
+    const paused = guardReports();
+    expect(paused.map((r: any) => r.cacheKind), "going above did not give one report per cache kind").toEqual([
+      "vectors",
+      "other caches",
+    ]);
+
+    await readMemory(reading(80));
+    await readMemory(reading(67));
+    expect(guardReports(), "staying above, or under the line but over the resume point, sent a report").toHaveLength(2);
+    expect(await cacheWritesThatHappened(), "at 67% (over the 65% resume point) a cache write happened").toEqual([]);
+
+    await readMemory(reading(64));
+    const resumed = guardReports().slice(2);
+    expect(resumed.map((r: any) => [r.type, r.cacheKind]), "going under 65% did not give one resume report").toEqual([
+      ["cache writes resumed: Redis memory went under the line", "other caches"],
+    ]);
+    for (const report of guardReports()) {
+      const { type, cacheKind, ...numbers } = report;
+      expect(Object.keys(numbers).sort(), "a guard report holds more than the memory numbers").toEqual([
+        "maxBytes",
+        "pauseAtPercent",
+        "resumeBelowPercent",
+        "usedBytes",
+        "usedPercent",
+      ]);
+      expect(
+        Object.values(numbers).every((value) => typeof value === "number"),
+        "a guard report holds something other than numbers",
+      ).toBe(true);
+    }
   });
 });
 
