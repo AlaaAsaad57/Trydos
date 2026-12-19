@@ -12,7 +12,7 @@ created_at: 2026-12-19
 updated_at: 2026-12-19
 links:
   clickup: ""
-  github: ""
+  github: "https://github.com/AlaaAsaad57/Trydos/pull/155"
 ---
 
 # Ticket Record — redis-ready-for-1m-users
