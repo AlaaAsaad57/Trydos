@@ -295,6 +295,61 @@ describe("GetGlobalProduct", () => {
     ).toHaveBeenCalledWith(recordKey, product);
   });
 
+  it("country SY, sy, ' sy ' and an encoded or plain name use one cache entry; the backend request keeps the raw values", async () => {
+    // One product, four ways to ask for it: the web sends "sy" and may send
+    // the name encoded; the mobile app sends the country header as it gets it.
+    const plain = "Roman\u00e9e-293";
+    const encoded = "Roman%C3%A9e-293";
+    const cleanSlugKey = `product-slug:${plain}:en:sy`;
+    const cleanRecordKey = "product-id-1001-sy-en-global";
+    const variants = [
+      { slug: plain, country: "sy" },
+      { slug: plain, country: "SY" },
+      { slug: encoded, country: " sy " },
+      { slug: encoded, country: "SY" },
+    ];
+    const { GetGlobalProduct } = await load();
+
+    for (const variant of variants) {
+      cacheSpies.GetFromRedis.mockReset();
+      cacheSpies.RedisGet.mockReset();
+      cacheSpies.RedisSet.mockReset();
+      fetchServerData.mockReset();
+      const label = `slug ${JSON.stringify(variant.slug)} with country ${JSON.stringify(variant.country)}`;
+
+      // The read side: every variant looks up the one clean entry.
+      cacheSpies.GetFromRedis.mockResolvedValueOnce("1001" as any);
+      cacheSpies.RedisGet.mockResolvedValueOnce(buildGlobalProduct() as any);
+      await GetGlobalProduct({ ...variant, language: "en" });
+      expect(cacheSpies.GetFromRedis, `${label} did not read the shared entry`).toHaveBeenCalledWith(cleanSlugKey);
+      expect(cacheSpies.RedisGet, `${label} did not read the shared record`).toHaveBeenCalledWith(
+        `${cleanRecordKey}`,
+      );
+
+      // The write side: every variant fills the one clean entry, and the
+      // backend still gets exactly what the caller sent.
+      const product = buildGlobalProduct();
+      cacheSpies.GetFromRedis.mockResolvedValueOnce(null as any);
+      fetchServerData.mockResolvedValueOnce({ data: { data: product } } as any);
+      await GetGlobalProduct({ ...variant, language: "en" });
+      expect(cacheSpies.RedisSet, `${label} did not write the shared slug entry`).toHaveBeenCalledWith(
+        cleanSlugKey,
+        1001,
+      );
+      expect(cacheSpies.RedisSet, `${label} did not write the shared record`).toHaveBeenCalledWith(
+        cleanRecordKey,
+        product,
+      );
+      const request = (fetchServerData.mock.calls as any[][])[0]?.[0];
+      expect(request?.url, `${label}: the backend did not get the name as the caller sent it`).toMatch(
+        new RegExp(`/web/product/globalDetails/${variant.slug.replace(/[%]/g, "%")}$`),
+      );
+      expect(request?.headers?.country, `${label}: the backend did not get the country as the caller sent it`).toBe(
+        variant.country,
+      );
+    }
+  });
+
   it("AC-8 sends a guest to the gateway", async () => {
     cacheSpies.GetFromRedis.mockResolvedValueOnce(null as any);
     fetchServerData.mockResolvedValueOnce({
@@ -411,6 +466,23 @@ describe("GetProductPriceQtyDetails", () => {
       fetchServerData,
       "the price payload was already cached, but a backend was asked anyway",
     ).not.toHaveBeenCalled();
+  });
+
+  it("country SY and an encoded name share the price entry with sy and the plain name", async () => {
+    const payload = buildQtyPriceProduct();
+    cacheSpies.GetFromRedis.mockResolvedValueOnce(null as any);
+    fetchServerData.mockResolvedValueOnce({ data: { data: payload } } as any);
+
+    const { GetProductPriceQtyDetails } = await load();
+    await GetProductPriceQtyDetails({ slug: "Roman%C3%A9e-293", country: "SY", language: "en" });
+
+    expect(cacheSpies.GetFromRedis, "the price read did not use the shared entry").toHaveBeenCalledWith(
+      "product-slug:Roman\u00e9e-293:en:sy",
+    );
+    expect(
+      (cacheSpies.RedisSet.mock.calls as any[][]).map(([key]) => key),
+      "the price write did not use the shared entries",
+    ).toEqual(["product-slug:Roman\u00e9e-293:en:sy", `product-id-${(payload as any).id}-sy-en-qtyPrices`]);
   });
 
   it("AC-11 keeps price, offer price, variants and available quantity on a fresh read", async () => {
@@ -638,6 +710,17 @@ describe("GetProductMeta", () => {
       metaWrite?.[2],
       `the metadata got its own cache lifetime (${metaWrite?.[2]} s) instead of the product details' default`,
     ).toBeUndefined();
+  });
+
+  it("country SY and an encoded name share the metadata entry with sy and the plain name", async () => {
+    cacheSpies.RedisGet.mockResolvedValueOnce({ title: "Cached Title" } as any);
+
+    const { GetProductMeta } = await load();
+    await GetProductMeta({ ...args, slug: "Roman%C3%A9e-293", country: "SY" });
+
+    expect(cacheSpies.RedisGet, "the metadata read did not use the shared entry").toHaveBeenCalledWith(
+      "product-meta-v2-Roman\u00e9e-293-en-sy",
+    );
   });
 
   it("AC-19 serves cached metadata without asking the backend", async () => {

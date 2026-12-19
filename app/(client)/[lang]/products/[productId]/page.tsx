@@ -1,5 +1,4 @@
 import { lang as langParam } from "next/root-params";
-import { RedisSet } from "serverRequests/radis";
 import {
   GetGlobalProduct,
   GetProductMeta,
@@ -41,8 +40,6 @@ export async function generateMetadata({ params, searchParams }): Promise<Metada
       // @ts-ignore
       throw new Error(metaData?.error ?? metaData);
     }
-    RedisSet(`${Params.productId}-${lang}`, JSON.stringify(metaData));
-
     return metaData;
 
 

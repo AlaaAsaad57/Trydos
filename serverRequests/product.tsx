@@ -145,6 +145,24 @@ export async function GetCountries({ language, country }) {
   return response?.data?.data?.countries || [];
 }
 
+// The name parts of a product's cache entries, so one product has one entry
+// per language and country, however the caller wrote them. The web sends the
+// country in lower case and may send the name encoded (`Roman%C3%A9e`); the
+// mobile app sends the country header as it gets it (`SY`). Without this, each
+// form filled its own copy of the same product.
+// Only the cache names use these. The backend request keeps the caller's raw
+// values (staging check 2026-12-19: both backends answer SY, sy, Sy, " sy " and
+// the encoded and plain name the same).
+function productCacheParts(slug: unknown, country: unknown) {
+  let name = String(slug);
+  try {
+    name = decodeURIComponent(name);
+  } catch {
+    // Not a valid encoding (a bare "%"): keep the name as it is.
+  }
+  return { name, country: String(country).trim().toLowerCase() };
+}
+
 export async function GetGlobalProduct({
   slug,
   country,
@@ -152,16 +170,15 @@ export async function GetGlobalProduct({
   noCache = false,
 }): Promise<ProdutGlobalData> {
   try {
-    const slugKey = `product-slug:${String(slug)}:${String(language)}:${String(
-      country,
-    )}`;
+    const cacheName = productCacheParts(slug, country);
+    const slugKey = `product-slug:${cacheName.name}:${String(language)}:${cacheName.country}`;
     let start = process.hrtime.bigint();
     // When noCache is set the Redis read is skipped and the data is fetched
     // fresh from the Go backend (the write-back below still keeps the cache warm
     // for other consumers such as the web product page).
     if (!noCache) {
       let productId = await GetFromRedis(slugKey);
-      let cacheKey = `product-id-${productId}-${country}-${language}`;
+      let cacheKey = `product-id-${productId}-${cacheName.country}-${language}`;
       if (productId) {
         let cachedProductData = await RedisGet(`${cacheKey}-global`);
         if (cachedProductData) {
@@ -188,7 +205,7 @@ export async function GetGlobalProduct({
     if (freshGlobalData.data?.data?.id) {
       RedisSet(slugKey, freshGlobalData.data.data?.id);
       RedisSet(
-        `product-id-${freshGlobalData.data.data?.id}-${country}-${language}-global`,
+        `product-id-${freshGlobalData.data.data?.id}-${cacheName.country}-${language}-global`,
         freshGlobalData.data.data,
       );
     }
@@ -224,12 +241,11 @@ export async function GetProductPriceQtyDetails({
 }): Promise<QtyProductData> {
   try {
     let start = process.hrtime.bigint();
-    const slugKey = `product-slug:${String(slug)}:${String(language)}:${String(
-      country,
-    )}`;
+    const cacheName = productCacheParts(slug, country);
+    const slugKey = `product-slug:${cacheName.name}:${String(language)}:${cacheName.country}`;
     if (!noCache) {
       let productId = await GetFromRedis(slugKey);
-      let cacheKey = `product-id-${productId}-${country}-${language}`;
+      let cacheKey = `product-id-${productId}-${cacheName.country}-${language}`;
       if (productId) {
         let cachedProductData = await RedisGet(`${cacheKey}-qtyPrices`);
         if (cachedProductData) {
@@ -254,7 +270,7 @@ export async function GetProductPriceQtyDetails({
     if (freshQtyPricesData.data?.data?.id) {
       RedisSet(slugKey, freshQtyPricesData.data.data?.id);
       RedisSet(
-        `product-id-${freshQtyPricesData.data.data?.id}-${country}-${language}-qtyPrices`,
+        `product-id-${freshQtyPricesData.data.data?.id}-${cacheName.country}-${language}-qtyPrices`,
         freshQtyPricesData.data.data,
       );
     }
@@ -283,7 +299,8 @@ export async function GetProductMeta({
   searchParams,
 }) {
   try {
-    let cacheKey = `product-meta-v2-${slug}-${language}-${country}`;
+    const cacheName = productCacheParts(slug, country);
+    let cacheKey = `product-meta-v2-${cacheName.name}-${language}-${cacheName.country}`;
     let cachedMeta = await RedisGet(cacheKey);
     if (cachedMeta) {
       return { ...cachedMeta, metaFromRedis: true };
