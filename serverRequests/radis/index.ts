@@ -116,11 +116,18 @@ export async function GetFromRedis(key) {
 // ---------------------------------------------------------------------------
 // Generic fixed-window rate limiter (Node runtime only).
 // ---------------------------------------------------------------------------
-// Atomic-enough counter: INCR the key, set its TTL only on first hit so the
-// window is fixed (not sliding). Used to throttle authenticated server actions
-// such as the seller-dashboard comment replies. FAILS OPEN — if Redis is down,
-// a transient outage must never lock legitimate sellers out of replying; the
-// per-action permission check is still the real security boundary.
+// INCR the key, then read its time left, then set the expiry only when the key
+// has none (TTL below 0). A new counter has none, so it starts its window. A
+// counter that lost its expiry has none too, so its next call repairs it — the
+// old "expire only when the count is 1" left such a counter blocking its
+// address for ever. A running window is never touched, so it stays fixed (not
+// sliding). Not one atomic step, and it does not need to be: if an EXPIRE is
+// ever lost, the next call repairs it.
+// Used to throttle server actions such as the seller-dashboard comment
+// replies. FAILS OPEN — if Redis is down, a transient outage must never lock
+// legitimate users out; the per-action permission check is still the real
+// security boundary. Time left 0 means "the limiter is not available", so a
+// working call always answers more than 0.
 export async function fixedWindowRateLimit(
   key: string,
   limit: number,
@@ -130,10 +137,10 @@ export async function fixedWindowRateLimit(
     if (!redis) return { allowed: true, remaining: limit, ttl: 0 };
 
     const count = await redis.incr(key);
-    if (count === 1) {
+    const ttl = await redis.ttl(key);
+    if (ttl < 0) {
       await redis.expire(key, windowSeconds);
     }
-    const ttl = await redis.ttl(key);
 
     return {
       allowed: count <= limit,
