@@ -56,6 +56,7 @@ const fake = vi.hoisted(() => {
     // Reads and counter writes for the cache helpers further down. They only
     // ever touch this object.
     get: vi.fn(),
+    getBuffer: vi.fn(),
     set: vi.fn(),
     incr: vi.fn(),
     expire: vi.fn(),
@@ -115,6 +116,7 @@ vi.mock("utils/serverErrorReporter", () => ({
 import {
   fixedWindowRateLimit,
   flushOtpLimitsAction,
+  getCachedVector,
   getCurrencyFromCache,
   GetFromRedis,
   getKeys,
@@ -122,6 +124,7 @@ import {
   RedisGet,
   RedisSet,
   removeRedis,
+  setCachedVector,
   StoreCurrency,
 } from "serverRequests/radis";
 
@@ -509,6 +512,58 @@ describe("the general cache helpers", () => {
     expect(await GetFromRedis("k"), "the raw value was not read").toBe("raw");
     await expect(GetFromRedis("k"), "a failed raw read was hidden").rejects.toThrow("down");
     expect(reportedTypes(), "the failed raw read was not reported").toContain("redis GetFromRedis failed");
+  });
+});
+
+describe("the vector cache (4-byte numbers)", () => {
+  // 768 numbers with many decimals, like a real unit vector.
+  const vector = Array.from({ length: 768 }, (_, i) => Math.sin(i + 1) / 27.7);
+
+  beforeEach(() => {
+    fake.client.set.mockReset().mockResolvedValue("OK");
+    fake.client.getBuffer.mockReset();
+  });
+
+  it("a vector is stored as 3,072 bytes and reads back as the same 4-byte numbers", async () => {
+    await setCachedVector("vec", vector, 86400);
+
+    const [key, bytes, mode, seconds] = fake.client.set.mock.calls[0] ?? [];
+    expect(key, "the vector was stored under another name").toBe("vec");
+    expect(Buffer.isBuffer(bytes), "the vector was not stored as raw bytes").toBe(true);
+    expect((bytes as Buffer).length, "a vector of 768 numbers is not exactly 3,072 bytes").toBe(3072);
+    expect([mode, seconds], "the vector did not get the time asked").toEqual(["EX", 86400]);
+
+    fake.client.getBuffer.mockResolvedValueOnce(bytes);
+    expect(
+      await getCachedVector("vec", 768),
+      "the bytes did not read back as the original numbers rounded to 4 bytes",
+    ).toEqual(vector.map((value) => Math.fround(value)));
+  });
+
+  it("a value of the wrong size or empty reads as null, without an error", async () => {
+    fake.client.getBuffer
+      .mockResolvedValueOnce(Buffer.alloc(3071))
+      .mockResolvedValueOnce(Buffer.from(JSON.stringify(vector)))
+      .mockResolvedValueOnce(Buffer.alloc(0))
+      .mockResolvedValueOnce(null);
+
+    expect(await getCachedVector("vec", 768), "a value one byte short was read as a vector").toBeNull();
+    expect(await getCachedVector("vec", 768), "an old JSON value was read as a vector").toBeNull();
+    expect(await getCachedVector("vec", 768), "an empty value was read as a vector").toBeNull();
+    expect(await getCachedVector("vec", 768), "a missing value was not null").toBeNull();
+    expect(reportedTypes(), "a wrong-size value was reported as a failure").not.toContain(
+      "redis getCachedVector failed",
+    );
+  });
+
+  it("a failed read is null and reported; a failed write is reported and does not throw", async () => {
+    fake.client.getBuffer.mockRejectedValueOnce(new Error("down"));
+    fake.client.set.mockRejectedValueOnce(new Error("down"));
+
+    expect(await getCachedVector("vec", 768), "a failed read was not null").toBeNull();
+    await expect(setCachedVector("vec", vector, 60), "a failed write threw").resolves.toBeUndefined();
+    expect(reportedTypes(), "the failed read was not reported").toContain("redis getCachedVector failed");
+    expect(reportedTypes(), "the failed write was not reported").toContain("redis setCachedVector failed");
   });
 });
 

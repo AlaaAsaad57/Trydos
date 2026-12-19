@@ -89,9 +89,14 @@ vi.mock("utils/server/imageEmbedding", () => ({
 const redisGet = vi.fn(async (_key: string): Promise<any> => null);
 const redisSet = vi.fn(async (..._args: any[]) => undefined);
 const rateLimit = vi.fn(async (..._args: any[]) => ({ allowed: true, remaining: 19, ttl: 60 }));
+// The vector cache goes through getCachedVector / setCachedVector; the same
+// two spies stand in for them, so a case reads one cache whichever helper the
+// code under test calls.
 vi.mock("serverRequests/radis", () => ({
   RedisGet: (...args: any[]) => redisGet(...(args as [string])),
   RedisSet: (...args: any[]) => redisSet(...args),
+  getCachedVector: (...args: any[]) => redisGet(...(args as [string])),
+  setCachedVector: (...args: any[]) => redisSet(...args),
   fixedWindowRateLimit: (...args: any[]) => rateLimit(...args),
 }));
 
@@ -1321,7 +1326,7 @@ describe("search by meaning on the listing", () => {
 
   it("AC-3 the listing reads the overlay's cached vector for the shopper's raw text, and calls the model only when it is missing", async () => {
     const crypto = await import("crypto");
-    const overlayKey = "search:text-vector:v1:" + crypto.createHash("sha1").update("a blue shirt").digest("hex");
+    const overlayKey = "search:text-vector:v2:" + crypto.createHash("sha1").update("a blue shirt").digest("hex");
     analyze.mockResolvedValue({ name: "blue shirt" });
     answers["meaning-knn"] = knnReply([21]);
     answers.listing = gridReply();
