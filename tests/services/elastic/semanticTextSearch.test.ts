@@ -22,9 +22,12 @@ vi.mock("services/elastic/elasticsearch.config", () => ({
   elasticSearchComment: {},
 }));
 vi.mock("utils/server/imageEmbedding", () => ({ embedSearchText: io.embed }));
+// The vector cache. `redisGet` answers getCachedVector(key, 768) and `redisSet`
+// records setCachedVector(key, vector, seconds); the byte form itself is tested
+// in tests/serverRequests/radis/index.test.ts.
 vi.mock("serverRequests/radis", () => ({
-  RedisGet: io.redisGet,
-  RedisSet: io.redisSet,
+  getCachedVector: io.redisGet,
+  setCachedVector: io.redisSet,
   fixedWindowRateLimit: io.rateLimit,
 }));
 vi.mock("utils/serverErrorReporter", () => ({ LogServerError: io.logServerError }));
@@ -229,7 +232,7 @@ describe("semanticTextSearch", () => {
 
     expect(io.embed, "the model did not get the cleaned text").toHaveBeenCalledWith("red dress");
     expect(io.redisSet, "the vector was not kept for a day").toHaveBeenCalledWith(
-      expect.stringMatching(/^search:text-vector:v1:/),
+      expect.stringMatching(/^search:text-vector:v2:/),
       vector,
       86400,
     );
@@ -416,7 +419,7 @@ describe("the vector step", () => {
     io.redisSet.mockImplementation(() => new Promise(() => {}));
     await expect(searchTextVector("red dress"), "the shopper waited for the Redis write").resolves.toEqual(vector);
     expect(io.redisSet, "the vector was not saved for 24 hours (Redis)").toHaveBeenCalledWith(
-      expect.stringMatching(/^search:text-vector:v1:/),
+      expect.stringMatching(/^search:text-vector:v2:/),
       vector,
       86400,
     );
@@ -448,7 +451,7 @@ describe("the vector step", () => {
 
     await vi.advanceTimersByTimeAsync(500);
     expect(io.redisSet, "a vector that arrived after the deadline was not saved (Redis)").toHaveBeenCalledWith(
-      expect.stringMatching(/^search:text-vector:v1:/),
+      expect.stringMatching(/^search:text-vector:v2:/),
       vector,
       86400,
     );

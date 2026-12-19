@@ -86,6 +86,41 @@ export async function RedisSet(key, value, ttl?: number) {
     LogServerError({ error, type: "redis RedisSet failed", key }, "/");
   }
 }
+// A search or photo vector is stored as raw bytes: 4 bytes per number
+// (float32, little-endian). As JSON text, 768 numbers took about 16.1 KB; as
+// bytes they take 3,072. The search engine reads a query vector as float32
+// anyway, so the 4-byte copy gives it the same numbers.
+const VECTOR_BYTES_PER_NUMBER = 4;
+
+export async function setCachedVector(key: string, numbers: number[], seconds: number) {
+  try {
+    const bytes = Buffer.alloc(numbers.length * VECTOR_BYTES_PER_NUMBER);
+    // One number at a time, so the bytes never depend on memory alignment.
+    numbers.forEach((value, index) => bytes.writeFloatLE(value, index * VECTOR_BYTES_PER_NUMBER));
+    await redis.set(key, bytes, "EX", seconds);
+  } catch (error) {
+    LogServerError({ error, type: "redis setCachedVector failed", key }, "/");
+  }
+}
+
+/** The vector stored under `key`, or null when there is none, or when the
+ *  value is not exactly `length` 4-byte numbers (an old or broken value). A
+ *  null makes the caller build the vector again; it is never an error. */
+export async function getCachedVector(key: string, length: number): Promise<number[] | null> {
+  try {
+    const bytes = await redis.getBuffer(key);
+    if (!bytes || bytes.length !== length * VECTOR_BYTES_PER_NUMBER) return null;
+    const numbers = new Array<number>(length);
+    for (let index = 0; index < length; index += 1) {
+      numbers[index] = bytes.readFloatLE(index * VECTOR_BYTES_PER_NUMBER);
+    }
+    return numbers.every(Number.isFinite) ? numbers : null;
+  } catch (error) {
+    LogServerError({ error, type: "redis getCachedVector failed", key }, "/");
+    return null;
+  }
+}
+
 export async function removeRedis(key) {
   try {
     await redis.del(key);
