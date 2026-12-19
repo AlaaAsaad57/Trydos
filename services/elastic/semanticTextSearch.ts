@@ -36,7 +36,7 @@
 // The caller falls back to keyword search when this returns null or throws.
 // So a cut that keeps no product runs the keyword search.
 import crypto from "crypto";
-import { fixedWindowRateLimit, RedisGet, RedisSet } from "serverRequests/radis";
+import { fixedWindowRateLimit, getCachedVector, setCachedVector } from "serverRequests/radis";
 import { embedSearchText } from "utils/server/imageEmbedding";
 import { hashKey, normalizeIp } from "utils/server/otpIdentity";
 import { LogServerError } from "utils/serverErrorReporter";
@@ -89,8 +89,13 @@ export function cleanSearchText(text: unknown): string | null {
   return clean.length >= MIN_TEXT ? clean : null;
 }
 
-const CACHE_PREFIX = "search:text-vector:v1:";
+// v2: the vector is stored as 4-byte numbers (3,072 bytes), not JSON text. The
+// new name keeps an old JSON entry from ever being read as bytes; the old v1
+// entries expire on their own within 24 hours.
+const CACHE_PREFIX = "search:text-vector:v2:";
 const CACHE_SECONDS = 24 * 60 * 60;
+/** The numbers in one vector (the catalogue index stores `dims: 768`). */
+const VECTOR_LENGTH = 768;
 // Hashed, so the shopper's words never become a Redis key.
 const cacheKey = (text: string) =>
   CACHE_PREFIX + crypto.createHash("sha1").update(text).digest("hex");
@@ -143,8 +148,8 @@ async function fetchTextVector(
     textVectorCalls.delete(key);
   }
 
-  const cached = await RedisGet(key);
-  if (Array.isArray(cached) && cached.length > 0) return cached;
+  const cached = await getCachedVector(key, VECTOR_LENGTH);
+  if (cached) return cached;
 
   // Another request for the same text may have started the call meanwhile.
   const started = textVectorCalls.get(key);
@@ -154,9 +159,9 @@ async function fetchTextVector(
   const call = embedSearchText(text).then(
     (vector) => {
       textVectorCalls.delete(key);
-      // Not awaited: the shopper does not wait for the cache write. RedisSet
-      // logs its own errors.
-      void RedisSet(key, vector, CACHE_SECONDS);
+      // Not awaited: the shopper does not wait for the cache write.
+      // setCachedVector logs its own errors.
+      void setCachedVector(key, vector, CACHE_SECONDS);
       return vector;
     },
     (error) => {

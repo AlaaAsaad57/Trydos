@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { RedisGet, RedisSet } from "serverRequests/radis";
+import { getCachedVector, setCachedVector } from "serverRequests/radis";
 import { LogServerError } from "utils/serverErrorReporter";
 import { guardPaidCall, PAID_CALL_MESSAGES } from "utils/server/paidRouteGuard";
 import { EmbeddingError, embedImage } from "utils/server/imageEmbedding";
@@ -44,13 +44,13 @@ const LANGUAGES = ["en", "ar", "tr", "ku"];
 // for 10 minutes under a hash of the photo bytes, so a filter change costs a
 // search, not another Gemini call. The hash is not the photo, and the vector
 // cannot be turned back into it. With Redis down, every call asks Gemini.
+// v2: stored as 4-byte numbers (3,072 bytes), not JSON text; the new name keeps
+// an old JSON entry from being read as bytes.
 const VECTOR_CACHE_SECONDS = 600;
+/** The numbers in one vector (the catalogue index stores `dims: 768`). */
+const VECTOR_LENGTH = 768;
 const vectorCacheKey = (data: Buffer) =>
-  `photo-search:vector:${createHash("sha256").update(data).digest("hex")}`;
-const isVector = (value: unknown): value is number[] =>
-  Array.isArray(value) &&
-  value.length > 0 &&
-  value.every((v) => typeof v === "number" && Number.isFinite(v));
+  `photo-search:vector:v2:${createHash("sha256").update(data).digest("hex")}`;
 
 // English keys; the browser passes each one through `translateFunction`, so
 // each is in the three translation files.
@@ -100,10 +100,11 @@ export async function POST(request: NextRequest) {
 
     const data = Buffer.from(await file.arrayBuffer());
     const cacheKey = vectorCacheKey(data);
-    const cached = await RedisGet(cacheKey);
+    // Null when nothing is kept, or the value is not 768 numbers: ask Gemini.
+    const cached = await getCachedVector(cacheKey, VECTOR_LENGTH);
     let vector: number[];
     try {
-      vector = isVector(cached) ? cached : await embedImage(data, file.type);
+      vector = cached ?? (await embedImage(data, file.type));
     } catch (error) {
       if (error instanceof EmbeddingError && error.kind === "invalid-image") {
         return answer({ error: SIMILAR_MESSAGES.badImage, success: false }, 400);
@@ -122,7 +123,7 @@ export async function POST(request: NextRequest) {
       );
       return answer({ error: SIMILAR_MESSAGES.failed, success: false }, 502);
     }
-    if (cached !== vector) await RedisSet(cacheKey, vector, VECTOR_CACHE_SECONDS);
+    if (cached !== vector) await setCachedVector(cacheKey, vector, VECTOR_CACHE_SECONDS);
 
     const response = await elasticSearchClient.search(
       buildSimilarProductsQuery({

@@ -34,7 +34,7 @@ beforeEach(() => {
 });
 
 describe("the product page metadata", () => {
-  it("returns the product metadata and caches it", async () => {
+  it("returns the product metadata and writes no left-over copy", async () => {
     const metadata = await generateMetadata(args());
 
     expect(metadata, "the product metadata was not returned").toEqual({ title: "Shoe" });
@@ -44,10 +44,12 @@ describe("the product page metadata", () => {
       slug: "shoe",
       searchParams: { color: "red" },
     });
-    expect(cacheSpies.RedisSet, "the metadata was not cached under the product and locale").toHaveBeenCalledWith(
-      "shoe-sy-en",
-      JSON.stringify({ title: "Shoe" }),
-    );
+    // The product reader already caches the metadata under its own name. The
+    // page's second copy ("<slug>-<locale>") has had no reader since 2026-01-03.
+    expect(
+      cacheSpies.RedisSet,
+      "the page still wrote the left-over metadata copy that nothing reads",
+    ).not.toHaveBeenCalled();
   });
 
   it("returns empty metadata for a product that does not exist", async () => {

@@ -18,10 +18,13 @@ vi.mock("services/elastic/elasticsearch.config", () => ({
   elasticSearchClient: { search: io.search },
   elasticSearchComment: {},
 }));
+// `cacheGet` answers getCachedVector(key, 768) and `cacheSet` records
+// setCachedVector(key, vector, seconds). The byte form, and the null a
+// wrong-size value reads as, are tested in tests/serverRequests/radis/index.test.ts.
 vi.mock("serverRequests/radis", () => ({
   fixedWindowRateLimit: io.rateLimit,
-  RedisGet: io.cacheGet,
-  RedisSet: io.cacheSet,
+  getCachedVector: io.cacheGet,
+  setCachedVector: io.cacheSet,
 }));
 vi.mock("utils/serverErrorReporter", () => ({ LogServerError: io.LogServerError }));
 vi.mock("utils/server/qaMode", () => ({ qaMode: async () => false }));
@@ -139,10 +142,13 @@ describe("the photo search route", () => {
     expect(JSON.stringify(io.search.mock.calls[0]?.[0]?.knn?.filter), "broken filters added a rule").not.toContain("custom_brands");
   });
 
-  it("keeps a new vector for 10 minutes, under a hash of the photo", async () => {
+  it("keeps a new vector for 10 minutes, under a hash of the photo, in the byte form", async () => {
     await POST(good());
     const [key, value, seconds] = io.cacheSet.mock.calls[0] ?? [];
-    expect(key, "the vector was not stored under a photo hash").toMatch(/^photo-search:vector:[0-9a-f]{64}$/);
+    expect(key, "the vector was not stored under a photo hash with the byte-form name").toMatch(
+      /^photo-search:vector:v2:[0-9a-f]{64}$/,
+    );
+    expect(io.cacheGet.mock.calls[0]?.[1], "the stored vector was not read as 768 numbers").toBe(768);
     expect(value, "the stored value is not the vector").toBe(vector);
     expect(seconds, "the vector must be kept 600 seconds").toBe(600);
   });
@@ -157,7 +163,8 @@ describe("the photo search route", () => {
   });
 
   it("asks Gemini when the stored value is not a vector", async () => {
-    io.cacheGet.mockResolvedValue({ broken: true });
+    // A value of the wrong size, or an old JSON one, reads as null.
+    io.cacheGet.mockResolvedValue(null);
     await POST(good());
     expect(io.embed, "a broken stored value was used instead of asking Gemini").toHaveBeenCalled();
   });
