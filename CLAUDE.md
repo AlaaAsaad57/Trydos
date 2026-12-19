@@ -4,6 +4,25 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Long rules live in `docs/claude/`. Read the file named in each "Read" line when your task matches it.
 
+## Every answer is a short reel — the goal is that the owner understands
+
+This rule is permanent. It applies to every answer in chat: inside every skill,
+every `/wf:*` stage, every review and every end-of-task summary.
+
+- **The goal is understanding, not only a finished task.** A correct answer
+  that is hard to follow has failed. Say what changed, why, and how you know.
+- **Write like a short reel for a curious tech person:** hook → real case →
+  how it works (small steps, a text picture or a small table) → payoff and next.
+- **Make it fun to read:** before / after, small pictures, emoji as signposts,
+  one light line of humour at most. Never a joke inside a fact or a number.
+- **The truth stays exact.** Real sources, exact numbers, no invented case, and
+  bad news near the top.
+- **Skills and stages keep their steps and file formats.** This rule sets the
+  voice of the answer, not the steps.
+
+**Read `docs/claude/chat-reel-style.md` before your first answer in a session.**
+It has the full rules and a good / bad example.
+
 ## Project
 
 Trydos — a multilingual e-commerce / live-shopping storefront. Next.js 16 (App Router) + React 19 + TypeScript + Zustand 5 + TailwindCSS 4, deployed on Vercel against two separate backends: the **core** backend (`BACKEND_URL`) and the **gateway** (`GO_BACKEND_URL` — pending rename, see "Stack-agnostic naming").
