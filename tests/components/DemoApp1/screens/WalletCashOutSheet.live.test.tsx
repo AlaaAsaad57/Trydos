@@ -77,6 +77,28 @@ describe("To My rdb in the real wallet", () => {
     expect((live.cashOut as any).mock.calls.length === 1, "a double tap started two cash-outs").toBe(true);
   });
 
+  it("shows Withdrawal To rdb grey and inactive until a valid amount is typed", async () => {
+    const live = fakeLive({ cashOutMax: () => "100.50" });
+    await openToMyRdb(live);
+    const button = () => q("demo-wallet-withdraw-bank") as HTMLButtonElement | null;
+    expect(button(), "with an empty amount, Withdrawal To rdb must already show").not.toBeNull();
+    expect(button()?.disabled, "with an empty amount, Withdrawal To rdb must be inactive").toBe(true);
+    await act(async () => fireEvent.click(button() as HTMLElement));
+    expect(live.cashOut, "a tap with an empty amount must not ask the core backend for a cash-out").not.toHaveBeenCalled();
+    await type("110");
+    expect(button()?.disabled, "110 is more than the 100.50 that can leave the wallet, so the button stays inactive").toBe(true);
+    await type("5");
+    expect(button()?.disabled, "with 5 typed and the field still in use, Withdrawal To rdb must be active").toBe(false);
+  });
+
+  it("leaves the amount field on Enter", async () => {
+    await openToMyRdb(fakeLive());
+    await type("5");
+    const input = q("demo-wallet-amount-input") as HTMLInputElement;
+    await act(async () => fireEvent.keyDown(input, { key: "Enter" }));
+    expect(document.activeElement === input, "Enter must take the amount field out of use").toBe(false);
+  });
+
   it("reads the core backend's 8-decimal amount, also above 1,000", async () => {
     await openToMyRdb(fakeLive({ cashOutMax: () => "1500.00000000" }));
     await type("1200");

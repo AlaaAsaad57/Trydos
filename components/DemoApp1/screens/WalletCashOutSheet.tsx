@@ -813,6 +813,13 @@ function Form({
   const saved = amount !== "" && !typing && !short;
   const complete = !named || (named.phone !== "" && named.name.trim() !== "");
   const ready = active === null && toNumber(amount) > 0 && !short && complete;
+  /**
+   * The real wallet (it alone gives `onBank`) always shows "Withdrawal To
+   * rdb", grey and inactive until a valid amount is typed, also while the
+   * field is in use. On /demo the button waits for the field to be left (– 35).
+   */
+  const liveBank = toBank && onBank !== undefined;
+  const bankReady = toNumber(amount) > 0 && !short;
 
   /**
    * With room for the file's spacing (the field ending at y 570 over the
@@ -1253,6 +1260,9 @@ function Form({
                 setActive("amount");
               }}
               onBlur={() => leave("amount")}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") e.currentTarget.blur();
+              }}
               className={`block bg-transparent outline-none ${saved ? "font-medium" : "font-normal"} ${touch ? "pointer-events-none" : ""}`}
               style={{
                 gridArea: "1 / 1",
@@ -1328,14 +1338,15 @@ function Form({
                 testId="demo-wallet-withdraw-request"
               />
             )}
-            {ready && toBank && (
+            {(liveBank || (ready && toBank)) && (
               // `Home Page – 35`. The file starts the words at x 147: half a px
               // right of centre.
               <SheetButton
                 key="bank"
                 label={<WithBank text={t("Withdrawal To {bank}")} />}
                 nudge={0.5}
-                fill={C.inkSoft}
+                fill={liveBank && !bankReady ? C.hint : C.inkSoft}
+                disabled={liveBank && !bankReady}
                 onClick={onBank}
                 testId="demo-wallet-withdraw-bank"
               />
