@@ -519,9 +519,13 @@ describe("the fixed-window limiter", () => {
     fake.client.ttl.mockReset();
   });
 
+  // The order is INCR, then TTL, then EXPIRE only when the counter has no expiry.
+  // A counter that lost its expiry (TTL -1) gets one on its next call, so it can
+  // never block an address for ever. A counter that is running (TTL > 0) is left
+  // alone, so the window stays fixed.
   it("starts the window on the first call and counts down what is left", async () => {
     fake.client.incr.mockResolvedValueOnce(1);
-    fake.client.ttl.mockResolvedValueOnce(60);
+    fake.client.ttl.mockResolvedValueOnce(-1);
 
     expect(await fixedWindowRateLimit("rl", 3, 60), "the first call was not allowed").toEqual({
       allowed: true,
@@ -531,7 +535,32 @@ describe("the fixed-window limiter", () => {
     expect(fake.client.expire, "the window was not started on the first call").toHaveBeenCalledWith("rl", 60);
   });
 
-  it("refuses past the limit and falls back to the window when no time is left", async () => {
+  it("a later call inside the window does not restart it", async () => {
+    fake.client.incr.mockResolvedValueOnce(2);
+    fake.client.ttl.mockResolvedValueOnce(45);
+
+    expect(await fixedWindowRateLimit("rl", 3, 60), "a call inside the window was not allowed").toEqual({
+      allowed: true,
+      remaining: 1,
+      ttl: 45,
+    });
+    expect(fake.client.expire, "a running window was restarted by a later call").not.toHaveBeenCalled();
+  });
+
+  it("call 31 of 30 is refused", async () => {
+    fake.client.incr.mockResolvedValueOnce(31);
+    fake.client.ttl.mockResolvedValueOnce(120);
+
+    expect(await fixedWindowRateLimit("rl", 30, 600), "call 31 of a limit of 30 was allowed").toEqual({
+      allowed: false,
+      remaining: 0,
+      ttl: 120,
+    });
+    expect(fake.client.expire, "a refused call restarted a running window").not.toHaveBeenCalled();
+  });
+
+  it("a counter with no expiry gets one on its next call, even when the call is refused", async () => {
+    // The stuck counter on the server: past its limit, and with no expiry.
     fake.client.incr.mockResolvedValueOnce(5);
     fake.client.ttl.mockResolvedValueOnce(-1);
 
@@ -540,7 +569,37 @@ describe("the fixed-window limiter", () => {
       remaining: 0,
       ttl: 60,
     });
-    expect(fake.client.expire, "the window was restarted mid-way").not.toHaveBeenCalled();
+    expect(
+      fake.client.expire,
+      "a counter with no expiry did not get the full window, so it would block the address for ever",
+    ).toHaveBeenCalledWith("rl", 60);
+  });
+
+  it("a working limiter never answers time left 0", async () => {
+    // TTL -2: the key expired between INCR and TTL. Two callers read time left 0
+    // as "the limiter is not available", so a working call must never answer 0.
+    fake.client.incr.mockResolvedValueOnce(1);
+    fake.client.ttl.mockResolvedValueOnce(-2);
+
+    expect(
+      (await fixedWindowRateLimit("rl", 3, 60)).ttl,
+      "a working limiter answered time left 0, which callers read as a failed limiter",
+    ).toBe(60);
+  });
+
+  it("allows the call, and reports it, when setting the expiry fails", async () => {
+    fake.client.incr.mockResolvedValueOnce(1);
+    fake.client.ttl.mockResolvedValueOnce(-1);
+    fake.client.expire.mockRejectedValueOnce(new Error("down"));
+
+    expect(await fixedWindowRateLimit("rl", 3, 60), "a failed expiry refused the call").toEqual({
+      allowed: true,
+      remaining: 3,
+      ttl: 0,
+    });
+    expect(reportedTypes(), "the failed expiry was not reported").toContain(
+      "redis fixedWindowRateLimit failed",
+    );
   });
 
   it("allows the call, and reports it, when the store fails", async () => {
