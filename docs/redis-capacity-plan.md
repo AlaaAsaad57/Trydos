@@ -1,7 +1,7 @@
 # Redis ready for 1M users — one work item for the `wf` workflow
 
 > **In short**
-> - What changes: one work item with 5 parts: fix a live rate-limit bug, store search vectors as binary, split cache Redis from state Redis, one cache key per product page, and measure the real search repeat rate.
+> - What changes: one work item with 5 parts: fix a live rate-limit bug, store search vectors as binary, stop cache writes before Redis is full, one cache key per product page, and measure the real search repeat rate. No ops change: same Redis, same settings.
 > - Why: the server Redis has a 1.5 GB cap and never drops keys. At 1M daily users the app needs about 10–21 GB.
 > - What you will see: search, sign-in and product pages keep working on a busy day.
 > - Main risk: today a full Redis can stop the OTP codes (SMS) for the whole platform.
@@ -69,9 +69,9 @@ day, 20–40% new texts, 10 product views per user per day.
 |---|---|---|---|
 | **A** | Rate-limit counter always gets its expiry | Live bug: a counter can block an address forever | small |
 | **B** | Search vectors stored as float32 bytes | 16.1 KB → ~3.7 KB per text (4.5× less) | medium |
-| **C** | Cache keys go to a cache Redis; OTP guards and limits stay on the state Redis | A full cache can never break sign-in | medium |
+| **C** | The app stops writing cache keys before Redis is full | A full cache can never break sign-in | small |
 | **D** | One cache key per product page | Same page cached twice today | small |
-| **E** | Measure the real search repeat rate | Replaces the "20–40%" guess; sizes the cache Redis | research only, no code |
+| **E** | Measure the real search repeat rate | Replaces the "20–40%" guess; shows if 1.5 GB is enough | research only, no code |
 
 ### A — the counter that never resets
 
@@ -99,20 +99,41 @@ A vector of 768 numbers becomes about 16,200 characters. As float32 bytes it
 is 768 × 4 = 3,072 bytes (about 3.7 KB in Redis). Elasticsearch stores the
 product vectors as `int8_hnsw`, which is much less precise than float32.
 
-### C — cache Redis and state Redis
+### C — a memory guard in the app (no ops change)
+
+**Owner rule (2026-12-19): no ops change.** Same Redis, same `maxmemory`, same
+`noeviction`. So Redis itself cannot protect the OTP and limit keys. The app
+must do it.
+
+**The idea:** the app checks how full Redis is. Above a line, it **stops
+writing cache keys**. OTP guards and limits keep writing.
 
 ```
-today                              after
-─────                              ─────
-one Redis (1.5 GB, noeviction)     state Redis (noeviction)    ← OTP guards, limits, backend OTP
-  caches + OTP + limits            cache Redis (allkeys-lru)   ← vectors, products, metadata
+Redis 1.5 GB
+├── 0 ─────────── 70% ──────────── 100%
+│   cache + state   │  state only   │
+│   write freely    │  cache writes │
+│                   │  are skipped  │
 ```
 
-When the cache Redis is full, it drops the least-used keys. A dropped cache
-key is never an error: the next request builds it again.
+- The app reads `used_memory` and `maxmemory` from `INFO memory` (allowed for
+  our Redis user; checked 2026-12-19). It keeps the answer for a few seconds,
+  so it does not ask on every write.
+- A skipped cache write is never an error: the next request is a cache miss
+  and builds the data again.
+- Keys expire (vectors after 24 h, products after 2 min), so memory goes down
+  by itself and cache writes start again.
+- The line (70% here) is a starting value, env-tunable. Research decides it.
 
-When the cache env is **not set**, the cache uses today's Redis. So the code
-can ship before ops creates the second Redis.
+**What it does not do:** it does not make the cache bigger. With binary vectors
+(part B), 70% of 1.5 GB holds about **280k** search texts
+(1.05 GB ÷ 3.7 KB). In JSON it would be about 65k. If more texts come in one
+day, the extra ones are not cached: a repeat of such a text calls Gemini again
+(about 0.3 s, and quota). Part E shows how many texts that will be.
+
+**Why not change the Redis setting from the app?** Our Redis user can run
+`CONFIG GET`, and maybe `CONFIG SET`. But the setting is for the whole Redis,
+including the backend OTP service. That is an ops change in disguise. Out.
 
 ### D — one key per product page
 
@@ -126,7 +147,8 @@ product-meta-v2-Domaine-de-la-Roman%C3%A9e-Conti-293-en      ← encoded slug, o
 
 The search history is saved on the server, in Elasticsearch
 (`services/elastic/searchHistory`). One count gives "searches per day" and
-"different texts per day". That number sizes the cache Redis in part C.
+"different texts per day". That number shows if 1.5 GB is enough with parts B
+and C, or how many repeat searches will call Gemini again.
 
 ---
 
@@ -160,7 +182,8 @@ git status                                # must be clean
 ### Paste into intake
 
 ```markdown
-Request: make Redis safe and small enough for 1M daily users, in five parts.
+Request: make Redis safe and small enough for 1M daily users, in five parts,
+with NO ops change (same Redis, same maxmemory 1.5 GB, same noeviction).
 Facts and sources: docs/redis-capacity-plan.md (server check 2026-12-19).
 
 - A. fixedWindowRateLimit (serverRequests/radis/index.ts:124) runs INCR and
@@ -170,19 +193,19 @@ Facts and sources: docs/redis-capacity-plan.md (server check 2026-12-19).
 - B. Store the search vector cache (search:text-vector:v1:<sha1>, 24 h,
   services/elastic/semanticTextSearch.ts:92-96) as float32 bytes, not JSON:
   16.1 KB → ~3.7 KB per text.
-- C. Cache keys go to a cache Redis (allkeys-lru). OTP guards, rate limits and
-  the backend OTP service stay on the current Redis (noeviction). With the
-  cache env unset, the cache uses the current Redis.
+- C. A memory guard: above a line of Redis memory (start: 70% of maxmemory,
+  env-tunable), the app skips cache writes. OTP guards and rate limits always
+  write. So a full cache can never block them.
 - D. One product cache key per product, language and country (today "SY"/"sy"
   and "é"/"%C3%A9" make two keys).
 - E. Measure searches per day vs different texts per day from the search
-  history, to size the cache Redis.
+  history, to see if 1.5 GB is enough with B and C.
 
 ## Constraints I already know
 - Product direction: no visible change for shoppers. Same limits, same lifetimes (vectors 24 h, products 120 s), same search results.
-- Hard boundaries: the "fail open" rule of the limiters stays (Redis down → allowed, `ttl: 0`). otpRateLimit logic does not change (it is already one Lua script); it only stays on the state Redis. No change to the Gemini call, the noise floor or the listing query. Env names follow the role (for example CACHE_REDIS_*), never a technology.
-- Must revert as: one commit per part (A, B, C, D), so each part can be reverted alone. C reverts by unsetting the cache env.
-- Shared resources this spends: B's new key version starts empty, so day 1 after the deploy makes one Gemini call per text again. C needs a new Redis from ops (not needed to merge, needed to get the benefit). E reads the search history once.
+- Hard boundaries: the "fail open" rule of the limiters stays (Redis down → allowed, `ttl: 0`). otpRateLimit logic does not change (it is already one Lua script), and the guard never skips it. No change to the Gemini call, the noise floor or the listing query. Env names follow the role, never a technology. NO ops change: no new Redis, no CONFIG SET, no change to maxmemory or the policy.
+- Must revert as: one commit per part (A, B, C, D), so each part can be reverted alone.
+- Shared resources this spends: B's new key version starts empty, so day 1 after the deploy makes one Gemini call per text again. C reads INFO memory from the shared Redis (a few times a minute per server, not per request). E reads the search history once.
 - Output safety: no address, phone, token, Redis password or shopper text in a test message, a log, a doc or the PR.
 
 ## Verified vs assumed
@@ -196,8 +219,8 @@ Facts and sources: docs/redis-capacity-plan.md (server check 2026-12-19).
 | float32 keeps the same top-20 search results | assumed — check at research | compare kNN with both vectors |
 | Server Redis: 1.5 GB, noeviction, AOF on | verified | INFO / CONFIG GET, 2026-12-19 |
 | The backend OTP service shares this Redis | verified | otp_dev:v1:* keys on the server |
-| The backend OTP service can NOT live with eviction | assumed — ask the backend team at research | |
-| ops can give a second Redis | assumed — ask ops at research | |
+| Our Redis user may run INFO | verified | INFO answered in the server check, 2026-12-19 |
+| Every cache write goes through RedisSet or StoreCurrency | assumed — check at research | grep the callers again |
 | 20–40% of searches are new texts | assumed — part E measures it | |
 
 ## Neighbouring work
@@ -207,14 +230,14 @@ Facts and sources: docs/redis-capacity-plan.md (server check 2026-12-19).
 | A shorter vector lifetime than 24 h | out | owner decision |
 | Elasticsearch RAM on 10.70.10.20 | out | separate question; research only notes the shared RAM |
 | The backend OTP service's own Redis use | out | the backend team owns it |
-| Creating the cache Redis on the server | out of the PR | ops task; deploy step after merge |
+| A second Redis, or any Redis setting change | out | owner rule: no ops change |
 
 ## Done means
 - A. A rate-limit counter can never live without an expiry; a stuck key is repaired on its next use.
 - B. A cached search vector is ~3.7 KB in Redis, and the search gives the same top-20 as before.
-- C. With the cache Redis full, OTP guards and rate limits still work. With the cache env unset, everything works as today.
+- C. Above the memory line, cache writes are skipped and OTP guards and rate limits still write. Below it, everything works as today.
 - D. Two URLs for the same product (any case, encoded or not) read the same cache key.
-- E. research.md holds the real searches/day vs different texts/day, and the cache Redis size that follows.
+- E. research.md holds the real searches/day vs different texts/day, and how many repeat searches will call Gemini again.
 - Every bug fix (A, D) has a test I saw red first, then green.
 ```
 
@@ -228,9 +251,10 @@ It must close these open questions, each with an `OQ-n` id:
 
 | Question | Why it matters |
 |---|---|
-| Real searches/day vs different texts/day (part E) | Sizes the cache Redis |
-| Can the backend OTP service live with eviction? (ask the backend team) | If not, it must stay on the state Redis, as planned |
-| Can ops give a second Redis, and on which machine? | The Elasticsearch machine has only 31.34 GB for both |
+| Real searches/day vs different texts/day (part E) | Shows if 1.5 GB is enough with B + C |
+| Where is the memory line? (70% is a start) | Too high: no room for the backend OTP service. Too low: fewer texts cached |
+| How often does the guard read INFO memory? | Too often: extra Redis calls. Too rare: a burst can pass the line |
+| Is every cache write covered by the guard? | A missed caller can still fill Redis |
 | Does float32 give the same top-20 as JSON? | Part B must not change results |
 | Is the photo search cache in or out? | Decide now, not at implement |
 | How does the stuck key get repaired? (TTL -1 → set expiry) | Otherwise the server key stays stuck after the deploy |
@@ -238,8 +262,9 @@ It must close these open questions, each with an `OQ-n` id:
 ⚠️ Staging Redis is quiet (242 keys). The repeat rate must come from the
 search history, not from the live Redis.
 
-⚠️ `volatile-lru` is a trap: it drops keys that have an expiry, and the OTP
-keys have one. Only the **cache** Redis may evict.
+⚠️ The guard does not make Redis bigger. If part E shows many more texts than
+fit (about 280k per day with binary vectors at 70%), research must say what
+the shopper pays: one more Gemini call for each repeat of an uncached text.
 
 ### Spec
 
@@ -258,8 +283,8 @@ keys have one. Only the **cache** Redis may evict.
   | D | the existing tests for `serverRequests/product.tsx` |
 
 - **Profile:** `logic-change` (runs unit tests). `ui-change` runs no tests.
-- **Task commits:** one per part, in the order A → D → B → C. The small fixes
-  go first, so they can merge even if C waits.
+- **Task commits:** one per part, in the order A → D → C → B. The small fixes
+  go first. C comes before B, because C protects sign-in even with JSON vectors.
 - **The new binary helper (B):** `RedisGet` / `RedisSet` parse JSON. A binary
   value needs a read that returns bytes. Keep it as small as possible.
 - **Rollback:** one line per part.
@@ -268,7 +293,8 @@ keys have one. Only the **cache** Redis may evict.
 
 - Is the work item still one change you can review in one sitting? If the plan
   grows past the five parts, stop and ask.
-- Check that the cache env fallback (C) means "unset = today's Redis".
+- Check that the guard (C) never touches the OTP guard or the rate limits, and
+  that a failed INFO read means "write as today", not "skip everything".
 
 ### Implement
 
@@ -279,12 +305,14 @@ keys have one. Only the **cache** Redis may evict.
 
 - Every `AC-n` has a test or a measured number.
 
-### After the PR is merged (deploy steps, not part of the PR)
+### After the PR is merged (no ops step)
 
-1. Back up the server env file (`.env.server.bak-<date>`), as in past env switches.
-2. ops creates the cache Redis (`allkeys-lru`, size from research).
-3. Set the cache env values on the server and recreate the storefront
-   container (`docker compose up -d --no-build --force-recreate storefront`).
-4. Check: `INFO` on both Redis; cache keys appear only on the cache Redis;
-   OTP and limiter keys only on the state Redis.
-5. Check the stuck `register-device:rl:*` key now has an expiry.
+The normal deploy is enough: a push to `development` deploys the storefront.
+No Redis change, no new server.
+
+1. If research chose a memory line other than the default, set it in the
+   server env first (back up `.env.server` before).
+2. After the deploy, check the stuck `register-device:rl:*` key now has an expiry.
+3. Check new search vectors are about 3.7 KB (`MEMORY USAGE` on one `v2` key).
+4. Check `INFO memory` once a day for the first week: used memory should stay
+   below the line.
