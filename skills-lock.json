@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "skills": {
+    "next-bundle-optimizer": {
+      "source": "vercel/next.js",
+      "sourceType": "github",
+      "skillPath": "skills/next-bundle-optimizer/SKILL.md",
+      "computedHash": "443d5bd9c73f95ff21df1ecd519c3dc7c3440c02e6d7822620040e0e618968dd"
+    },
+    "next-performance": {
+      "source": "vercel/next.js",
+      "sourceType": "github",
+      "skillPath": "skills/next-performance/SKILL.md",
+      "computedHash": "fc8d90e3880f130af65f341c05abfc43995ec285bcf51e01449200c22de42787"
+    }
+  }
+}
