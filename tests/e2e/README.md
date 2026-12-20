@@ -121,8 +121,14 @@ is set in the config, because a re-run checkout is a duplicated order.
 A single network call is different. When Cloudflare answers for a backend
 that fell over (520–527), or the app's proxy could not reach it (503), the
 call is asked again: up to three more times, 5, 10 and 20 seconds apart, never
-later than 60 seconds after the first try (`harness/unstableRetry.ts`). Every
-context the suite builds has it. A retry costs time only when a call fails.
+later than 60 seconds after the first try (`harness/unstableRetry.ts`).
+
+**Off by default since 2026-12-20. Turn it on with `E2E_RETRY_BACKENDS=1`.**
+The retry is a `context.route`, and any route turns the browser's HTTP cache
+off. Without the cache, every reload downloaded every icon and script again,
+and the product page's buttons came late enough to fail WISH-04. Measured on
+staging: about 26 s with the router, about 4 s without. In the runs before the
+change it rescued no call, so the owner chose the cache.
 
 **Writes are retried too — the owner's decision on 2026-09-28**, which
 replaced "reads may retry, writes never". A 520 does not say whether the

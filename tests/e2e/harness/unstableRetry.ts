@@ -127,6 +127,38 @@ const handOver = async (route: Route, hand: () => Promise<void>): Promise<void> 
   }
 };
 
+// ---------------------------------------------------------------------------
+// Off by default since 2026-12-20, behind one switch
+//
+// **Any `context.route` turns the browser's HTTP cache off** (Playwright). So
+// with this router installed, every reload downloaded every icon, script and
+// picture again, over the HTTP/1.1 connection to the local test server. A
+// shopper's browser caches them. Measured on staging (HTTP/1.1, CPU slowed 4x,
+// the WISH-04 steps): the product page's three-dot button showed after about
+// 26 s with the router and about 4 s without it, and once it never showed
+// inside 15 s — the WISH-04 failure of E2E runs 50597647866 and 50602804783.
+// Narrowing the router to `fetch` calls did not help (about 28 s): it is the
+// route itself that turns the cache off, not what it catches.
+//
+// In those runs (4 lanes, about 380 cases) the router rescued no call at all.
+// So the owner chose (2026-12-20) the cache over the retry. Set
+// `E2E_RETRY_BACKENDS=1` to bring the retry back, for example during a week
+// when staging answers 52x often.
+// ---------------------------------------------------------------------------
+
+/** Is the retry router switched on for this run? */
+export const backendRetryIsOn = (): boolean =>
+  envValue("E2E_RETRY_BACKENDS") === "1";
+
+/** Install the retry router only when the switch is on. Every live context
+ *  goes through here, so the switch is the only thing to change. */
+export const retryUnstableBackendsIfOn = async (
+  context: BrowserContext,
+): Promise<void> => {
+  if (!backendRetryIsOn()) return;
+  await retryUnstableBackends(context);
+};
+
 /** Retry Cloudflare's backend failures for every call a context makes to a
  *  backend. Install once per context, before any page opens; routes that a
  *  case registers later (fakes, the closed-mode guard) still run first. */

@@ -16,7 +16,7 @@ import { test as base, expect } from "@playwright/test";
 import type { BrowserContext, Page } from "@playwright/test";
 
 import { hasBackends, LIVE_ORIGIN, loadLiveEnv } from "./harness/env";
-import { retryUnstableBackends } from "./harness/unstableRetry";
+import { retryUnstableBackendsIfOn } from "./harness/unstableRetry";
 import {
   cancelOrderGroup,
   strandedOrderFailure,
@@ -68,10 +68,11 @@ const localeFromUrl = (url: string): { country: string; language: string } => {
 export const test = base.extend<{ orders: OrderTracker; retryUnstable: void }>({
   // Playwright's own `context` (the one behind the `page` fixture) gets the
   // same Cloudflare 52x retry as every context `newLiveContext` builds
-  // (`harness/unstableRetry.ts`). Automatic, so no spec has to ask for it.
+  // (`harness/unstableRetry.ts`) — when `E2E_RETRY_BACKENDS=1` switches it on.
+  // Off by default: any route turns the browser cache off (see that file).
   retryUnstable: [
     async ({ context }, provide) => {
-      await retryUnstableBackends(context);
+      await retryUnstableBackendsIfOn(context);
       await provide();
     },
     { auto: true },
@@ -122,7 +123,7 @@ export const test = base.extend<{ orders: OrderTracker; retryUnstable: void }>({
         baseURL: LIVE_ORIGIN,
         storageState: order.storageState,
       });
-      await retryUnstableBackends(context);
+      await retryUnstableBackendsIfOn(context);
       const page = await context.newPage();
       try {
         // The page has to be **on** the origin before a same-origin `fetch`
