@@ -44,6 +44,7 @@
 import { expect, type Page } from "@playwright/test";
 
 import { checklist, moreOptions } from "../selectors";
+import { sendWithRenewal } from "../harness/credentialRetry";
 import { credentialsHeld } from "../harness/session";
 import { redact } from "../harness/redact";
 import { localeParts } from "./nav";
@@ -113,7 +114,11 @@ const askTheShop = async (
 }> => {
   const { country, language } = localeParts(page);
 
-  return await page.evaluate(
+  // A 401 renews once and asks again, as the app does
+  // (`harness/credentialRetry.ts`). A guest with no credential at all still
+  // ends in a 401 — `waitForShopCredential` is what covers a first visit.
+  const send = async () =>
+    await page.evaluate(
     async ({ path, service, country, language }) => {
       const query = new URLSearchParams({
         s: service,
@@ -139,6 +144,13 @@ const askTheShop = async (
     },
     { path: options.path, service: MARKET_SERVICE_TOKEN, country, language },
   );
+
+  const { answer } = await sendWithRenewal(
+    page,
+    { url: options.path, server: "market" },
+    send,
+  );
+  return answer;
 };
 
 /** Wait until the visitor has a credential to ask the shop with.
@@ -232,29 +244,33 @@ export const forgetProductQuietly = async (
   options: { productId: number },
 ): Promise<void> => {
   const { country, language } = localeParts(page);
-  await page
-    .evaluate(
-      async ({ productId, service, country, language }) => {
-        await fetch("/api/proxy", {
-          method: "POST",
-          credentials: "include",
-          headers: {
-            "x-proxy-server": service,
-            "x-proxy-url": `/checklist/${productId}`,
-            "x-proxy-method": "DELETE",
-            "x-country": country || "sy",
-            "x-language": language || "en",
-          },
-        }).catch(() => undefined);
-      },
-      {
-        productId: options.productId,
-        service: MARKET_SERVICE_TOKEN,
-        country,
-        language,
-      },
-    )
-    .catch(() => undefined);
+  const target = `/checklist/${options.productId}`;
+  const send = async (): Promise<{ status: number }> =>
+    await page
+      .evaluate(
+        async ({ target, service, country, language }) => {
+          const response = await fetch("/api/proxy", {
+            method: "POST",
+            credentials: "include",
+            headers: {
+              "x-proxy-server": service,
+              "x-proxy-url": target,
+              "x-proxy-method": "DELETE",
+              "x-country": country || "sy",
+              "x-language": language || "en",
+            },
+          }).catch(() => null);
+          return { status: response?.status ?? 0 };
+        },
+        { target, service: MARKET_SERVICE_TOKEN, country, language },
+      )
+      .catch(() => ({ status: 0 }));
+
+  // A 401 renews once and sends again — otherwise a token that aged out
+  // leaves the row on staging (`harness/credentialRetry.ts`).
+  await sendWithRenewal(page, { url: target, server: "market" }, send).catch(
+    () => undefined,
+  );
 };
 
 // ---------------------------------------------------------------------------
