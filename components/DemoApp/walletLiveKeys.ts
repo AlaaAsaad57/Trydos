@@ -81,6 +81,7 @@ export const WALLET_LIVE_LABELS = [
   "Checked by Trydos",
   "Removed",
   "Yes, remove",
+  "copy link",
   "Load more",
   // The flows drawn with the design's parts (walletLiveParts.tsx).
   "Cash-out opens 72 hours later",

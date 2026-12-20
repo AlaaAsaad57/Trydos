@@ -278,6 +278,40 @@ describe("the top-up from RDB", () => {
     ]);
   });
 
+  // Seen on staging (owner, 2026-12-20): the core backend sends deep_link as an
+  // https link that opens this payment in RDB. Copied, it can be sent to the phone.
+  describe("copy and copy link", () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    beforeEach(() => {
+      writeText.mockClear();
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    });
+
+    it("copies the code on copy, and the https link on copy link", () => {
+      const url = "https://rdb.example/home?mrcpay=mp.abc";
+      render(
+        <TopUpSheet
+          cashIn={{ ...WAITING, client_payload: { ...WAITING.client_payload!, deep_link: url } }}
+          onChange={vi.fn()}
+          onClose={vi.fn()}
+        />,
+      );
+
+      fireEvent.click(q("wallet-flow-topup-copy")!);
+      expect(writeText, "copy did not copy the code to type in the rdb app").toHaveBeenLastCalledWith("4821397705");
+      expect(q("wallet-flow-topup-copy-link"), "an https link has no copy link button").not.toBeNull();
+      fireEvent.click(q("wallet-flow-topup-copy-link")!);
+      expect(writeText, "copy link did not copy the rdb link").toHaveBeenLastCalledWith(url);
+    });
+
+    it("offers no copy link for an rdb:// link, which a chat cannot open", () => {
+      render(<TopUpSheet cashIn={WAITING} onChange={vi.fn()} onClose={vi.fn()} />);
+
+      expect(q("wallet-flow-topup-copy"), "the copy button of the code is missing").not.toBeNull();
+      expect(q("wallet-flow-topup-copy-link"), "an rdb:// link has a copy link button").toBeNull();
+    });
+  });
+
   it("shows a skeleton of the code while the code is on its way", () => {
     render(<TopUpSheet cashIn={{ ...WAITING, client_payload: null } as any} onChange={vi.fn()} onClose={vi.fn()} />);
 

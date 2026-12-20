@@ -3011,6 +3011,7 @@ const translations = {
   "We send a code to your WhatsApp.": "کۆدێک بۆ واتسئەپەکەت دەنێرین.",
   "You can trust 2 devices.": "دەتوانیت متمانە بە 2 ئامێر بکەیت.",
   "Yes, remove": "بەڵێ، لایببە",
+  "copy link": "کۆپی بەستەر",
   "Remove this device? To use it for your wallet again, you must trust it again.": "ئەم ئامێرە لاببرێت؟ بۆ ئەوەی دووبارە بۆ جزدانەکەت بەکاری بهێنیت، دەبێت دووبارە متمانەی پێ بکەیت.",
   "A new device waits 72 hours before its first cash-out.": "ئامێرێکی نوێ 72 کاتژمێر چاوەڕێ دەکات پێش یەکەم ڕاکێشان.",
   "Scan the code or open the link in the {bank} app.": "کۆدەکە سکان بکە یان بەستەرەکە لە ئەپی {bank} بکەرەوە.",

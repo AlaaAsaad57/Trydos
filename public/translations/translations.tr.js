@@ -2994,6 +2994,7 @@ const translations = {
   "We send a code to your WhatsApp.": "WhatsApp'ınıza bir kod göndeririz.",
   "You can trust 2 devices.": "2 cihaza güvenebilirsiniz.",
   "Yes, remove": "Evet, kaldır",
+  "copy link": "bağlantıyı kopyala",
   "Remove this device? To use it for your wallet again, you must trust it again.": "Bu cihaz kaldırılsın mı? Cüzdanınız için tekrar kullanmak için bu cihaza yeniden güvenmeniz gerekir.",
   "A new device waits 72 hours before its first cash-out.": "Yeni bir cihaz ilk para çekme işleminden önce 72 saat bekler.",
   "Scan the code or open the link in the {bank} app.": "Kodu tarayın veya bağlantıyı {bank} uygulamasında açın.",
