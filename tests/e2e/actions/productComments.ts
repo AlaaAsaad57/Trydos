@@ -38,7 +38,7 @@ import { expect, type Locator, type Page } from "@playwright/test";
 import { signedInSession } from "./auth";
 import { redact } from "../harness/redact";
 import { waitForRenewalSettled } from "../harness/renewalGate";
-import { productComments } from "../selectors";
+import { auth, productComments } from "../selectors";
 
 /** Endpoints this journey drives, as they appear in `x-proxy-url`. */
 export const COMMENT_ENDPOINT = {
@@ -210,6 +210,10 @@ export const requireAccepted = async (
       "app registered a fresh guest as it is meant to. Look at " +
       "/auth/refresh-token, not at comments.";
 
+  // Status 0 is "no call came back at all", not an answer. `0 < 400` used to
+  // let it through, and CMT-07 (run 50610856384) then reported an unlike as
+  // "accepted" that never left the browser.
+  expect(outcome.status, `${what}: ${outcome.said}`).toBeGreaterThan(0);
   expect(outcome.refusedByProxy, `${what}: ${outcome.said}${whose}`).toBe(false);
   expect(outcome.status < 400, `${what}: ${outcome.said}${whose}`).toBe(true);
 };
@@ -483,6 +487,38 @@ export const setHeart = async (
     endpoint: options.on ? COMMENT_ENDPOINT.like : COMMENT_ENDPOINT.unlike,
   });
   await heart.click();
+
+  // `LikeButton` turns the heart at once, before it sends anything. If the
+  // heart did not move, the click never reached that point, and the call
+  // below will never come: say why now instead of waiting 30 s to report "no
+  // call". The button returns early in two cases only — the store has no
+  // signed-in profile (it then says "Please Login First"), or the previous
+  // press's animation is still running. CMT-07 / CMT-08 (run 50610856384)
+  // showed exactly this shape: no unlike in the app's or the comments log.
+  const turned = await expect(heart)
+    .toHaveAttribute("data-liked", options.on ? "true" : "false", { timeout: 3_000 })
+    .then(() => true)
+    .catch(() => false);
+  if (!turned) {
+    const askedToLogIn = await page
+      .getByText("Please Login First")
+      .first()
+      .isVisible()
+      .catch(() => false);
+    const headerSaysGuest = await auth
+      .loginButton(page)
+      .isVisible()
+      .catch(() => false);
+    expect(
+      turned,
+      `pressing the heart on ${what} ${options.commentId} in ${options.where} changed nothing on the page and sent no call. ` +
+        (askedToLogIn
+          ? "The app answered \"Please Login First\": it has no signed-in profile in its store, although the session is the shopper's."
+          : "The app did not ask to log in, so the click was ignored: a previous press's animation was still running, or something covers the heart.") +
+        (headerSaysGuest ? " The header shows the Login button, so the page also thinks this is a guest." : ""),
+    ).toBe(true);
+  }
+
   await requireAccepted(page, await answered,
     `${options.on ? "liking" : "unliking"} ${what} ${options.commentId} in ${
       options.where
