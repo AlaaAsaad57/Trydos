@@ -5,7 +5,7 @@
 #
 # **Called twice by `test-e2e.yml`, once per lane, and never triggered on its
 # own.** Everything about *when* the suite runs — the events, the `live-suite`
-# lock, the Friday schedule — lives in that file. Everything about *how* one lane runs
+# lock, the nightly schedule — lives in that file. Everything about *how* one lane runs
 # lives here.
 #
 # ---------------------------------------------------------------------------
@@ -48,13 +48,13 @@
 # Which code a lane tests
 #
 # The checkout below takes no `ref:`, so it checks out `github.ref`. A
-# scheduled run starts from the default branch, `main`, so the Friday run tests
+# scheduled run starts from the default branch, `main`, so the nightly run tests
 # `main`. A run started by hand tests the ref it was started on. The `github`
 # context inside a called workflow is still the caller's, so this holds here
 # too.
 #
 # Any edit to this file must reach `main`. The copy on `main` is the one the
-# Friday run uses.
+# nightly run uses.
 # ---------------------------------------------------------------------------
 
 name: E2E lane
@@ -99,7 +99,7 @@ jobs:
       video_url: ${{ steps.upload.outputs.artifact-url }}
 
     steps:
-      # No `ref:` — see "Which code a lane tests" at the top. Friday = `main`;
+      # No `ref:` — see "Which code a lane tests" at the top. nightly = `main`;
       # by hand = the ref the run was started on.
       - name: Check out the code under test
         uses: actions/checkout@v4
