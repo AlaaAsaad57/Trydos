@@ -507,7 +507,15 @@ test("PROF-02 a name change reaches every backend that keeps a copy", async ({
   }
 });
 
-test("PROF-03 gender, e-mail and alternative phone save together", async ({
+// **The e-mail is not in this save any more.** Since 2026-11-19 (efeb565ec,
+// backend PRs #697-#699) the core backend saves a new e-mail only after a
+// 6-digit code sent to it. Until then it refuses the whole save — gender and
+// alternative phone too — and the form opens a code sheet. This case changed
+// all three, waited 45 s for a save that could never come, and failed in every
+// run. The code goes to a real inbox this suite cannot read, so the e-mail rule
+// is checked on its own in PROF-03b, as far as it can be: a code is asked for,
+// and nothing is saved without it.
+test("PROF-03 gender and alternative phone save together", async ({
   browser,
 }) => {
   // Two saves fanning out to three staging backends each, plus a reload.
@@ -548,9 +556,8 @@ test("PROF-03 gender, e-mail and alternative phone save together", async ({
   try {
     const writes = recordProfileWrites(page);
 
-    await test.step("the shopper changes all three and saves", async () => {
+    await test.step("the shopper changes the gender and the alternative phone, and saves", async () => {
       await chooseGender(page, { index: newGender });
-      await typeEmail(page, { email: PROBE_EMAIL });
       await typeAlternativePhone(page, { phone: PROBE_ALT_PHONE });
 
       const outcome = await attemptSave(page);
@@ -570,7 +577,7 @@ test("PROF-03 gender, e-mail and alternative phone save together", async ({
       });
     }
 
-    // One assertion per field, not one for "the profile saved". Three fields go
+    // One assertion per field, not one for "the profile saved". The fields go
     // out in one body and a backend may keep some and drop others — a single
     // check could only ever say "something did not stick".
     await test.step("the new gender is still there after a reload", async () => {
@@ -581,13 +588,6 @@ test("PROF-03 gender, e-mail and alternative phone save together", async ({
         await readGender(page),
         `the gender went back to ${originalGender} after a reload, so the change was not kept`,
       ).toBe(newGender);
-    });
-
-    await test.step("the new e-mail is still there after a reload", async () => {
-      expect(
-        (await readEmail(page)) === PROBE_EMAIL,
-        "the e-mail is not the one that was just saved, so the change was not kept",
-      ).toBe(true);
     });
 
     await test.step("the new alternative phone is still there after a reload", async () => {
@@ -606,11 +606,78 @@ test("PROF-03 gender, e-mail and alternative phone save together", async ({
       expect
         .soft(
           restored,
-          "the shared test account still carries this case's gender, e-mail and alternative phone — " +
+          "the shared test account still carries this case's gender and alternative phone — " +
             "putting the originals back failed, so the next run starts from the wrong values",
         )
         .toBe(true);
     }
+    await handOnSession(context, page, SIGNED_IN_STATE);
+    await context.close();
+  }
+});
+
+// The e-mail rule since 2026-11-19 (see PROF-03): a new e-mail is saved only
+// with the code the core backend sends to it. The code lands in an inbox this
+// suite cannot read, so the last step — typing the code — is not covered here.
+// What is covered: the code is asked for, the sheet opens, and without the
+// code nothing changes.
+test("PROF-03b a new e-mail asks for a code, and is not saved without it", async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+
+  const context = await openSignedInSession(browser, SIGNED_IN_STATE, "PROF-01");
+  const page = await context.newPage();
+
+  try {
+    await gotoAbout(page);
+    await gotoPersonalInfo(page);
+    const originalEmail = await readEmail(page);
+
+    await test.step("saving a new e-mail asks the core backend to send a code to it", async () => {
+      // Only the status is read, never the body or a header map.
+      const sent = page
+        .waitForResponse(
+          (response) =>
+            response.request().method() === "POST" &&
+            response.url().includes("/api/proxy") &&
+            (response.request().headers()["x-proxy-url"] ?? "").includes(
+              "/customer/email/send-otp",
+            ) &&
+            response.status() !== 401,
+          { timeout: 30_000 },
+        )
+        .catch(() => null);
+      await typeEmail(page, { email: PROBE_EMAIL });
+      await profile.saveButton(page).click();
+      const answer = await sent;
+
+      expect(
+        answer?.status() ?? 0,
+        "saving a new e-mail never asked the core backend for a code: no answer to /customer/email/send-otp within 30 s",
+      ).toBeGreaterThan(0);
+      expect(
+        answer!.status(),
+        `the core backend refused to send the e-mail code (/customer/email/send-otp answered ${answer!.status()})`,
+      ).toBeLessThan(400);
+    });
+
+    await test.step("the sheet that asks for the code opens", async () => {
+      await expect(
+        page.getByTestId("personal-info-email-code-boxes"),
+        "the core backend sent the code, but the sheet that asks for it did not open",
+      ).toBeVisible();
+    });
+
+    await test.step("without the code, the e-mail is not changed", async () => {
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await gotoPersonalInfo(page);
+      expect(
+        await readEmail(page),
+        "the new e-mail was saved although its code was never entered",
+      ).toBe(originalEmail);
+    });
+  } finally {
     await handOnSession(context, page, SIGNED_IN_STATE);
     await context.close();
   }
