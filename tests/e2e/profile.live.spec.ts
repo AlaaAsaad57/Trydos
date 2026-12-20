@@ -841,24 +841,36 @@ test("PROF-05 a chosen picture is the account's, and removing it removes it", as
     // context is at about:blank — same reason PROF-02 opens this way.
     await gotoAbout(page);
     await gotoPicture(page);
-    // **Asked before anything is written, and this order is the whole point.**
+    // **A picture already on the account is removed first.**
     //
-    // The case ends by removing the picture it chose, so running it on an
-    // account that already had one destroys that one. This check used to sit at
-    // the **end**, after the removal — so it noticed the damage instead of
-    // preventing it, and its own advice ("restore it by hand") was already
-    // impossible by the time anyone read it. Seen for real on a local run on
-    // 2026-09-21.
+    // The account is a test account, and its picture belongs to no one: the
+    // owner decided (2026-12-20) that a picture found here is a leftover from
+    // an earlier run, and the case must clear it and go on, not stop. It used
+    // to stop here, and one leftover then turned every later run red until
+    // somebody cleared it by hand (E2E runs 50597647866 and 50602804783).
     //
-    // Failing here leaves the account exactly as it was found: `chose` is still
-    // false, so the tidy-up below writes nothing either.
-    expect(
-      await hasPicture(page),
-      "this account already has a profile picture, and this case would " +
-        "destroy it: it chooses one of its own and then removes it. Clear the " +
-        "account's picture by hand, or find out which run left one behind, " +
-        "before running this again",
-    ).toBe(false);
+    // The removal is its own step with its own checks, so a refused removal
+    // is named as that, not as a failed upload further down.
+    if (await hasPicture(page)) {
+      await test.step("a picture left by an earlier run is removed first", async () => {
+        test.info().annotations.push({
+          type: "leftover",
+          description: "the account already had a profile picture; it was removed before the case began",
+        });
+        await clearChosenPicture(page);
+        const cleared = await attemptPictureSave(page);
+        expect(
+          cleared.saved,
+          `removing the picture an earlier run left behind was refused${cleared.refusedWith ? ` (${cleared.refusedWith})` : ""}`,
+        ).toBe(true);
+
+        await gotoPicture(page);
+        expect(
+          await hasPicture(page),
+          "the picture an earlier run left behind is still there after it was removed and the screen reloaded",
+        ).toBe(false);
+      });
+    }
 
     // A tiny image the case makes itself, with a marked name so an orphan left
     // on the media store by a dead run can be recognised and found later.
@@ -891,9 +903,6 @@ test("PROF-05 a chosen picture is the account's, and removing it removes it", as
       await hasPicture(page),
       "the picture is still there after a reload, so removing it did not take",
     ).toBe(false);
-
-    // The "left as found" check used to be here, after the removal. It is now
-    // the first thing this case does — see the note above `choosePicture`.
   } finally {
     if (chose) {
       // Best effort: whatever state the assertions left, do not leave a probe
