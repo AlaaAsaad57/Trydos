@@ -53,6 +53,21 @@ on:
     # every scheduled workflow on the platform queues at once.
     - cron: '30 2 * * 5'
   workflow_dispatch:
+    # Two optional narrowings for a run started by hand, so checking one fix
+    # takes minutes instead of the whole 50-minute suite. The Friday run uses
+    # neither and always runs everything.
+    inputs:
+      lanes:
+        description: Which lanes to run
+        type: choice
+        options: [both, account, solo]
+        default: both
+      grep:
+        description: >-
+          Run only the cases whose title matches this (Playwright --grep, for
+          example "CMT-0"). Empty runs every case. The QA seed always runs.
+        type: string
+        default: ""
 
 # **One global group, and a run is never cancelled.**
 #
@@ -104,14 +119,20 @@ permissions:
 
 jobs:
   account:
+    # Skipped only when a hand-started run asked for the solo lane alone. On
+    # the Friday schedule `inputs.lanes` is empty, so both lanes run.
+    if: inputs.lanes != 'solo'
     uses: ./.github/workflows/e2e-lane.yml
     with:
       lane: account
+      grep: ${{ inputs.grep }}
     secrets: inherit
 
   solo:
+    if: inputs.lanes != 'account'
     uses: ./.github/workflows/e2e-lane.yml
     with:
       lane: solo
+      grep: ${{ inputs.grep }}
     secrets: inherit
 
