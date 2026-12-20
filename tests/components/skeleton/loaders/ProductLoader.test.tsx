@@ -30,7 +30,7 @@ describe("the product page loader", () => {
     ).toContain("red.png");
     expect(container.querySelector('img[alt="Nike"]'), "the brand logo is missing").not.toBeNull();
     expect(
-      container.querySelector('[data-pw="productName_productPage"]')?.textContent,
+      container.querySelector('[data-pw="productName_skeleton"]')?.textContent,
       "the product name is missing",
     ).toBe("Red Shoe");
     expect(
@@ -49,7 +49,7 @@ describe("the product page loader", () => {
       "a product with no photo must not show a broken image",
     ).toBeNull();
     expect(
-      container.querySelector('[data-pw="productName_productPage"]')?.className,
+      container.querySelector('[data-pw="productName_skeleton"]')?.className,
       "the name should be marked RTL in Arabic",
     ).toContain("dir-rtl");
   });
@@ -92,6 +92,26 @@ describe("the product page loader", () => {
       container.querySelector('img[alt="Nike"]')?.getAttribute("src"),
       "the loader's brand logo must use the page's address, or the logo loads again and flashes when the page comes",
     ).toBe(pageLogo);
+  });
+
+  // A product tap can draw this loader twice at once: the tap loader above the
+  // page slots, and the page's own Suspense fallback (ProductTapSkeleton)
+  // underneath. If the loader carried the real page's name id, a browser test
+  // that waits for "the product page title" would find two placeholder names,
+  // or pass on a placeholder before the page has come. Seen in E2E run
+  // 50597647866: two "Fish Tank" names, both from this loader.
+  it("does not carry the product page's own name id, so the loader is never mistaken for the page", async () => {
+    const { container } = await renderWithProviders(
+      <ProductLoader product={{ name: "Red Shoe", images: ["/upload/red.png"] }} />,
+    );
+    expect(
+      container.querySelector('[data-pw="productName_productPage"]'),
+      "the loader's name uses the product page's own test id (productName_productPage); a test waiting for the page title would match the loader instead",
+    ).toBeNull();
+    expect(
+      container.querySelector('[data-pw="productName_skeleton"]')?.textContent,
+      "the loader should still show the tapped product's name, under its own id (productName_skeleton)",
+    ).toBe("Red Shoe");
   });
 
   // Measured on a local production build: the loader had no back bar and an
