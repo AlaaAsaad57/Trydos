@@ -213,6 +213,51 @@ jobs:
             echo "No TEST_ACCOUNT_OTP_2 secret - nothing can sign in as Shopper B and the seed will skip."
           fi
 
+      # ---------------------------------------------------------------------
+      # Elasticsearch and Redis through an SSH tunnel.
+      #
+      # Both live on the staging server's private network (10.70.10.20) and
+      # have no public address, so a GitHub runner cannot reach them. The app
+      # this job starts needs Elasticsearch on almost every page, and the
+      # health check asks it first. Without this step every run reports
+      # "staging is not serving" and skips every case.
+      #
+      # It uses the same restricted key as the deploy build: the server only
+      # lets it forward these two ports, and it cannot open a shell.
+      #
+      # The private address is put on the runner's loopback, and the tunnel
+      # listens on it. So the env file keeps the real staging address, and the
+      # host guard in `tests/e2e/harness/guard.ts` still checks it. Rewriting
+      # it to 127.0.0.1 would mean allowing 127.0.0.1, which can point anywhere.
+      #
+      # No env file or no key means nothing to do, which is a clean skip.
+      # ---------------------------------------------------------------------
+      - name: Open the SSH tunnel to Elasticsearch and Redis
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          BUILD_TUNNEL_SSH_KEY: ${{ secrets.BUILD_TUNNEL_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          if [ ! -f .env.development ] || [ -z "${BUILD_TUNNEL_SSH_KEY:-}" ]; then
+            echo "No env file or no tunnel key, so no tunnel. Preflight will say what is missing."
+            exit 0
+          fi
+          sudo ip addr add 10.70.10.20/32 dev lo
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$BUILD_TUNNEL_SSH_KEY" > ~/.ssh/build_tunnel
+          chmod 600 ~/.ssh/build_tunnel
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -f -N -i ~/.ssh/build_tunnel \
+            -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 \
+            -o GatewayPorts=yes \
+            -L 10.70.10.20:9200:10.70.10.20:9200 \
+            -L 10.70.10.20:6379:10.70.10.20:6379 \
+            "frontenddev@$DEPLOY_HOST"
+          code=$(curl -s -o /dev/null -m 10 -w '%{http_code}' http://10.70.10.20:9200/)
+          [ "$code" = "401" ] || [ "$code" = "200" ] || { echo "::error::Elasticsearch did not answer through the tunnel (got $code)"; exit 1; }
+          echo "Elasticsearch answers through the tunnel ($code)"
+
       # Configured? Is every backend address a known staging host? And is
       # staging actually serving? This runs **before** the build, so a wrong
       # target costs nothing, an unconfigured repository builds nothing at all,
@@ -484,6 +529,13 @@ jobs:
 
           echo "The journeys failed and staging is up. This is a code failure."
           exit 1
+
+      # Always, so a red run also closes the tunnel and removes the key.
+      - name: Close the tunnel and remove the key
+        if: ${{ always() }}
+        run: |
+          pkill -f "ssh -f -N -i $HOME/.ssh/build_tunnel" || true
+          rm -f ~/.ssh/build_tunnel
 
   notify:
     name: Telegram (${{ inputs.lane }})
