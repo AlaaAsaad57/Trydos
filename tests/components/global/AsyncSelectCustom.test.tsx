@@ -1,5 +1,6 @@
 // The search box with a drop-down list used twice on the compare page.
 import { afterEach, describe, expect, it, vi } from "vitest";
+import React from "react";
 
 import AsyncSelectCustom from "components/global/AsyncSelectCustom";
 
@@ -153,6 +154,53 @@ describe("the async select", () => {
       document.querySelector('[data-pw="slot-no-options"]'),
       "an empty list after loading must say nothing was found",
     ).toHaveTextContent("No Options Found");
+  });
+
+  // Seen in E2E runs 50597647866 and 50602804783 (CMP-07): slot 2 held a
+  // product, but its search box was empty, so no clear button was drawn.
+  //
+  // Clicking an option first blurs the input. The blur starts a 200 ms timer
+  // that empties the box "if nothing is picked" — but it read "picked" from the
+  // moment of the blur, before the click picked anything. On the compare page
+  // the picked product comes back as `selectedOption`; when that happens inside
+  // the 200 ms (a fast answer), the late timer empties the box afterwards.
+  it("keeps the picked name and its clear button after the blur timer, when the page takes the pick at once", async () => {
+    const onSearch = vi.fn();
+    const Page = () => {
+      const [picked, setPicked] = React.useState<typeof shirt | null>(null);
+      return (
+        <div>
+          <span>outside</span>
+          <AsyncSelectCustom
+            placeholder="Search"
+            options={[shirt, hat]}
+            isLoading={false}
+            className="w-full"
+            selectedOption={picked}
+            testId="slot"
+            onSearch={onSearch}
+            onChange={setPicked}
+            onClear={vi.fn()}
+          />
+        </div>
+      );
+    };
+    await renderWithProviders(<Page />);
+    const input = document.querySelector('[data-pw="slot-input"]') as HTMLInputElement;
+
+    await userEvent.click(input);
+    await userEvent.click(screen.getByText("Shirt"));
+    // Past the 200 ms blur timer.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+
+    expect(
+      input.value,
+      "the box was emptied after a product was picked, by the blur timer that started before the pick",
+    ).toBe("Shirt");
+    expect(
+      document.querySelector('[data-pw="slot-clear"]'),
+      "with a product picked, the box must offer its clear button",
+    ).toBeInTheDocument();
   });
 
   it("uses the default hook name when the page gives none", async () => {

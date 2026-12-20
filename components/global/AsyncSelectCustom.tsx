@@ -28,6 +28,13 @@ const AsyncSelectCustom = ({
     price?: number;
   } | null>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  // The pick as it is NOW, for the blur timer below. Clicking an option blurs
+  // the input first, so the timer starts before the pick; reading the state
+  // captured at blur time would empty the box of a product just picked.
+  const pickedRef = useRef(internalSelectedOption);
+  useEffect(() => {
+    pickedRef.current = internalSelectedOption;
+  }, [internalSelectedOption]);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -83,7 +90,7 @@ const AsyncSelectCustom = ({
 
   const handleBlur = () => {
     setTimeout(() => {
-      if (!internalSelectedOption) {
+      if (!pickedRef.current) {
         setSearchTerm("");
       }
     }, 200);
