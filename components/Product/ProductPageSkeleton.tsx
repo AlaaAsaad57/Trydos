@@ -60,7 +60,7 @@ export default function ProductPageSkeleton({
         )}
         {name ? (
           <p
-            data-pw="productName_productPage"
+            data-pw="productName_skeleton"
             className="m-0 font-normal text-[13px] leading-[16px] text-[#1d1d1d] truncate"
           >
             {name}

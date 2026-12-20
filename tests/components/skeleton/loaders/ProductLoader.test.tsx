@@ -28,7 +28,7 @@ describe("the product page loader", () => {
     ).toContain("red.png");
     expect(container.querySelector('img[alt="Nike"]'), "the brand logo is missing").not.toBeNull();
     expect(
-      container.querySelector('[data-pw="productName_productPage"]')?.textContent,
+      container.querySelector('[data-pw="productName_skeleton"]')?.textContent,
       "the product name is missing",
     ).toBe("Red Shoe");
     expect(
@@ -67,8 +67,21 @@ describe("the product page loader", () => {
       "a product with no photo must not show a broken image",
     ).toBeNull();
     expect(
-      container.querySelector('[data-pw="productName_productPage"]')?.className,
+      container.querySelector('[data-pw="productName_skeleton"]')?.className,
       "the name should be marked RTL in Arabic",
     ).toContain("dir-rtl");
+  });
+
+  // A tap can draw this loader while the page is still coming. If it carried
+  // the real title's id, a browser test waiting for the page title would pass
+  // on a placeholder.
+  it("does not carry the product page's own name id, so the loader is never mistaken for the page", async () => {
+    const { container } = await renderWithProviders(
+      <ProductLoader product={{ name: "Red Shoe", images: ["/upload/red.png"] }} />,
+    );
+    expect(
+      container.querySelector('[data-pw="productName_productPage"]'),
+      "the loader's name uses the product page's own test id (productName_productPage); a test waiting for the page title would match the loader instead",
+    ).toBeNull();
   });
 });
