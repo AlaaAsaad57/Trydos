@@ -983,25 +983,13 @@ export function TopUpSheet({
                     {
                       icon: "infoCopy",
                       label: t("copy"),
+                      // The link that opens this payment in RDB, so it can be
+                      // sent to the phone. Not the code: RDB has no place to type it.
                       onClick: () => {
-                        navigator.clipboard?.writeText(payload.short_code).catch(() => undefined);
+                        navigator.clipboard?.writeText(payload.deep_link).catch(() => undefined);
                       },
                       testId: "wallet-flow-topup-copy",
                     },
-                    // The link opens this payment in RDB, so it can be sent to
-                    // the phone. Only an https link: a chat cannot open rdb://.
-                    ...(/^https:\/\//i.test(payload.deep_link ?? "")
-                      ? [
-                          {
-                            icon: "infoCopy" as const,
-                            label: t("copy link"),
-                            onClick: () => {
-                              navigator.clipboard?.writeText(payload.deep_link).catch(() => undefined);
-                            },
-                            testId: "wallet-flow-topup-copy-link",
-                          },
-                        ]
-                      : []),
                   ]}
                 />
               </>

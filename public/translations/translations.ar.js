@@ -2961,7 +2961,6 @@ const translations = {
   "We send a code to your WhatsApp.": "نرسل رمزًا إلى واتساب الخاص بك.",
   "You can trust 2 devices.": "يمكنك توثيق جهازين.",
   "Yes, remove": "نعم، إزالة",
-  "copy link": "نسخ الرابط",
   "Remove this device? To use it for your wallet again, you must trust it again.": "هل تريد إزالة هذا الجهاز؟ لاستخدامه في محفظتك مرة أخرى، عليك اعتماده من جديد.",
   "A new device waits 72 hours before its first cash-out.": "ينتظر الجهاز الجديد 72 ساعة قبل أول سحب.",
   "Scan the code or open the link in the {bank} app.": "امسح الرمز أو افتح الرابط في تطبيق {bank}.",
