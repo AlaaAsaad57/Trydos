@@ -29,45 +29,30 @@ import {
  *  host is not here, the guard stops the run and says so, which is the correct
  *  outcome — someone has to look at the new address and decide it is safe. */
 export const ALLOWED_HOSTS: readonly string[] = [
-  "trydos_develop.ramaaz.dev", // the core backend — and the admin product
-  "trydosv2.ramaaz.dev", // the gateway
-  "trydos_wallet_develop.ramaaz.dev",
-  "trydo_story.ramaaz.dev",
-  "trydoschatnest.ramaaz.dev",
-  "trydos_comments_develop.ramaaz.dev",
-  "recomende_elasticsearch_engin_develop.ramaaz.dev",
-  "fleet_develop.ramaaz.dev", // the delivery-worker product
-  // The search index, reached by address rather than by name because that is
-  // how it is deployed today. Written out here so the guard covers it like
-  // every other backend — it is already in this repository's public CI logs,
-  // which print it on every Elasticsearch error, so listing it publishes
-  // nothing new. It should get a staging hostname and a firewall; until it
-  // does, this entry is what keeps the suite from silently pointing elsewhere.
-  "13.233.30.40",
-  // The media store, reached by the **browser** rather than the server — both
-  // the upload host and the read-back host resolve here today.
+  // The v3 staging backends on the staging server (212.68.36.107). Since
+  // 2026-12-07 this is the only server: the old hosts (`trydos_develop`,
+  // `trydosv2`, `13.233.30.40`, …) are stopped for good, so they are not here.
+  "trydos_developv3.ramaaz.dev", // the core backend — and the admin product
+  "trydosv3.ramaaz.dev", // the gateway
+  "rdb-developv3.ramaaz.dev", // the wallet
+  "trydo-storyv3.ramaaz.dev",
+  "trydoschatnestv3.ramaaz.dev",
+  "trydos-commentsv3.ramaaz.dev",
+  "recomende_elasticsearch_engin_developv3.ramaaz.dev",
+  "fleet-developv3.ramaaz.dev", // the delivery-worker product
+  // The search index. It has no public address: it sits on the staging
+  // server's private network. In CI the E2E lane opens an SSH tunnel and puts
+  // this address on the runner's loopback, so the env file keeps the real
+  // staging address and this guard still checks it. A private address cannot
+  // point at production by accident.
+  "10.70.10.20",
+  // The media store, reached by the **browser** rather than the server.
   //
-  // It carries no `_develop` in its name, and it has no staging twin, because
-  // there is no production environment yet: this is the only media store there
-  // is. That is why it is safe to list, and it is also the thing to re-check
-  // when a production environment appears — the guard compares hostnames only,
-  // so it could not tell a twin apart from this one.
-  "media_server.ramaaz.dev",
-  // The same media store read from the other side. Uploads go to the host above
-  // and pictures are **read back** from this one, so a machine can quite
-  // correctly have `NEXT_PUBLIC_MEDIA_SERVER_BASE_URL` on one and
-  // `NEXT_PUBLIC_BASE_MEDIA_URL` on the other — and until this line existed,
-  // that machine could not run the suite at all. The guard stopped on
-  // "media.ramaaz.dev is not a known staging host" before it built anything.
-  //
-  // Listed after checking, not on the strength of the name: `next.config.ts`
-  // carries it in `images.domains` beside the upload host, the CSP allows it
-  // under `img-src` (`docs/security/csp-decision.md`), and
-  // `docs/architecture-and-deployment.md` names it as the media host. It has no
-  // `_develop` twin for the same reason the upload host has none — there is no
-  // production environment yet — so it goes on the same re-check list as the
-  // line above on the day one appears.
-  "media.ramaaz.dev",
+  // There is no production environment yet, so this is the only media store
+  // there is. That is why it is safe to list. Re-check it when a production
+  // environment appears: the guard compares hostnames only, so it could not
+  // tell a twin apart from this one.
+  "new-mediav3.ramaaz.dev",
 ];
 
 export type TargetReport = {
