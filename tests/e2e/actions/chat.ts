@@ -52,7 +52,6 @@ export const CHAT_ENDPOINT = {
   destroyChannel: "/api/v1/channels/destroy",
   /** Pin and mute: one call, the body says which. */
   channelUpdate: "/api/v1/channels/update",
-  userSearch: "/api/v1/users/search/",
   channelSearch: "/api/v1/channels/channelSearch",
   myReminders: "/api/v1/messages/reminders",
   block: "/api/v1/users/block/",
@@ -437,13 +436,14 @@ export const openConversationByPhone = async (
   page: Page,
   options: { phone: string; who: string },
 ): Promise<{ via: "chat" | "contact"; chatId: string }> => {
-  const searched = watchChatCall(page, {
-    endpoint: CHAT_ENDPOINT.userSearch,
-    method: "GET",
-  });
+  // **No server call to wait for.** Since 2026-10-31 (2f42f4e73) the chat
+  // search no longer asks the chat backend (`/api/v1/users/search/`): it
+  // filters the chats and saved contacts already in the store
+  // (`components/Chat/chatSearch.ts`, `ChatSearchResults.tsx`). CHAT-02 kept
+  // waiting for that call and failed after 30 s in every run, with the right
+  // row already on screen. The rows below are what the shopper sees, so they
+  // are what this checks.
   await chat.listSearch(page).fill(phoneKey(options.phone));
-  const outcome = await searched;
-  requireChatAccepted(outcome, `searching the chat for ${options.who}`);
 
   const found = chat.rows(page).or(page.getByTestId("ContactItem"));
   await expect(
