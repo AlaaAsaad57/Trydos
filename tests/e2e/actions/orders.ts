@@ -292,7 +292,6 @@ const WRITE_MS = 60_000;
 const notSent = (endpoint: string): CallOutcome => ({
   status: 0,
   refusedByProxy: false,
-  bodySaidSuccess: null,
   label: "",
   said: `no call to ${endpoint} was made, because an earlier screen did not open`,
 });
