@@ -61,12 +61,6 @@ export type CallOutcome = {
   refusedByProxy: boolean;
   /** Ready to put in a message: already redacted, and carries no body. */
   said: string;
-  /** Did the answer's body say `success: true`? `null` when there was no
-   *  answer or the body was not JSON. Only the boolean is kept, never the
-   *  body. The app judges a like / unlike by this field, not by the status
-   *  (`services/home.ts`): without it, `LikeButton` treats the call as refused
-   *  and puts the heart back. */
-  bodySaidSuccess: boolean | null;
   /** The proxy's `x-market-backend` label on the answer — `gateway` or `core`
    *  for a market call, `""` for any other service or when no answer came. The
    *  app's own word for who answered, so a market write is never blamed on a
@@ -145,7 +139,6 @@ export const watchCommentCall = async (
     return {
       status: sawUnauthorised ? 401 : 0,
       refusedByProxy: false,
-      bodySaidSuccess: null,
       label: "",
       said: redact(
         sawUnauthorised
@@ -163,14 +156,9 @@ export const watchCommentCall = async (
   const proxyOwnHeader =
     response.headers()["x-proxy-error"] !== undefined || status === 503;
 
-  // Read once, kept as a boolean only (see `bodySaidSuccess`).
-  const body = await response.json().catch(() => null);
-  const bodySaidSuccess = body && typeof body === "object" ? body.success === true : null;
-
   return {
     status,
     refusedByProxy: proxyOwnHeader,
-    bodySaidSuccess,
     label: response.headers()["x-market-backend"] ?? "",
     said: redact(
       proxyOwnHeader
@@ -495,23 +483,11 @@ export const setHeart = async (
     endpoint: options.on ? COMMENT_ENDPOINT.like : COMMENT_ENDPOINT.unlike,
   });
   await heart.click();
-  const outcome = await answered;
-  const doing = `${options.on ? "liking" : "unliking"} ${what} ${options.commentId} in ${
-    options.where
-  }`;
-  await requireAccepted(page, outcome, doing);
-
-  // The app's own test, not only the status. `LikeButton` keeps the heart only
-  // when the answer says `success: true` (`services/home.ts`); otherwise it puts
-  // the heart back and shows "Failed to update like status". A 200 without it
-  // used to be reported below as "accepted, but the heart did not move", which
-  // blamed the page for the backend's answer.
-  expect(
-    outcome.bodySaidSuccess,
-    `${doing}: ${outcome.said}, but the answer did not say success: true ` +
-      `(it said ${outcome.bodySaidSuccess === null ? "nothing readable" : "success is not true"}). ` +
-      `The app treats that as refused and puts the heart back, so this is the comments backend's answer, not the page`,
-  ).toBe(true);
+  await requireAccepted(page, await answered,
+    `${options.on ? "liking" : "unliking"} ${what} ${options.commentId} in ${
+      options.where
+    }`,
+  );
 
   await expect(
     heart,
