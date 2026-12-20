@@ -1,11 +1,12 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { translateFunction } from "utils/functions";
 import { useAppStore } from "store";
 
 function WalletLinkCard({ isRtl, language, country }) {
   const router = useRouter();
+  const pathname = usePathname();
   const { userProfile, user, setLoginOpen } = useAppStore();
   const currentUser = userProfile || user;
   const isNotLoggedIn = !currentUser ||
@@ -18,8 +19,14 @@ function WalletLinkCard({ isRtl, language, country }) {
   return (
     <div
       // The wallet page (the new-design wallet with the shopper's wallet).
+      data-pw="settings-wallet-card"
       onClick={() => {
-        if (!isNotLoggedIn) router.push(`/${country}-${language}/settings/wallet`);
+        if (!isNotLoggedIn) {
+          // The wallet's back arrow steps back here only when it knows it
+          // came from here (WalletPage).
+          useAppStore.getState().setLastPathname(pathname);
+          router.push(`/${country}-${language}/settings/wallet`);
+        }
         else setLoginOpen(true);
       }}
       className={`${isNotLoggedIn && "opacity-65"} ${

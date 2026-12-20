@@ -466,6 +466,58 @@ export function SmallAction({
   );
 }
 
+/**
+ * "- Remove" on a trusted device, with a question first. The first tap only
+ * asks; "Yes, remove" removes the device, "Cancel" puts the button back.
+ * A removed device cannot be used again until it is trusted again with a
+ * WhatsApp code, so one tap must not do it.
+ *
+ * `testId` is the "- Remove" button; `confirmTestId` the question, with
+ * `-yes` and `-cancel` for its two buttons.
+ */
+export function RemoveDevice({
+  busy,
+  onRemove,
+  testId,
+  confirmTestId,
+}: {
+  busy: boolean;
+  onRemove: () => void;
+  testId: string;
+  confirmTestId: string;
+}) {
+  const { t } = useDemoNav();
+  const [asking, setAsking] = useState(false);
+  if (!asking)
+    return (
+      <SmallAction
+        label={`- ${t("Remove")}`}
+        disabled={busy}
+        onClick={() => setAsking(true)}
+        testId={testId}
+      />
+    );
+  return (
+    <div data-pw={confirmTestId} className="flex flex-col shrink-0">
+      <OrangeNote mt={8}>
+        {t("Remove this device? To use it for your wallet again, you must trust it again.")}
+      </OrangeNote>
+      <SmallAction
+        label={t("Yes, remove")}
+        disabled={busy}
+        onClick={onRemove}
+        testId={`${confirmTestId}-yes`}
+      />
+      <SmallAction
+        label={t("Cancel")}
+        disabled={busy}
+        onClick={() => setAsking(false)}
+        testId={`${confirmTestId}-cancel`}
+      />
+    </div>
+  );
+}
+
 // ---------- Buttons ----------
 
 /** The buttons at the end of a step, 35 px above the screen's end. */

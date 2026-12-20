@@ -18,8 +18,8 @@ import {
   LinesSkeleton,
   LoadOnScroll,
   OrangeNote,
+  RemoveDevice,
   RowTag,
-  SmallAction,
   SmallLine,
   StateBlock,
   WayCard,
@@ -37,6 +37,7 @@ import {
   whenText,
 } from "./WalletLiveSheets";
 import { useWalletLive } from "../walletLiveContext";
+import { useMouseDragScroll } from "./useMouseDragScroll";
 import * as api from "services/wallet/core/api";
 import { formatAmount } from "services/wallet/core/money";
 import { changePin, resetPin } from "services/wallet/core/stepUp";
@@ -168,6 +169,8 @@ function MethodsSheet({ open, onClose }: { open: boolean; onClose: () => void })
   const [tiles, setTiles] = useState<WalletMethod[] | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  // A mouse drags the row of ways: it has no scroll bar to drag.
+  const dragRow = useMouseDragScroll<HTMLDivElement>();
 
   useEffect(() => {
     if (!open) return;
@@ -252,6 +255,8 @@ function MethodsSheet({ open, onClose }: { open: boolean; onClose: () => void })
 
       {others.length > 0 && (
         <div
+          ref={dragRow}
+          data-pw="wallet-tool-methods-row"
           className="flex shrink-0 overflow-x-auto overflow-y-hidden overscroll-x-contain"
           style={{ marginTop: 8, paddingTop: 1, paddingInline: 20, gap: 8, scrollbarWidth: "none" }}
         >
@@ -488,11 +493,11 @@ function DevicesSheet({ open, onClose }: { open: boolean; onClose: () => void })
               </OrangeNote>
             )}
             {active && (
-              <SmallAction
-                label={`- ${t("Remove")}`}
-                disabled={busy}
-                onClick={() => remove(device.id)}
+              <RemoveDevice
+                busy={busy}
+                onRemove={() => remove(device.id)}
                 testId={`wallet-tool-device-remove-${device.id}`}
+                confirmTestId={`wallet-tool-device-confirm-${device.id}`}
               />
             )}
           </div>

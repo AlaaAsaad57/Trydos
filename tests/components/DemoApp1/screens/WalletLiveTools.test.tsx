@@ -285,6 +285,43 @@ describe("the ways to pay", () => {
     expect(q("wallet-tool-channel-crypto_usdt"), "the crypto way's channel is not listed").not.toBeNull();
   });
 
+  // Seen on a desktop (owner, 2026-12-20): the row of ways has no scroll bar,
+  // so a mouse could reach the last way only with the keyboard's Tab.
+  it("scrolls the row of ways when a mouse drags it, and the drag chooses no way", async () => {
+    (api.getMethods as any).mockResolvedValue(
+      ok([
+        tiles[0],
+        { code: "crypto", name: "Crypto", status: "active", info_text: "Pay with USDT", channels: [] },
+        { code: "cards", name: "Cards", status: "active", info_text: "Pay with a card", channels: [] },
+      ]),
+    );
+    open("methods");
+
+    await waitFor(() => expect(q("wallet-tool-methods-row"), "the row of ways is missing").not.toBeNull());
+    const row = q("wallet-tool-methods-row")!;
+    // jsdom does not scroll: keep the row's scrollLeft by hand.
+    let left = 0;
+    Object.defineProperty(row, "scrollLeft", { configurable: true, get: () => left, set: (v) => (left = v) });
+    const mouse = (target: Element, type: string, x: number) => {
+      const e = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, button: 0 });
+      Object.defineProperty(e, "pointerType", { value: "mouse" });
+      Object.defineProperty(e, "pointerId", { value: 1 });
+      target.dispatchEvent(e);
+    };
+
+    const tile = q("wallet-tool-method-cards")!;
+    mouse(tile, "pointerdown", 200);
+    mouse(row, "pointermove", 150);
+    mouse(row, "pointermove", 120);
+    mouse(row, "pointerup", 120);
+    fireEvent.click(tile);
+
+    expect(left, "a mouse drag of 80 px to the left did not scroll the row 80 px").toBe(80);
+    expect(q("wallet-tool-method-info")?.textContent, "the drag chose the way under the mouse").not.toContain(
+      "Pay with a card",
+    );
+  });
+
   it("asks for the ways to cash out on the other tab", async () => {
     (api.getMethods as any).mockResolvedValue(ok([]));
     open("methods");
@@ -363,10 +400,27 @@ describe("the devices", () => {
     expect(q("wallet-tool-device-remove-b"), "a removed device offers Remove again").toBeNull();
 
     fireEvent.click(q("wallet-tool-device-remove-a")!);
+    expect(api.removeDevice, "a tap on Remove removed the device without asking first").not.toHaveBeenCalled();
+    expect(q("wallet-tool-device-confirm-a"), "a tap on Remove did not ask to confirm").not.toBeNull();
+
+    fireEvent.click(q("wallet-tool-device-confirm-a-yes")!);
     await waitFor(() =>
-      expect(api.removeDevice, "the device was not removed by its id").toHaveBeenCalledWith("a"),
+      expect(api.removeDevice, "the device was not removed by its id after Yes").toHaveBeenCalledWith("a"),
     );
     await waitFor(() => expect(live.reload, "the wallet did not read itself again").toHaveBeenCalled());
+  });
+
+  it("keeps the device when the shopper cancels the remove", async () => {
+    (api.getDevices as any).mockResolvedValue(ok(devices));
+    open("devices");
+
+    await waitFor(() => expect(q("wallet-tool-device-remove-a"), "the Remove button is missing").not.toBeNull());
+    fireEvent.click(q("wallet-tool-device-remove-a")!);
+    fireEvent.click(q("wallet-tool-device-confirm-a-cancel")!);
+
+    expect(q("wallet-tool-device-confirm-a"), "the question stays after Cancel").toBeNull();
+    expect(q("wallet-tool-device-remove-a"), "the Remove button did not come back after Cancel").not.toBeNull();
+    expect(api.removeDevice, "Cancel still removed the device").not.toHaveBeenCalled();
   });
 
   it("offers to trust this browser when it is not trusted", async () => {

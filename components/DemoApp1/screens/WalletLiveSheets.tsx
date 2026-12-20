@@ -28,6 +28,7 @@ import {
   OrangeNote,
   PictureSkeleton,
   OrangeText,
+  RemoveDevice,
   Rules,
   SmallAction,
   SmallLine,
@@ -552,11 +553,11 @@ export function SetupSheet({
                 <GreyField mt={0} label={d.label || d.platform}>
                   {whenText(d.registered_at, locale)}
                 </GreyField>
-                <SmallAction
-                  label={`- ${t("Remove")}`}
-                  disabled={busy}
-                  onClick={() => remove(d.id)}
+                <RemoveDevice
+                  busy={busy}
+                  onRemove={() => remove(d.id)}
                   testId={`wallet-flow-device-remove-${d.id}`}
+                  confirmTestId={`wallet-flow-device-confirm-${d.id}`}
                 />
               </div>
             ))}

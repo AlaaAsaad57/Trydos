@@ -5,7 +5,7 @@
 // The sheet frame, the buttons, the QR and the receipt are stubbed so a test
 // can read the page and press a button.
 import React from "react";
-import { fireEvent, render } from "@testing-library/react";
+import { fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("components/DemoApp1/Demo1Shell", () => ({
@@ -42,10 +42,11 @@ vi.mock("components/DemoApp1/screens/WalletReceipt", () => ({
 }));
 vi.mock("components/Login/Enhanced/ui/CustomQRCode", () => ({ default: () => null }));
 vi.mock("components/Login/Enhanced/ui/RdbPinInputs", () => ({ default: () => null }));
-vi.mock("services/wallet/core/api", () => ({ startStepUp: vi.fn(() => new Promise(() => {})), removeRdbLink: vi.fn(), getCashIn: vi.fn(), cancelCashIn: vi.fn() }));
+vi.mock("services/wallet/core/api", () => ({ startStepUp: vi.fn(() => new Promise(() => {})), removeRdbLink: vi.fn(), startDeviceRegistration: vi.fn(), getDevices: vi.fn(), removeDevice: vi.fn(), getCashIn: vi.fn(), cancelCashIn: vi.fn() }));
 vi.mock("services/wallet/core/stepUp", () => ({}));
 
 import { ApproveSheet, LinkSheet, SetupSheet, TopUpSheet } from "components/DemoApp1/screens/WalletLiveSheets";
+import * as api from "services/wallet/core/api";
 import type { CashIn, RdbLink } from "services/wallet/core/types";
 
 const q = (pw: string) => document.querySelector(`[data-pw="${pw}"]`) as HTMLElement | null;
@@ -186,6 +187,26 @@ describe("the first use", () => {
 
     fireEvent.click(q("wallet-flow-setup-agree-cancel")!);
     expect(onClose, "I Disagree & Cancel did not close the first use").toHaveBeenCalled();
+  });
+
+  it("asks before it removes a device when this one is over the limit", async () => {
+    const device = { id: "a", device_id: "dev-9", platform: "web", label: "Chrome on Android", status: "active", registered_at: "2026-12-18T00:00:00Z", cooling_until: null };
+    (api.startDeviceRegistration as any).mockResolvedValue({ ok: false, status: 422, reason: "device_limit", message: "You can trust 2 devices.", extra: {} });
+    (api.getDevices as any).mockResolvedValue({ ok: true, status: 200, data: [device] });
+    (api.removeDevice as any).mockResolvedValue({ ok: true, status: 200, data: { id: "a", status: "revoked" } });
+    setup(false);
+
+    fireEvent.click(q("wallet-flow-setup-agree")!);
+    fireEvent.click(q("wallet-flow-device-send")!);
+    await waitFor(() => expect(q("wallet-flow-device-remove-a"), "the device list (over the limit) did not show").not.toBeNull());
+    fireEvent.click(q("wallet-flow-device-remove-a")!);
+    expect(api.removeDevice, "a tap on Remove removed the device without asking first").not.toHaveBeenCalled();
+    expect(q("wallet-flow-device-confirm-a"), "a tap on Remove did not ask to confirm").not.toBeNull();
+
+    fireEvent.click(q("wallet-flow-device-confirm-a-yes")!);
+    await waitFor(() =>
+      expect(api.removeDevice, "the device was not removed by its id after Yes").toHaveBeenCalledWith("a"),
+    );
   });
 });
 

@@ -80,6 +80,7 @@ export const WALLET_LIVE_LABELS = [
   "Checked at a counter",
   "Checked by Trydos",
   "Removed",
+  "Yes, remove",
   "Load more",
   // The flows drawn with the design's parts (walletLiveParts.tsx).
   "Cash-out opens 72 hours later",
@@ -111,6 +112,7 @@ export const WALLET_LIVE_SENTENCES = [
   "Write it exactly as on your ID. It locks once saved.",
   "We send a code to your WhatsApp.",
   "You can trust 2 devices.",
+  "Remove this device? To use it for your wallet again, you must trust it again.",
   "A new device waits 72 hours before its first cash-out.",
   "Scan the code or open the link in the {bank} app.",
   "The code works for 10 minutes.",

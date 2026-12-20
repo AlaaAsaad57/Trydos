@@ -197,6 +197,12 @@ const holdPage = (e: Event) => {
   if (e instanceof WheelEvent) {
     dx = e.deltaX;
     dy = e.deltaY;
+    // Shift + wheel is a sideways scroll on a desktop mouse. Some browsers
+    // send it as a vertical turn with Shift held, so read it as sideways.
+    if (e.shiftKey && dx === 0) {
+      dx = dy;
+      dy = 0;
+    }
   } else if (typeof TouchEvent !== "undefined" && e instanceof TouchEvent) {
     const touch = e.touches[0];
     if (touch && finger) {

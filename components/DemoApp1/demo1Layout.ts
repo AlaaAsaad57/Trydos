@@ -341,6 +341,11 @@ export const TAB_PAGE_MIN_HEIGHT = `calc(100dvh + max(0px, ${BAND} - ${TAB_BAR_B
  * Hides the site's own chrome (the [lang] layout's navbar) while the demo is
  * on the page. A CSS rule, served with the route's html, so the navbar is not
  * drawn even once before the demo starts.
+ *
+ * A page you leave stays in memory: Next.js hides it with
+ * `display: none !important` on its top box, so "back" shows it at once. A
+ * `demo1-app` inside such a hidden box does not count, or the next page
+ * (Settings, after the wallet) would have no navbar.
  */
 export const HIDE_SITE_CHROME =
-  'body:has([data-pw="demo1-app"]) .home-navbar { display: none !important; }';
+  'body:has([data-pw="demo1-app"]:not([style*="display: none"] *)) .home-navbar { display: none !important; }';

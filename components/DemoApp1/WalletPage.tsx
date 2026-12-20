@@ -81,7 +81,16 @@ export default function WalletPage({
         value={{
           shown: "settings/wallet",
           navigate: (to) => router.push(`/${locale}/${to}`),
-          back: () => router.push(`/${locale}/settings`),
+          back: () => {
+            const settings = `/${locale}/settings`;
+            // Opened from Settings: step back to that entry. A push would add a
+            // second Settings on top of the wallet, and Settings' own back (a
+            // history back) would open the wallet again, round and round.
+            if (useAppStore.getState().lastPathname === settings) router.back();
+            // Opened another way (a link, a push message, a reload): Settings
+            // takes the wallet's place in the history.
+            else router.replace(settings);
+          },
           locale,
           t,
           barShrink,
