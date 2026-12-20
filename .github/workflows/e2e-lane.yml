@@ -47,14 +47,16 @@
 # ---------------------------------------------------------------------------
 # Which code a lane tests
 #
-# The checkout below takes no `ref:`, so it checks out `github.ref`. A
-# scheduled run starts from the default branch, `main`, so the nightly run tests
-# `main`. A run started by hand tests the ref it was started on. The `github`
-# context inside a called workflow is still the caller's, so this holds here
-# too.
+# The checkout takes the `ref` input. `test-e2e.yml` sets it to `development`
+# for the nightly run, so the nightly run tests the code that is deployed on
+# staging, with that branch's copy of the suite. `main` is far behind it.
 #
-# Any edit to this file must reach `main`. The copy on `main` is the one the
-# nightly run uses.
+# A run started by hand passes an empty `ref`, and an empty `ref` checks out
+# `github.ref` — the ref the run was started on.
+#
+# **Any edit to this file must also reach `main`.** GitHub starts a scheduled
+# run from `main`, so the copy of this file on `main` is the one the nightly run
+# uses — even though it then checks out `development`.
 # ---------------------------------------------------------------------------
 
 name: E2E lane
@@ -72,6 +74,13 @@ on:
         description: >-
           Optional. Run only the cases whose title matches (Playwright --grep).
           The QA seed is always added, because the account cases depend on it.
+        required: false
+        type: string
+        default: ""
+      ref:
+        description: >-
+          Optional. The branch to check out and test. Empty means `github.ref`,
+          the ref the run was started on.
         required: false
         type: string
         default: ""
@@ -97,12 +106,21 @@ jobs:
       configured: ${{ steps.preflight.outputs.configured }}
       staging: ${{ steps.preflight.outputs.staging }}
       video_url: ${{ steps.upload.outputs.artifact-url }}
+      tested_sha: ${{ steps.tested.outputs.sha }}
 
     steps:
-      # No `ref:` — see "Which code a lane tests" at the top. nightly = `main`;
+      # See "Which code a lane tests" at the top. nightly = `development`;
       # by hand = the ref the run was started on.
       - name: Check out the code under test
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      # The commit really tested. On the nightly run it is not `github.sha`
+      # (that is `main`'s), so the Telegram message reads it from here.
+      - name: Record the commit under test
+        id: tested
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       # Pinned here rather than in package.json's `packageManager` field: the
       # deploy platform runs its own install command, and a `packageManager`
@@ -577,4 +595,8 @@ jobs:
       # says which lane's test list you are reading.
       tree_name: e2e-tests-${{ inputs.lane }}.txt
       video_url: ${{ needs.e2e.outputs.video_url }}
+      # The branch and commit this lane really tested — on the nightly run that
+      # is `development`, not `main`, which only started it.
+      tested_ref: ${{ inputs.ref || github.ref_name }}
+      tested_sha: ${{ needs.e2e.outputs.tested_sha }}
     secrets: inherit

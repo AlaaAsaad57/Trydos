@@ -1,5 +1,5 @@
-# The browser suite, against real staging: every night, or by hand. It tests
-# `main`.
+# The browser suite, against real staging: every night, or by hand. The nightly
+# run tests `development` — the code deployed on staging.
 #
 # It drives a real `next build` + `next start` in Chromium against the real
 # staging backends. See docs/testing/E2E_TEST_DESIGN.md.
@@ -19,10 +19,12 @@
 #
 # **Never on a pull request, and never on a push.** Only two events start it:
 #
-#   * `schedule` — every day at 23:00 UTC (02:00 in Syria). GitHub reads `schedule:` only
-#     from the default branch, `main`, so the run tests `main`.
+#   * `schedule` — every day at 23:00 UTC (02:00 in Syria). GitHub reads
+#     `schedule:` only from the default branch, `main`, so the run starts from
+#     `main`. It then **checks out and tests `development`** (the `ref` input
+#     below): that is the code deployed on staging, and `main` is far behind.
 #   * `workflow_dispatch` — by hand, from the Actions tab or
-#     `gh workflow run E2E --ref main`. It tests the ref you pick.
+#     `gh workflow run E2E --ref development`. It tests the ref you pick.
 #
 # Why never on a pull request, and both reasons still hold:
 #
@@ -31,13 +33,15 @@
 #   * It needs staging secrets, and a pull request from a fork never gets them.
 #
 # ---------------------------------------------------------------------------
-# This file has to exist on `main`, and so does `e2e-lane.yml`
+# This file has to exist on `main`, and so do `e2e-lane.yml` and
+# `notify-telegram.yml`
 #
 # The copy on `main` is the one the nightly run uses. A run started from this
 # file calls `./.github/workflows/e2e-lane.yml` from the same ref, so a `main`
 # that has this file without that one fails the nightly run at once with
-# "workflow not found". Any edit to either needs to reach `main`, or the copy
-# that runs at night is the old one.
+# "workflow not found". Any edit to any of the three needs to reach `main`, or
+# the copy that runs at night is the old one. Keep the three files the same on
+# both branches.
 #
 # **Deploys do not wait for this.** `deploy-storefront.yml` deploys every push
 # to `development` to the staging server without running this suite. Its
@@ -127,6 +131,9 @@ jobs:
     with:
       lane: account
       grep: ${{ inputs.grep }}
+      # The nightly run tests `development`; a run by hand tests its own ref
+      # (an empty `ref` means `github.ref`).
+      ref: ${{ github.event_name == 'schedule' && 'development' || '' }}
     secrets: inherit
 
   solo:
@@ -135,5 +142,6 @@ jobs:
     with:
       lane: solo
       grep: ${{ inputs.grep }}
+      ref: ${{ github.event_name == 'schedule' && 'development' || '' }}
     secrets: inherit
 
