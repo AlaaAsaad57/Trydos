@@ -50,6 +50,7 @@ import {
   findQaProductInSearch,
   gotoQaProduct,
 } from "./actions/qaProduct";
+import { sendWithRenewal } from "./harness/credentialRetry";
 import { envValue, hasQaMode, hasQaSeed } from "./harness/env";
 import { openPage } from "./harness/pageOpen";
 import { PROD_SAFE_TAG } from "./laneConfig";
@@ -521,31 +522,43 @@ test(`QA-11 a QA story never reaches the feed ${PROD_SAFE_TAG}`, async ({
   // **The feed had content before anything is judged absent.** A stories bar
   // that is empty because the stories backend is down would pass "no QA story
   // here" while proving nothing at all.
-  const feed = await page.evaluate(async () => {
+  //
+  // A 401 renews once and asks again, as the app does
+  // (`harness/credentialRetry.ts`); otherwise an aged-out stories token would
+  // read as "the stories backend returned no feed".
+  const feedPath = "/api/v1/stories/users_stories?page=1";
+  const askFeed = async () =>
+    await page.evaluate(async (feedPath) => {
     try {
       const response = await fetch("/api/proxy", {
         method: "POST",
         credentials: "include",
         headers: {
           "x-proxy-server": "dw4nge",
-          "x-proxy-url": "/api/v1/stories/users_stories?page=1",
+          "x-proxy-url": feedPath,
           "x-proxy-method": "GET",
           "x-country": "sy",
           "x-language": "en",
         },
       });
-      const body = await response.json();
+      const body = await response.json().catch(() => null);
       const groups = body?.data?.data ?? [];
       return {
+        status: response.status,
         groups: Array.isArray(groups) ? groups.length : 0,
         links: (Array.isArray(groups) ? groups : [])
           .flatMap((group: any) => group?.stories ?? [])
           .map((story: any) => String(story?.link ?? "")),
       };
     } catch {
-      return { groups: 0, links: [] as string[] };
+      return { status: 0, groups: 0, links: [] as string[] };
     }
-  });
+  }, feedPath);
+  const { answer: feed } = await sendWithRenewal(
+    page,
+    { url: feedPath, server: "stories" },
+    askFeed,
+  );
 
   expect(
     feed.groups,

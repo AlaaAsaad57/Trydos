@@ -28,6 +28,11 @@
 // carries the method and the URL only: one header is the session, and the
 // other is a single-use upload ticket.
 
+import {
+  describeRenewal,
+  sendWithRenewal,
+  type Renewal,
+} from "./credentialRetry";
 import { envValue } from "./env";
 import { redact } from "./redact";
 
@@ -77,7 +82,7 @@ const SERVICE_NAMES: Record<string, string> = {
  *  means something inside a browser. So the browser makes the call, exactly the
  *  way `actions/wishlist.ts` already does.
  *
- *  **It refreshes once on a 401 and retries, because the app does.** Measured
+ *  **On a 401 it renews once and retries, because the app does.** Measured
  *  on 2026-09-19: straight after a real sign-in, `/customer/info` and
  *  `/cart/cart_shipping` answered 200 on core while every `/shop/*` call
  *  answered `401 auth-001`. Nothing was wrong with the session — the app's own
@@ -110,52 +115,44 @@ export const sellerCall = async (
     note: options.note,
   });
 
-  const first = await sendThroughProxy(page, options);
-  if (first.status !== 401) return first;
-
-
-  // **One exchange, one retry — never a second sign-in.**
+  // **One exchange, one retry — never a second sign-in.** The app's own rule,
+  // in `credentialRetry.ts`: the retry goes out even when this exchange is
+  // refused, because the app may have just rotated the pair (SD-13, run
+  // 50679879588).
   //
-  // A 401 here means the access token is stale, and the refresh token exists
-  // to replace it. The app does exactly this (`utils/fetchData.ts`), and so
-  // does every other caller in the repository.
-  //
-  // The earlier version of this call sent `server: "vv7qsd"` -- the proxy's
-  // opaque WIRE TOKEN -- where `/api/auth/refresh` expects the SERVICE NAME.
-  // The route allow-lists `market | market-dashboard | chat | stories |
-  // comments` and answers `{ eligible: false }` to anything else, so every
-  // exchange was refused before it began. That is why the 401s looked
-  // unrecoverable and why a second sign-in appeared to be the only way out.
-  // It never was.
-  const refreshed = await page.evaluate(
-    async ({ url, server }) => {
-      try {
-        const response = await fetch("/api/auth/refresh", {
-          method: "POST",
-          credentials: "include",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ url, server }),
-        });
-        const body = await response.json().catch(() => null);
-        return Boolean(body?.refreshed);
-      } catch {
-        return false;
-      }
-    },
-    // The service NAME, mapped back from the wire token.
+  // The refresh route allow-lists the service NAME, never the proxy's wire
+  // token — sending `vv7qsd` once made every exchange `eligible: false`.
+  const { answer, renewal } = await sendWithRenewal(
+    page,
     { url: options.url, server: SERVICE_NAMES[options.service] ?? "market" },
+    async () => await sendThroughProxy(page, options),
   );
 
-  if (!refreshed) return first;
+  if (renewal !== null && renewal !== "not-renewable") {
+    options.record?.push({
+      method: options.method,
+      url: options.url,
+      note: `${options.note ?? ""} (retried after a 401)`.trim(),
+    });
+  }
 
-  options.record?.push({
-    method: options.method,
-    url: options.url,
-    note: `${options.note ?? ""} (retried after a credential exchange)`.trim(),
-  });
-
-  return await sendThroughProxy(page, options);
+  return withRenewalNote(answer, renewal);
 };
+
+/** Add what the 401 recovery did to the message of a call that still failed
+ *  with a 401, so the failure line says whether the session was renewed. */
+const withRenewalNote = <T extends { status: number; message: string }>(
+  answer: T,
+  renewal: Renewal | null,
+): T =>
+  answer.status === 401 && renewal !== null
+    ? {
+        ...answer,
+        message: [answer.message, describeRenewal(renewal)]
+          .filter(Boolean)
+          .join(" — "),
+      }
+    : answer;
 
 /** How long one call may wait for an answer.
  *
@@ -494,7 +491,10 @@ export const sellerCallMultipart = async (
     note: options.note,
   });
 
-  return await page.evaluate(
+  // A 401 renews once and sends again, as `sellerCall` does. A 401 means the
+  // backend created nothing, so sending the create again is safe.
+  const send = async () =>
+    await page.evaluate(
     async ({ service, url, sellerId, fields, country }) => {
       const form = new FormData();
       for (const [key, value] of fields) form.append(key, value);
@@ -546,4 +546,11 @@ export const sellerCallMultipart = async (
       country: options.country ?? "sy",
     },
   );
+
+  const { answer, renewal } = await sendWithRenewal(
+    page,
+    { url: options.url, server: SERVICE_NAMES[options.service] ?? "market" },
+    send,
+  );
+  return withRenewalNote(answer, renewal);
 };

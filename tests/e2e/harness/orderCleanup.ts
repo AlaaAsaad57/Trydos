@@ -200,8 +200,13 @@ export const throughProxyInPage = async (
         // runs in a teardown, and re-registering a guest or prompting for a
         // sign-in — which the app does on the *next* 401 — would be a tidy-up
         // changing the session it is supposed to be cleaning up after.
+        //
+        // **The retry goes out even when this exchange is refused**, as the
+        // app's does: the app may have just spent the same single-use refresh
+        // token, and the browser then already holds its new pair (SD-13, run
+        // 50679879588 — `credentialRetry.ts`). Only "not renewable" stops it.
         if (response.status === 401) {
-          const rotated = await fetch("/api/auth/refresh", {
+          const renewable = await fetch("/api/auth/refresh", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             credentials: "include",
@@ -212,10 +217,13 @@ export const throughProxyInPage = async (
             signal: AbortSignal.timeout(call.timeout),
           })
             .then(async (answer) => await answer.json().catch(() => null))
-            .then((json: any) => json?.refreshed === true)
-            .catch(() => false);
+            .then(
+              (json: any) =>
+                json?.eligible !== false && json?.loggingOut !== true,
+            )
+            .catch(() => true);
 
-          if (rotated) response = await send();
+          if (renewable) response = await send();
         }
 
         // Parsed in the browser, so a parser message quoting the body can
