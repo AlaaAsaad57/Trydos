@@ -393,9 +393,9 @@ The work is the same for each service:
    the body**.
 5. Find or create the user, and return a token pair, as the OTP login does today.
 
-The paths below are a proposal. Each service developer can rename them.
+Chat shipped its path (checked on staging 2026-12-20). The stories and comments paths below are still a proposal. Each service developer can rename them.
 
-#### Chat: `POST /api/v1/users/login-qr`
+#### Chat: `POST /api/v1/users/login_by_qr` (shipped)
 
 Request:
 

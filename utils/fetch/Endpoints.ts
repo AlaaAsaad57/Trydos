@@ -19,9 +19,10 @@ export const LOG_IN_COMMENTS_ENDPOINT = "/public_comment/auth/exchange_token";
 export const LOG_IN_CHAT_ENDPOINT = "/api/v1/users/login";
 export const LOG_IN_STORIES_ENDPOINT = "/api/v1/users/login";
 // QR login: each service checks `qr_id_token` with the market backend
-// (docs/qr-login-tasks.md, section 2). The paths are a proposal until each
-// service ships them.
-export const QR_LOG_IN_CHAT_ENDPOINT = "/api/v1/users/login-qr";
+// (docs/qr-login-tasks.md, section 2). Chat shipped its path (checked on
+// staging 2026-12-20). The stories and comments paths are still a proposal
+// until those services ship them.
+export const QR_LOG_IN_CHAT_ENDPOINT = "/api/v1/users/login_by_qr";
 export const QR_LOG_IN_STORIES_ENDPOINT = "/api/v1/users/login-qr";
 export const QR_LOG_IN_COMMENTS_ENDPOINT =
   "/public_comment/auth/exchange_qr_token";

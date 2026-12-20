@@ -278,7 +278,8 @@ describe("POST /api/qr-login/complete (Direction A)", () => {
   });
 
   it.each([
-    ["chat", `${ADDRESSES.NEXT_PUBLIC_CHAT_BACKEND_URL}/api/v1/users/login-qr`],
+    // The path the chat service shipped on staging (checked 2026-12-20).
+    ["chat", `${ADDRESSES.NEXT_PUBLIC_CHAT_BACKEND_URL}/api/v1/users/login_by_qr`],
     ["stories", `${ADDRESSES.STORIES_BACKEND_URL}/api/v1/users/login-qr`],
     ["comments", `${ADDRESSES.COMMENT_BACKEND_URL}/public_comment/auth/exchange_qr_token`],
   ])("signs in to %s through its QR endpoint with only qr_id_token", async (service, url) => {
