@@ -1994,6 +1994,8 @@ const translations = {
   "Deselect all": "لابردنی هەموو هەڵبژاردنەکان",
   "Disable": "ناچالاککردن",
   "Disable purchasing?": "کڕین ناچالاک بکرێت؟",
+  "Reason for disabling": "هۆکاری ناچالاککردن",
+  "Write why you are disabling this product": "بنووسە بۆچی ئەم بەرهەمە ناچالاک دەکەیت",
   "Disabled": "ناچالاک",
   "Discount": "داشکاندن",
   "Discount Price": "نرخی داشکاندن",

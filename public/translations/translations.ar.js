@@ -1963,6 +1963,8 @@ const translations = {
   "Deselect all": "إلغاء تحديد الكل",
   "Disable": "تعطيل",
   "Disable purchasing?": "تعطيل الشراء؟",
+  "Reason for disabling": "سبب التعطيل",
+  "Write why you are disabling this product": "اكتب سبب تعطيل هذا المنتج",
   "Disabled": "معطَّل",
   "Discount": "خصم",
   "Discount Price": "سعر الخصم",

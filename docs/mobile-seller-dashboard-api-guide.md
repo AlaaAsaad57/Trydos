@@ -94,7 +94,8 @@ Browse the shop's products and toggle whether each one is purchasable.
   Only `?page` (page 1 sends no param). Card fields: `product_id` (fallback `id`),
   `name`, `images[]`, `status` (`1` = purchasable), `unit_price`, `current_stock`,
   `categories[0].name`.
-- **Change status:** body `{ status: 0|1 }`. `0` always works. `1` succeeds only if
+- **Change status:** body `{ status: 1 }` to enable, `{ status: 0, reason }` to
+  disable. `0` without a `reason` answers 422. `1` succeeds only if
   the product passes activation checks; otherwise **422** with
   `detailed_error: [{ message }]` listing what to fix (approval, `en` translation,
   stock, boutique, sync color images) — render it as a checklist.

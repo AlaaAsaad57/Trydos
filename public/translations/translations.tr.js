@@ -1971,6 +1971,8 @@ const translations = {
   "Deselect all": "Tüm seçimi kaldır",
   "Disable": "Devre Dışı Bırak",
   "Disable purchasing?": "Satın alma devre dışı bırakılsın mı?",
+  "Reason for disabling": "Devre dışı bırakma nedeni",
+  "Write why you are disabling this product": "Bu ürünü neden devre dışı bıraktığınızı yazın",
   "Disabled": "Devre Dışı",
   "Discount": "İndirim",
   "Discount Price": "İndirimli Fiyat",
