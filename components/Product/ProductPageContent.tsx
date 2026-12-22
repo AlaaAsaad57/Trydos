@@ -136,6 +136,7 @@ async function ProductBody({
           <ProductExtendedSliderWrapper
             key={color}
             color={color}
+            language={language}
             globalPromise={GlobalData}
             qtyPricePromise={QtyPricesData}
           />

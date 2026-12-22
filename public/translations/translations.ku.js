@@ -3533,6 +3533,15 @@ const translations = {
   "No longer available": "چیتر بەردەست نییە",
   "View cart": "بینینی سەبەتە",
   "This item is no longer available": "ئەم بەرهەمە چیتر بەردەست نییە",
+  "Touch to inspect": "دەست لێ بدە بۆ پشکنین",
+  "Swipe photos": "وێنەکان ڕابکێشە",
+  "Slide your finger to feel details": "پەنجەت بخشێنە بۆ هەستکردن بە وردەکارییەکان",
+  "Tap a part or slide over the photo to magnify": "دەست لە بەشێک بدە یان لەسەر وێنەکە بیخشێنە بۆ گەورەکردن",
+  "Product Part": "بەشێکی بەرهەم",
+  "Loading full resolution": "وێنەی ڕەسەن باردەکرێت",
+  "Failed to load image": "وێنەکە بارنەکرا",
+  "Previous image": "وێنەی پێشوو",
+  "Next image": "وێنەی داهاتوو",
 };
 
 export default translations;

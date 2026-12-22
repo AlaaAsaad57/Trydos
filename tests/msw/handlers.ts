@@ -164,6 +164,10 @@ const localHandlers = [
   http.get("*/api/products/searchInCatalog", () =>
     HttpResponse.json({ data: { products: [buildListingProduct()] } }),
   ),
+  // components/products/tactile/useProductHotspots.ts -> default miss (override per test with server.use)
+  http.get("*/hotspots/json/*", () =>
+    new HttpResponse(null, { status: 404 }),
+  ),
 ];
 
 /**

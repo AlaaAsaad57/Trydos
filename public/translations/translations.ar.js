@@ -3483,6 +3483,15 @@ const translations = {
   "No longer available": "لم يعد متوفراً",
   "View cart": "عرض السلة",
   "This item is no longer available": "هذا المنتج لم يعد متوفراً",
+  "Touch to inspect": "تلمّس الخامة",
+  "Swipe photos": "تمرير الصور",
+  "Slide your finger to feel details": "مرّر إصبعك لاستكشاف تفاصيل الخامة",
+  "Tap a part or slide over the photo to magnify": "انقر على أي جزء أو اسحب فوق الصورة للتكبير",
+  "Product Part": "جزء من المنتج",
+  "Loading full resolution": "جاري تحميل الصورة الأصلية",
+  "Failed to load image": "تعذر تحميل الصورة",
+  "Previous image": "الصورة السابقة",
+  "Next image": "الصورة التالية",
 };
 
 export default translations;

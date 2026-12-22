@@ -3516,6 +3516,15 @@ const translations = {
   "No longer available": "Artık mevcut değil",
   "View cart": "Sepeti gör",
   "This item is no longer available": "Bu ürün artık mevcut değil",
+  "Touch to inspect": "Dokun ve incele",
+  "Swipe photos": "Fotoğrafları kaydır",
+  "Slide your finger to feel details": "Detayları hissetmek için parmağını kaydır",
+  "Tap a part or slide over the photo to magnify": "Büyütmek için bir parçaya dokun veya fotoğrafın üzerinde kaydır",
+  "Product Part": "Ürün Parçası",
+  "Loading full resolution": "Yüksek çözünürlük yükleniyor",
+  "Failed to load image": "Görsel yüklenemedi",
+  "Previous image": "Önceki görsel",
+  "Next image": "Sonraki görsel",
 };
 
 export default translations;

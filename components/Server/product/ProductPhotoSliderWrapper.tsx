@@ -1,4 +1,5 @@
 import ProductImageIndicator from "components/products/ProductImageIndicator";
+import ProductTactileBadge from "components/products/ProductTactileBadge";
 import ActiveColorSlider from "components/products/ActiveColorSlider";
 import VirtualTryOn from "components/products/VirtualTryOn";
 import { getColorImageGroups } from "./colorImageGroups";
@@ -298,6 +299,11 @@ async function ProductPhotoSliderWrapper({
             })}
           />
           <ProductImageIndicator language={language} />
+          <ProductTactileBadge
+            image={img}
+            slideIndex={i}
+            language={language}
+          />
         </div>
         {i === 0 && (
           <>

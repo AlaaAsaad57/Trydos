@@ -1,9 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  extractMediaRelativeImagePath,
+  getMediaHotspotsJsonUrl,
   getMediaImageBaseUrl,
+  getMediaOriginalImageUrl,
   getMediaServerBaseUrl,
   getMediaVideoBaseUrl,
   isKnownMediaHost,
+  isMediaTransformSegment,
   KNOWN_MEDIA_HOSTS,
   replaceOldMediaHost,
   toMediaPath,
@@ -248,5 +252,108 @@ describe("toMediaPath — what a writer may save", () => {
     ).toBeNull();
     expect(toMediaPath(""), "an empty value must not be saved").toBeNull();
     expect(toMediaPath(undefined), "a missing value must not be saved").toBeNull();
+  });
+});
+
+describe("tactile original image & hotspot JSON URL resolvers", () => {
+  const BASE = "https://new-media.ramaaz.dev";
+
+  it("recognizes MediaServing transformation segments without misclassifying folders", () => {
+    expect(
+      isMediaTransformSegment("h_700,w_500,c_lpad,b_auto"),
+      "composite resize/crop transform segment should be recognized",
+    ).toBe(true);
+    expect(
+      isMediaTransformSegment("f_auto"),
+      "format transform segment should be recognized",
+    ).toBe(true);
+    expect(
+      isMediaTransformSegment("q_auto:good"),
+      "quality preset transform segment should be recognized",
+    ).toBe(true);
+    expect(
+      isMediaTransformSegment("fl_lossy"),
+      "lossy flag transform segment should be recognized",
+    ).toBe(true);
+    expect(
+      isMediaTransformSegment("so_0"),
+      "start-offset transform segment should be recognized",
+    ).toBe(true);
+    expect(
+      isMediaTransformSegment("product"),
+      "a normal folder name must not be treated as a transform segment",
+    ).toBe(false);
+    expect(
+      isMediaTransformSegment("shoe_photo.jpg"),
+      "a filename containing an underscore must not be treated as a transform segment",
+    ).toBe(false);
+  });
+
+  it("strips chained transforms and stopped media hosts to return the crisp original image URL", () => {
+    vi.stubEnv("NEXT_PUBLIC_MEDIA_SERVER_BASE_URL", BASE);
+
+    expect(
+      getMediaOriginalImageUrl({ file_path: "product/be5c9980.jpg" }),
+      "a relative file_path object should resolve directly to the untransformed original image",
+    ).toBe(`${BASE}/image/upload/product/be5c9980.jpg`);
+
+    expect(
+      getMediaOriginalImageUrl(
+        `${BASE}/image/upload/h_700,w_500,c_lpad,b_auto/f_auto/q_auto:good/fl_lossy/so_0/product/be5c9980.jpg`,
+      ),
+      "all chained transform segments must be stripped so the magnifier loads full resolution",
+    ).toBe(`${BASE}/image/upload/product/be5c9980.jpg`);
+
+    expect(
+      getMediaOriginalImageUrl(
+        "https://media_server.ramaaz.dev/image/upload/w_500,h_700/product/legacy.png",
+      ),
+      "a stopped media host with transforms should migrate to the active media base without transforms",
+    ).toBe(`${BASE}/image/upload/product/legacy.png`);
+
+    expect(
+      getMediaOriginalImageUrl("https://cdn.external.test/photo.jpg"),
+      "an external host URL should be preserved unchanged",
+    ).toBe("https://cdn.external.test/photo.jpg");
+  });
+
+  it("resolves the public MediaServing sidecar JSON URL and rejects chat or external paths", () => {
+    vi.stubEnv("NEXT_PUBLIC_MEDIA_SERVER_BASE_URL", BASE);
+
+    expect(
+      getMediaHotspotsJsonUrl({ file_path: "product/shoe-1.jpg" }),
+      "a relative product file_path should resolve to /hotspots/json/product/shoe-1.json",
+    ).toBe(`${BASE}/hotspots/json/product/shoe-1.json`);
+
+    expect(
+      getMediaHotspotsJsonUrl(
+        "https://media_server.ramaaz.dev/image/upload/w_500,h_700/f_auto/product/shoe-2.webp",
+      ),
+      "a transformed legacy media URL should resolve to the matching sidecar JSON",
+    ).toBe(`${BASE}/hotspots/json/product/shoe-2.json`);
+
+    expect(
+      getMediaHotspotsJsonUrl({ file_path: "chat/private-photo.jpg" }),
+      "chat images are private and must never request public hotspot JSON",
+    ).toBeNull();
+
+    expect(
+      getMediaHotspotsJsonUrl("https://cdn.external.test/product/shoe.jpg"),
+      "external host URLs must not request hotspot JSON from our media server",
+    ).toBeNull();
+
+    expect(
+      extractMediaRelativeImagePath("../secret/file.jpg"),
+      "path traversal attempts must be rejected",
+    ).toBeNull();
+  });
+
+  it("returns null for hotspots JSON when NEXT_PUBLIC_MEDIA_SERVER_BASE_URL is unset", () => {
+    vi.stubEnv("NEXT_PUBLIC_MEDIA_SERVER_BASE_URL", "");
+
+    expect(
+      getMediaHotspotsJsonUrl({ file_path: "product/a.jpg" }),
+      "without a media server base URL, hotspot JSON resolution must return null",
+    ).toBeNull();
   });
 });
