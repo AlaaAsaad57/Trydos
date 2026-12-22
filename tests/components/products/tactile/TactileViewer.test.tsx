@@ -3,8 +3,8 @@ import { http, HttpResponse } from "msw";
 import { waitFor } from "@testing-library/react";
 
 import ProductDetailsSlider from "components/products/ProductDetailsSlider";
-import { OPEN_TACTILE_EVENT } from "components/products/ProductTactileBadge";
-import { clearHotspotsCache } from "components/products/tactile/useProductHotspots";
+import ProductTactileBadge, { OPEN_TACTILE_EVENT } from "components/products/ProductTactileBadge";
+import { clearHotspotsCache, fetchHotspotsJson } from "components/products/tactile/useProductHotspots";
 import { GA_EVENT_NAMES } from "utils/GAEvents";
 
 import { server } from "../../../msw/server";
@@ -213,15 +213,94 @@ describe("ProductDetailsSlider tactile magnifier integration", () => {
       }),
     );
 
-    // Toggling inspect mode switches to swipe mode
-    const toggleBtn = document.querySelector(
-      '[data-pw="tactile-mode-toggle"]',
-    ) as HTMLElement;
-    fireEvent.click(toggleBtn);
+    const mode = (name: string) =>
+      document.querySelector(`[data-pw="tactile-mode-${name}"]`) as HTMLElement;
     expect(
-      toggleBtn.textContent,
-      "after toggling off inspect mode, button should offer re-entering inspect mode",
-    ).toBeTruthy();
+      mode("inspect").getAttribute("aria-pressed"),
+      "a photo with parts should open with the magnifier on",
+    ).toBe("true");
+    fireEvent.click(mode("swipe"));
+    expect(
+      mode("swipe").getAttribute("aria-pressed"),
+      "tapping the swipe tab should turn swiping on",
+    ).toBe("true");
+  });
+
+  it("opens once and reports one zoom when the badge on a slide is tapped", async () => {
+    server.use(
+      http.get("*/hotspots/json/product/jacket-front.json", () =>
+        HttpResponse.json(HOTSPOTS_PAYLOAD),
+      ),
+    );
+    await fetchHotspotsJson("https://example.com/hotspots/json/product/jacket-front.json");
+    await renderWithProviders(
+      <>
+        <div className="product-slider-images">
+          <ProductTactileBadge image={IMAGES[0]} slideIndex={0} language="en" />
+        </div>
+        <ProductDetailsSlider images={IMAGES} productGA={GA} language="en" />
+      </>,
+    );
+
+    fireEvent.click(
+      document.querySelector('[data-pw="product-tactile-badge"]') as HTMLElement,
+    );
+
+    const zoomIndexes = GAevent.mock.calls
+      .filter(([p]: any) => p.action === GA_EVENT_NAMES.ZOOM_IMAGE)
+      .map(([p]: any) => p.params.image_index);
+    expect(zoomIndexes, "one tap on the badge must report exactly one zoom, of photo 0").toEqual([0]);
+  });
+
+  it("keeps swiping on when a swipe reaches a photo that has parts", async () => {
+    server.use(
+      http.get("*/hotspots/json/product/jacket-back.json", () =>
+        HttpResponse.json(HOTSPOTS_PAYLOAD),
+      ),
+    );
+    await renderWithProviders(
+      <ProductDetailsSlider images={IMAGES} productGA={GA} language="en" />,
+    );
+    fireEvent.click(slides[0]);
+
+    embla.snap = 1;
+    act(() => embla.listeners.select());
+
+    await waitFor(() => {
+      expect(
+        document.querySelector('[data-pw="tactile-mode-swipe"]'),
+        "the mode tabs should appear on the photo with parts",
+      ).not.toBeNull();
+    });
+    expect(
+      document.querySelector('[data-pw="tactile-mode-swipe"]')?.getAttribute("aria-pressed"),
+      "a shopper who swipes must not be stopped by the magnifier on the next photo",
+    ).toBe("true");
+  });
+
+  it("keeps the swipe tab chosen when a dot opens another photo with parts", async () => {
+    server.use(
+      http.get("*/hotspots/json/product/*", () => HttpResponse.json(HOTSPOTS_PAYLOAD)),
+    );
+    await renderWithProviders(
+      <ProductDetailsSlider images={IMAGES} productGA={GA} language="en" />,
+    );
+    fireEvent.click(slides[0]);
+    const swipeTab = () => document.querySelector('[data-pw="tactile-mode-swipe"]');
+    await waitFor(() => {
+      expect(swipeTab(), "the mode tabs should appear on photo 1").not.toBeNull();
+    });
+    fireEvent.click(swipeTab() as HTMLElement);
+
+    fireEvent.click(document.querySelector('[data-pw="slide-dot-1"]') as HTMLElement);
+
+    await waitFor(() => {
+      expect(swipeTab(), "the mode tabs should appear on photo 2").not.toBeNull();
+    });
+    expect(
+      swipeTab()?.getAttribute("aria-pressed"),
+      "the shopper chose to swipe; photo 2 must not turn the magnifier back on",
+    ).toBe("true");
   });
 
   it("removes .product-slider-images click listeners cleanly on unmount (no leaked listeners)", async () => {

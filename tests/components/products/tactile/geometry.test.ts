@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   findHitRegion,
+  findSteadyRegion,
+  findTappedRegion,
   isRtlLanguage,
   normalizeLanguage,
+  placeLoupe,
   pointInPolygon,
   regionCenter,
   resolveRegionText,
@@ -192,5 +195,45 @@ describe("tactile 4-language descriptor resolution", () => {
     expect(resolved.lang, "Arabic v1 text should be detected as ar").toBe("ar");
     expect(resolved.entry.title, "v1 flat title should be readable").toBe("النعل المطاطي");
     expect(resolved.entry.material, "v1 flat material should be readable").toBe("مطاط مرن");
+  });
+});
+
+describe("tactile magnifier steadiness", () => {
+  // A 400 x 600 photo with one part: a circle of 40 px round (200, 300).
+  const collar: HotspotRegion = { id: "collar", shape: "circle", x: 0.5, y: 0.5, radius: 0.1 };
+  const steady = (px: number, currentId: string | null) =>
+    findSteadyRegion(px / 400, 0.5, [collar], 400, 600, currentId)?.id ?? null;
+
+  it("does not drop a part while the finger trembles on its edge", () => {
+    expect(steady(238, null), "38 px from the centre is inside the part").toBe("collar");
+    expect(steady(246, "collar"), "6 px outside the edge must keep the part").toBe("collar");
+    expect(steady(246, null), "6 px outside must not pick a part that was not chosen").toBeNull();
+    expect(steady(270, "collar"), "30 px outside the edge must leave the part").toBeNull();
+  });
+
+  it("reads a tap next to a small dot as a tap on that part", () => {
+    const button: HotspotRegion = { id: "button", shape: "circle", x: 0.5, y: 0.5, radius: 0.01 };
+    const tap = (px: number) => findTappedRegion(px / 400, 0.5, [button], 400, 600)?.id ?? null;
+    expect(tap(218), "a tap 18 px from the dot should mean the dot").toBe("button");
+    expect(tap(240), "a tap 40 px from the dot should mean nothing").toBeNull();
+  });
+
+  it("moves the magnifier smoothly to the top of the photo and never under the finger", () => {
+    const bounds = { left: 0, top: 0, right: 390, bottom: 600 };
+    for (const x of [10, 120, 195, 270, 380]) {
+      let side: 1 | -1 | null = null;
+      let last: { x: number; y: number } | null = null;
+      for (let y = 400; y >= 0; y -= 0.25) {
+        const at = placeLoupe(x, y, 82, 122, bounds, side);
+        side = at.side;
+        const gap = Math.hypot(at.x - x, at.y - y);
+        expect(gap, `finger at (${x}, ${y}): the magnifier must not cover it`).toBeGreaterThan(82);
+        if (last) {
+          const jump = Math.hypot(at.x - last.x, at.y - last.y);
+          expect(jump, `finger at (${x}, ${y}): the magnifier must not jump`).toBeLessThan(12);
+        }
+        last = at;
+      }
+    }
   });
 });
