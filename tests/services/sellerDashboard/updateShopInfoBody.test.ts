@@ -185,6 +185,7 @@ const requestCases: RequestCase[] = [
   { name: "getProductCreateForm", run: () => s.getProductCreateForm("9"), url: "/shop/products/lookups", method: "GET", server: MD, sellerId: "9" },
   { name: "syncProductDescriptors", run: () => s.syncProductDescriptors("9", 8, { "1": { "2": "red" } }), url: "/shop/products/8/descriptors", method: "POST", server: MD, sellerId: "9", body: { descriptors: { "1": { "2": "red" } } } },
   { name: "changeProductStatus", run: () => s.changeProductStatus("9", 8, 1), url: "/shop/products/8/change-status", method: "POST", server: MD, sellerId: "9", body: { status: 1 } },
+  { name: "changeProductStatus sends the reason when disabling", run: () => s.changeProductStatus("9", 8, 0, "Damaged stock"), url: "/shop/products/8/change-status", method: "POST", server: MD, sellerId: "9", body: { status: 0, reason: "Damaged stock" } },
   { name: "getBoutiqueForEdit", run: () => s.getBoutiqueForEdit("9", 6), url: "/shop/boutiques/6/edit", method: "GET", server: MD, sellerId: "9" },
   { name: "updateBoutique", run: () => s.updateBoutique("9", 6, { a: 1 }), url: "/shop/boutiques/6/update", method: "POST", server: MD, sellerId: "9", body: { a: 1 } },
   { name: "changeBoutiqueStatus", run: () => s.changeBoutiqueStatus("9", 6, 0), url: "/shop/boutiques/6/change-status", method: "POST", server: MD, sellerId: "9", body: { status: 0 } },

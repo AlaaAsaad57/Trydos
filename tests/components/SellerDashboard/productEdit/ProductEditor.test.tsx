@@ -837,6 +837,7 @@ describe("ProductEditor — purchase status", () => {
     const all = screen.getAllByRole("button", { name });
     return all[all.length - 1];
   };
+  const reasonBox = () => screen.getByRole("textbox", { name: /reason for disabling/i });
 
   it("disables a purchasable product and shows the new status", async () => {
     svc.getProductForEdit.mockResolvedValue(editProduct({ status: 1 }));
@@ -845,11 +846,51 @@ describe("ProductEditor — purchase status", () => {
     expect(screen.getByText("Purchasable"), "a status 1 product must read Purchasable").toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Disable" }));
     expect(screen.getByText("Disable Purchasing?"), "the disable dialog did not open").toBeInTheDocument();
+    fireEvent.change(reasonBox(), { target: { value: "  Out of season  " } });
     fireEvent.click(lastButton("Disable"));
     await settle();
-    expect(svc.changeProductStatus, "the status call carried the wrong target").toHaveBeenCalledWith("77", "9001", 0);
+    expect(svc.changeProductStatus, "the disable call must carry the seller's reason, trimmed").toHaveBeenCalledWith("77", "9001", 0, "Out of season");
     expect(screen.getByText("Disabled"), "the header did not show the new status").toBeInTheDocument();
     expect(toast.showSuccessMessage, "the status change was not confirmed").toHaveBeenCalledWith("Status Updated.");
+  });
+
+  // The core backend answers 422 "The reason field is required when status is
+  // 0." to a disable with no reason.
+  it("keeps Disable off until the reason has real text", async () => {
+    svc.getProductForEdit.mockResolvedValue(editProduct({ status: 1 }));
+    await renderEditor();
+    fireEvent.click(screen.getByRole("button", { name: "Disable" }));
+    expect(lastButton("Disable"), "Disable must be off while the reason is empty").toBeDisabled();
+    fireEvent.change(reasonBox(), { target: { value: "   " } });
+    expect(lastButton("Disable"), "a reason of only spaces must not count").toBeDisabled();
+    fireEvent.change(reasonBox(), { target: { value: "Damaged stock" } });
+    expect(lastButton("Disable"), "Disable must be on once a reason is written").toBeEnabled();
+    fireEvent.click(lastButton("Cancel"));
+    fireEvent.click(screen.getByRole("button", { name: "Disable" }));
+    expect(reasonBox(), "a reopened dialog must start with an empty reason").toHaveValue("");
+  });
+
+  it("shows a refused disable without the enable heading, and keeps the reason", async () => {
+    svc.getProductForEdit.mockResolvedValue(editProduct({ status: 1 }));
+    svc.changeProductStatus.mockResolvedValue({ success: false, detailed_error: [{ message: "The reason is too short" }] });
+    await renderEditor();
+    fireEvent.click(screen.getByRole("button", { name: "Disable" }));
+    fireEvent.change(reasonBox(), { target: { value: "x" } });
+    fireEvent.click(lastButton("Disable"));
+    await settle();
+    expect(screen.getByText("The reason is too short"), "the backend's message is missing").toBeInTheDocument();
+    expect(screen.queryByText("Cannot Enable Yet — Resolve These First:"), "a refused disable must not talk about enabling").toBeNull();
+    expect(reasonBox(), "the typed reason was lost after the refusal").toHaveValue("x");
+  });
+
+  it("asks for no reason when enabling", async () => {
+    svc.changeProductStatus.mockResolvedValue({ success: true, data: { status: 1 } });
+    await renderEditor();
+    fireEvent.click(screen.getByRole("button", { name: "Allow Purchase" }));
+    expect(screen.queryByRole("textbox", { name: /reason for disabling/i }), "the enable dialog must not ask for a reason").toBeNull();
+    fireEvent.click(lastButton("Allow Purchase"));
+    await settle();
+    expect(svc.changeProductStatus, "the enable call must carry no reason").toHaveBeenCalledWith("77", "9001", 1, undefined);
   });
 
   it("falls back to the requested status when the answer carries none", async () => {

@@ -188,6 +188,7 @@ export default function ProductEditor({
   const [statusTarget, setStatusTarget] = useState<0 | 1 | null>(null);
   const [statusSaving, setStatusSaving] = useState(false);
   const [statusBlockers, setStatusBlockers] = useState<string[]>([]);
+  const [statusReason, setStatusReason] = useState("");
   const [status, setStatus] = useState<number>(0);
 
   const has = (p: string) =>
@@ -744,6 +745,7 @@ export default function ProductEditor({
         sellerId,
         productId,
         statusTarget,
+        statusTarget === 0 ? statusReason.trim() : undefined,
       );
       if (!res?.success) {
         const blockers =
@@ -948,6 +950,7 @@ export default function ProductEditor({
                     icon={status === 1 ? "lock" : "check"}
                     onClick={() => {
                       setStatusBlockers([]);
+                      setStatusReason("");
                       setStatusTarget(status === 1 ? 0 : 1);
                     }}
                   >
@@ -1121,6 +1124,8 @@ export default function ProductEditor({
           target={statusTarget}
           saving={statusSaving}
           blockers={statusBlockers}
+          reason={statusReason}
+          onReasonChange={setStatusReason}
           isRtl={isRtl}
           onCancel={() => !statusSaving && setStatusTarget(null)}
           onConfirm={confirmStatus}
@@ -1630,6 +1635,8 @@ function StatusDialog({
   target,
   saving,
   blockers,
+  reason,
+  onReasonChange,
   onCancel,
   onConfirm,
   isRtl,
@@ -1637,6 +1644,8 @@ function StatusDialog({
   target: 0 | 1;
   saving: boolean;
   blockers: string[];
+  reason: string;
+  onReasonChange: (reason: string) => void;
   onCancel: () => void;
   onConfirm: () => void;
   isRtl?: boolean;
@@ -1663,9 +1672,11 @@ function StatusDialog({
 
         {blockers.length > 0 && (
           <div className="text-start mb-4 p-3 rounded-[12px] bg-[#fff1f1] border border-[#ffd9d9]">
-            <p className="text-[12px] semibold text-[#f85555] mb-1.5">
-              {t("Cannot enable yet — resolve these first:")}
-            </p>
+            {enabling && (
+              <p className="text-[12px] semibold text-[#f85555] mb-1.5">
+                {t("Cannot enable yet — resolve these first:")}
+              </p>
+            )}
             <ul className="space-y-1">
               {blockers.map((b, i) => (
                 <li key={i} className="text-[12px] text-[#f85555] flex items-start gap-1.5">
@@ -1676,6 +1687,28 @@ function StatusDialog({
           </div>
         )}
 
+        {!enabling && (
+          <div className="text-start mb-4">
+            <label
+              htmlFor="product-disable-reason"
+              className="block text-[12px] semibold text-[#5d5d5d] mb-1.5"
+            >
+              {t("Reason for disabling")} <span className="text-[#f85555]">*</span>
+            </label>
+            <textarea
+              id="product-disable-reason"
+              data-pw="product-disable-reason-input"
+              rows={3}
+              required
+              value={reason}
+              onChange={(e) => onReasonChange(e.target.value)}
+              disabled={saving}
+              placeholder={t("Write why you are disabling this product")}
+              className="w-full px-4 py-3 bg-[#f8f8f8] border border-[#ededed] rounded-[12px] outline-none focus:border-[#5d5d5d] focus:bg-white text-[14px] text-start text-[#3c3c3c] placeholder:text-[#b8b8b8] resize-none transition-colors disabled:opacity-60"
+            />
+          </div>
+        )}
+
         <div className="flex gap-3">
           <DashButton variant="ghost"  onClick={onCancel} disabled={saving}>
             {t("Cancel")}
@@ -1683,7 +1716,7 @@ function StatusDialog({
           <button
             onClick={onConfirm}
             
-            disabled={saving}
+            disabled={saving || (!enabling && !reason.trim())}
             className={`flex-1 w-full min-w-[100px] h-[44px] rounded-[12px] text-white medium text-[14px] disabled:opacity-50 active:scale-[0.98] ${
               enabling ? "bg-[#2ea84f] hover:bg-[#279247]" : "bg-[#f85555] hover:bg-[#e84444]"
             }`}
