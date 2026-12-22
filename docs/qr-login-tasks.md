@@ -393,7 +393,7 @@ The work is the same for each service:
    the body**.
 5. Find or create the user, and return a token pair, as the OTP login does today.
 
-Chat shipped its path (checked on staging 2026-12-20). The stories and comments paths below are still a proposal. Each service developer can rename them.
+Chat and stories shipped their paths (checked on staging 2026-12-20 and 2026-12-23). The comments path below is still a proposal. The comments developer can rename it.
 
 #### Chat: `POST /api/v1/users/login_by_qr` (shipped)
 
@@ -405,7 +405,7 @@ Request:
 
 Response `200`: the same as `POST /api/v1/users/login` today.
 
-#### Stories: `POST /api/v1/users/login-qr`
+#### Stories: `POST /api/v1/users/login_by_qr` (shipped)
 
 Request:
 
@@ -414,6 +414,13 @@ Request:
 ```
 
 Response `200`: the same as `POST /api/v1/users/login` today.
+
+**Open bug (checked 2026-12-23):** for some users, stories answers `409` with
+`"message": "Stories identity conflict"` and no tokens. Chat accepts the same
+`qr_id_token`. Seen for market user 18081 (stories user 252, the user that OTP
+login returns). Market user 8294 gets `200` and the same stories user as OTP
+login. Until stories fixes this, a QR login for such a user does not sign in to
+stories.
 
 #### Comments: `POST /public_comment/auth/exchange_qr_token`
 
@@ -450,7 +457,7 @@ they are, a QR login signs in to the market backend only, and `finishLogin` repo
 - **Short tokens:** the market access token lives 60 seconds. The routes never refresh
   the pair, because the refresh token is single-use. A 401 goes back to the browser,
   which runs the app's shared refresh once and sends the call again.
-- The service paths (`login-qr`, `exchange_qr_token`) are in `utils/fetch/Endpoints.ts`.
+- The service paths (`login_by_qr`, `exchange_qr_token`) are in `utils/fetch/Endpoints.ts`.
   Change them there if a service picks another path.
 - QR login does not sign in to the wallet.
 - **Hidden for now:** the QR buttons (login first screen, Settings profile card) show only
