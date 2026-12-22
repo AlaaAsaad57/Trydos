@@ -93,6 +93,19 @@ on:
         required: false
         default: ''
         type: string
+      tested_ref:
+        description: >
+          The branch the caller really tested, when it is not the ref the run
+          started from. The nightly E2E run starts from `main` but tests
+          `development`. Empty means `github.ref_name`.
+        required: false
+        default: ''
+        type: string
+      tested_sha:
+        description: 'The commit the caller really tested. Empty means `github.sha`.'
+        required: false
+        default: ''
+        type: string
 
 # It reads nothing from the repository and checks nothing out.
 permissions: {}
@@ -121,6 +134,8 @@ jobs:
           TREE: ${{ inputs.tree }}
           TREE_NAME: ${{ inputs.tree_name }}
           VIDEO_URL: ${{ inputs.video_url }}
+          TESTED_REF: ${{ inputs.tested_ref }}
+          TESTED_SHA: ${{ inputs.tested_sha }}
           # Only a push carries a commit object. Everywhere else this is empty
           # and the subject line is simply left off.
           COMMIT_SUBJECT: ${{ github.event.head_commit.message }}
@@ -147,11 +162,12 @@ jobs:
           esac
 
           NL=$'\n'
-          SHORT_SHA=$(printf '%s' "$GITHUB_SHA" | cut -c1-7)
+          SHORT_SHA=$(printf '%s' "${TESTED_SHA:-$GITHUB_SHA}" | cut -c1-7)
+          REF_NAME="${TESTED_REF:-$GITHUB_REF_NAME}"
           SUBJECT=$(printf '%s' "$COMMIT_SUBJECT" | head -n 1)
           RUN_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 
-          LINE="<code>$(esc "$GITHUB_REF_NAME")</code> · <code>$SHORT_SHA</code>"
+          LINE="<code>$(esc "$REF_NAME")</code> · <code>$SHORT_SHA</code>"
           if [ -n "$SUBJECT" ]; then
             LINE="$LINE — $(esc "$SUBJECT")"
           fi

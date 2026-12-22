@@ -1,5 +1,5 @@
-# The browser suite, against real staging: every Friday, or by hand. It tests
-# `main`.
+# The browser suite, against real staging: every night, or by hand. The nightly
+# run tests `development` — the code deployed on staging.
 #
 # It drives a real `next build` + `next start` in Chromium against the real
 # staging backends. See docs/testing/E2E_TEST_DESIGN.md.
@@ -13,16 +13,18 @@
 #
 # The suite needs its own group, and that is why it needs its own file. It must
 # never be cancelled by an unrelated job in tests.yml, and it must hold one lock
-# that is shared across refs and across the Friday run — which a job inside
+# that is shared across refs and across the nightly run — which a job inside
 # tests.yml cannot have separately from the rest of that workflow.
 # ---------------------------------------------------------------------------
 #
 # **Never on a pull request, and never on a push.** Only two events start it:
 #
-#   * `schedule` — every Friday at 02:30 UTC. GitHub reads `schedule:` only
-#     from the default branch, `main`, so the run tests `main`.
+#   * `schedule` — every day at 23:00 UTC (02:00 in Syria). GitHub reads
+#     `schedule:` only from the default branch, `main`, so the run starts from
+#     `main`. It then **checks out and tests `development`** (the `ref` input
+#     below): that is the code deployed on staging, and `main` is far behind.
 #   * `workflow_dispatch` — by hand, from the Actions tab or
-#     `gh workflow run E2E --ref main`. It tests the ref you pick.
+#     `gh workflow run E2E --ref development`. It tests the ref you pick.
 #
 # Why never on a pull request, and both reasons still hold:
 #
@@ -31,31 +33,50 @@
 #   * It needs staging secrets, and a pull request from a fork never gets them.
 #
 # ---------------------------------------------------------------------------
-# This file has to exist on `main`, and so does `e2e-lane.yml`
+# This file has to exist on `main`, and so do `e2e-lane.yml` and
+# `notify-telegram.yml`
 #
-# The copy on `main` is the one the Friday run uses. A run started from this
+# The copy on `main` is the one the nightly run uses. A run started from this
 # file calls `./.github/workflows/e2e-lane.yml` from the same ref, so a `main`
-# that has this file without that one fails the Friday run at once with
-# "workflow not found". Any edit to either needs to reach `main`, or the copy
-# that runs on Friday is the old one.
+# that has this file without that one fails the nightly run at once with
+# "workflow not found". Any edit to any of the three needs to reach `main`, or
+# the copy that runs at night is the old one. Keep the three files the same on
+# both branches.
 #
-# **Deploys no longer wait for this.** `deploy.yml` used to start when a push
-# run of this workflow finished. There are no push runs now, so deploying is by
-# hand only — see the note at the top of `deploy.yml`.
+# **Deploys do not wait for this.** `deploy-storefront.yml` deploys every push
+# to `development` to the staging server without running this suite. Its
+# health check (`/health` and `/sy-en`) starts the previous image again if the
+# new one does not answer.
 # ---------------------------------------------------------------------------
 
 name: E2E
 
 on:
   schedule:
-    # Friday, 02:30 UTC. Off the hour on purpose — the top of the hour is when
-    # every scheduled workflow on the platform queues at once.
-    - cron: '30 2 * * 5'
+    # Every day at 23:00 UTC = 02:00 in Syria (UTC+3 all year). The owner's
+    # time. GitHub can start a top-of-the-hour run some minutes late, because
+    # many scheduled workflows queue at that moment.
+    - cron: '0 23 * * *'
   workflow_dispatch:
+    # Two optional narrowings for a run started by hand, so checking one fix
+    # takes minutes instead of the whole 50-minute suite. The nightly run uses
+    # neither and always runs everything.
+    inputs:
+      lanes:
+        description: Which lanes to run
+        type: choice
+        options: [both, account, solo]
+        default: both
+      grep:
+        description: >-
+          Run only the cases whose title matches this (Playwright --grep, for
+          example "CMT-0"). Empty runs every case. The QA seed always runs.
+        type: string
+        default: ""
 
 # **One global group, and a run is never cancelled.**
 #
-# `live-suite` is shared with every other run of this workflow, so the Friday
+# `live-suite` is shared with every other run of this workflow, so the nightly
 # run and a run started by hand can never be in the same staging shop at the
 # same time. Two runs adding to one cart break each other for reasons that look
 # exactly like product bugs.
@@ -89,7 +110,7 @@ permissions:
 # lanes are jobs of one run, so the group keeps one E2E *run* in the staging
 # shop at a time while letting the two lanes inside it run together. A second
 # group per lane would have been wrong — it would let a hand-started run's
-# account lane and the Friday run's account lane into the same shop at once.
+# account lane and the nightly run's account lane into the same shop at once.
 #
 # `account` is the gate: it holds the money path, the sign-in and every real
 # write. `solo` is guests and faked answers. Each lane fails on its own, and
@@ -103,14 +124,24 @@ permissions:
 
 jobs:
   account:
+    # Skipped only when a hand-started run asked for the solo lane alone. On
+    # the nightly schedule `inputs.lanes` is empty, so both lanes run.
+    if: inputs.lanes != 'solo'
     uses: ./.github/workflows/e2e-lane.yml
     with:
       lane: account
+      grep: ${{ inputs.grep }}
+      # The nightly run tests `development`; a run by hand tests its own ref
+      # (an empty `ref` means `github.ref`).
+      ref: ${{ github.event_name == 'schedule' && 'development' || '' }}
     secrets: inherit
 
   solo:
+    if: inputs.lanes != 'account'
     uses: ./.github/workflows/e2e-lane.yml
     with:
       lane: solo
+      grep: ${{ inputs.grep }}
+      ref: ${{ github.event_name == 'schedule' && 'development' || '' }}
     secrets: inherit
 
