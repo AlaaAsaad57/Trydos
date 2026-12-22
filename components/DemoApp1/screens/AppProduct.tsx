@@ -499,6 +499,7 @@ export default function AppProduct({
       <ActiveColorDetailsSlider
         serverColor={serverColor}
         productGA={analytics}
+        language={language}
         imagesByColor={imagesByColor}
       />
       {mounted &&

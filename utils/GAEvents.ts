@@ -38,6 +38,8 @@ export const GA_EVENT_NAMES = {
   COUPON_USED: "coupon_used",
   VIEW_IMAGE: "view_image",
   ZOOM_IMAGE: "zoom_image",
+  TACTILE_INSPECT_OPEN: "tactile_inspect_open",
+  TACTILE_REGION_VIEW: "tactile_region_view",
   VIEW_SIZE_COLOR_CHART: "view_size_color_chart",
   CHANGE_SIZE: "change_size",
   CHANGE_COLOR: "change_color",

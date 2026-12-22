@@ -3432,6 +3432,15 @@ const translations = {
   "usd": "دولار",
   "Map borders are not available for this country": "حدود الخريطة غير متوفرة لهذا البلد",
   "Search by meaning is not available now. Showing word search results.": "البحث بالمعنى غير متاح الآن. نعرض نتائج البحث بالكلمات.",
+  "Touch to inspect": "تلمّس الخامة",
+  "Swipe photos": "تمرير الصور",
+  "Slide your finger to feel details": "مرّر إصبعك لاستكشاف تفاصيل الخامة",
+  "Tap a part or slide over the photo to magnify": "انقر على أي جزء أو اسحب فوق الصورة للتكبير",
+  "Product Part": "جزء من المنتج",
+  "Loading full resolution": "جاري تحميل الصورة الأصلية",
+  "Failed to load image": "تعذر تحميل الصورة",
+  "Previous image": "الصورة السابقة",
+  "Next image": "الصورة التالية",
 };
 
 export default translations;

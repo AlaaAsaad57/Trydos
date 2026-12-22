@@ -3481,6 +3481,15 @@ const translations = {
   "usd": "دۆلار",
   "Map borders are not available for this country": "سنووری نەخشە بۆ ئەم وڵاتە بەردەست نییە",
   "Search by meaning is not available now. Showing word search results.": "گەڕان بەپێی واتا ئێستا بەردەست نییە. ئەنجامەکانی گەڕان بە وشە پیشان دەدرێن.",
+  "Touch to inspect": "دەست لێ بدە بۆ پشکنین",
+  "Swipe photos": "وێنەکان ڕابکێشە",
+  "Slide your finger to feel details": "پەنجەت بخشێنە بۆ هەستکردن بە وردەکارییەکان",
+  "Tap a part or slide over the photo to magnify": "دەست لە بەشێک بدە یان لەسەر وێنەکە بیخشێنە بۆ گەورەکردن",
+  "Product Part": "بەشێکی بەرهەم",
+  "Loading full resolution": "وێنەی ڕەسەن باردەکرێت",
+  "Failed to load image": "وێنەکە بارنەکرا",
+  "Previous image": "وێنەی پێشوو",
+  "Next image": "وێنەی داهاتوو",
 };
 
 export default translations;

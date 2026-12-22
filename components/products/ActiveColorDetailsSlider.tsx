@@ -11,6 +11,13 @@ function ActiveColorDetailsSlider({
   serverColor,
   productGA,
   resetLoader = true,
+  language = "en",
+}: {
+  imagesByColor?: any[];
+  serverColor?: string;
+  productGA?: any;
+  resetLoader?: boolean;
+  language?: string;
 }) {
   const liveColor = useLiveColor(serverColor);
   const active =
@@ -22,6 +29,7 @@ function ActiveColorDetailsSlider({
       resetLoader={resetLoader}
       productGA={productGA}
       images={active?.images}
+      language={language}
     />
   );
 }

@@ -9,6 +9,12 @@ async function ProductExtendedSliderWrapper({
   globalPromise,
   qtyPricePromise,
   color,
+  language = "en",
+}: {
+  globalPromise: Promise<any>;
+  qtyPricePromise: Promise<any>;
+  color?: string;
+  language?: string;
 }) {
   let [globalDetails, priceDetails] = await Promise.all([
     globalPromise,
@@ -26,6 +32,7 @@ async function ProductExtendedSliderWrapper({
     <Suspense fallback={<></>}>
       <ActiveColorDetailsSlider
         serverColor={color}
+        language={language}
         resetLoader={true}
         productGA={{
           item_id: globalDetails.id,

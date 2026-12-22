@@ -3465,6 +3465,15 @@ const translations = {
   "usd": "USD",
   "Map borders are not available for this country": "Bu ülke için harita sınırları mevcut değil",
   "Search by meaning is not available now. Showing word search results.": "Anlama göre arama şu anda kullanılamıyor. Kelime arama sonuçları gösteriliyor.",
+  "Touch to inspect": "Dokun ve incele",
+  "Swipe photos": "Fotoğrafları kaydır",
+  "Slide your finger to feel details": "Detayları hissetmek için parmağını kaydır",
+  "Tap a part or slide over the photo to magnify": "Büyütmek için bir parçaya dokun veya fotoğrafın üzerinde kaydır",
+  "Product Part": "Ürün Parçası",
+  "Loading full resolution": "Yüksek çözünürlük yükleniyor",
+  "Failed to load image": "Görsel yüklenemedi",
+  "Previous image": "Önceki görsel",
+  "Next image": "Sonraki görsel",
 };
 
 export default translations;
