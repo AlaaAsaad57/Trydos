@@ -130,6 +130,103 @@ export function findHitRegion(
   return bestRegion;
 }
 
+/** How far outside the current region a finger may go before the region is left, in px. */
+const LEAVE_SLOP_PX = 12;
+
+/**
+ * findHitRegion for a moving finger. A finger is never still, so on a region's
+ * edge the plain hit test turns on and off many times a second. Here the current
+ * region is only left once the finger is LEAVE_SLOP_PX away from it.
+ */
+export function findSteadyRegion(
+  nx: number,
+  ny: number,
+  regions: HotspotRegion[],
+  imgW: number,
+  imgH: number,
+  currentId: string | null,
+): HotspotRegion | null {
+  const hit = findHitRegion(nx, ny, regions, imgW, imgH);
+  if (hit || !currentId || imgW <= 0 || imgH <= 0) return hit;
+  const current = regions.filter((region) => region.id === currentId);
+  for (let i = 0; i < 8; i++) {
+    const angle = (i * Math.PI) / 4;
+    const near = findHitRegion(
+      nx + (Math.cos(angle) * LEAVE_SLOP_PX) / imgW,
+      ny + (Math.sin(angle) * LEAVE_SLOP_PX) / imgH,
+      current,
+      imgW,
+      imgH,
+    );
+    if (near) return near;
+  }
+  return null;
+}
+
+/** The region a tap means: the one under it, or the closest dot within a finger's width. */
+export function findTappedRegion(
+  nx: number,
+  ny: number,
+  regions: HotspotRegion[],
+  imgW: number,
+  imgH: number,
+): HotspotRegion | null {
+  let closest: HotspotRegion | null = null;
+  let closestPx = 24;
+  for (const region of regions) {
+    const [cx, cy] = regionCenter(region);
+    const px = Math.hypot((nx - cx) * imgW, (ny - cy) * imgH);
+    if (px <= closestPx) {
+      closest = region;
+      closestPx = px;
+    }
+  }
+  return closest ?? findHitRegion(nx, ny, regions, imgW, imgH);
+}
+
+export interface LoupeBounds {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/**
+ * The centre of the magnifier for a finger at (x, y), `lift` px away from it.
+ *
+ * It is straight above the finger. Near the top there is no room above, so it
+ * goes round the finger to the side, always at the same distance. There is no
+ * point where it jumps, and the finger never covers it. `side` (1 right, -1
+ * left) is kept while the magnifier is beside the finger; it changes only when
+ * the magnifier would not fit there.
+ */
+export function placeLoupe(
+  x: number,
+  y: number,
+  radius: number,
+  lift: number,
+  bounds: LoupeBounds,
+  side: 1 | -1 | null,
+): { x: number; y: number; side: 1 | -1 | null } {
+  const minX = bounds.left + radius;
+  const maxX = Math.max(minX, bounds.right - radius);
+  const cy = Math.max(bounds.top + radius, y - lift);
+  const up = y - cy;
+  const across = Math.sqrt(Math.max(0, lift * lift - up * up));
+  const clamp = (cx: number) => Math.min(maxX, Math.max(minX, cx));
+  // Within half a px of straight above there is no side yet.
+  if (across < 0.5) return { x: clamp(x), y: cy, side: null };
+
+  const middle = (minX + maxX) / 2;
+  let next: 1 | -1 = side ?? (x <= middle ? 1 : -1);
+  const reach = (s: 1 | -1) => Math.abs(clamp(x + s * across) - x);
+  // Covered by the finger on this side, and free on the other: change side.
+  if (reach(next) < Math.min(across, radius) - 1 && reach(next === 1 ? -1 : 1) > reach(next)) {
+    next = next === 1 ? -1 : 1;
+  }
+  return { x: clamp(x + next * across), y: cy, side: next };
+}
+
 function cleanEntry(raw?: Partial<RegionTextEntry> | null): RegionTextEntry {
   if (!raw || typeof raw !== "object") return { ...EMPTY_ENTRY };
   return {

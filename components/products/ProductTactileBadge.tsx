@@ -10,6 +10,8 @@ import {
 } from "./tactile/useProductHotspots";
 
 export const OPEN_TACTILE_EVENT = "trydos:open-tactile";
+/** Finds the badge from a tap inside it. */
+export const TACTILE_BADGE_SELECTOR = '[data-pw="product-tactile-badge"]';
 
 export interface ProductTactileBadgeProps {
   image: string | { file_path?: string | null } | null | undefined;
@@ -133,9 +135,15 @@ export default function ProductTactileBadge({
           }),
         );
       }}
-      className={`absolute bottom-[14px] ${
+      className={`absolute bottom-[12px] ${
         isRtl ? "right-[12px]" : "left-[12px]"
-      } z-[60] inline-flex items-center gap-1.5 rounded-full bg-[#141417]/80 backdrop-blur-md border border-white/25 px-3 py-1.5 text-[11px] font-medium text-white shadow-[0_4px_14px_rgba(0,0,0,0.3)] hover:bg-[#141417] transition-colors cursor-pointer`}
+      } z-[60] inline-flex h-[28px] cursor-pointer items-center gap-[6px] rounded-[8px] px-[10px] text-[11px] text-[#1D1D1D] active:opacity-60 [-webkit-tap-highlight-color:transparent] before:absolute before:inset-[-8px] before:content-['']`}
+      style={{
+        background: "rgba(255,255,255,0.82)",
+        backdropFilter: "blur(14px)",
+        WebkitBackdropFilter: "blur(14px)",
+        boxShadow: "0 3px 10px rgba(0,0,0,0.1)",
+      }}
     >
       <svg
         width="13"
@@ -143,7 +151,7 @@ export default function ProductTactileBadge({
         viewBox="0 0 24 24"
         fill="none"
         stroke="currentColor"
-        strokeWidth="2.2"
+        strokeWidth="1.8"
         strokeLinecap="round"
         strokeLinejoin="round"
         aria-hidden="true"
