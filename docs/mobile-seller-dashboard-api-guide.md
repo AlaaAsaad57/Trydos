@@ -95,7 +95,9 @@ Browse the shop's products and toggle whether each one is purchasable.
   `name`, `images[]`, `status` (`1` = purchasable), `unit_price`, `current_stock`,
   `categories[0].name`.
 - **Change status:** body `{ status: 1 }` to enable, `{ status: 0, reason }` to
-  disable. `0` without a `reason` answers 422. `1` succeeds only if
+  disable. `reason` is one of `wrong_price`, `quality_or_safety`, `out_of_supply`,
+  `seasonal_or_discontinued`, `other`. `other` also needs `reason_note` (max 255
+  characters). Anything else answers **422**. `1` succeeds only if
   the product passes activation checks; otherwise **422** with
   `detailed_error: [{ message }]` listing what to fix (approval, `en` translation,
   stock, boutique, sync color images) — render it as a checklist.

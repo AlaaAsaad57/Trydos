@@ -40,7 +40,7 @@ the toggle button is not shown.
 
 | Item | Value |
 |------|-------|
-| Change status | `changeProductStatus(sellerId, productId, status)` → **POST `/shop/products/{id}/change-status`** (body `{status: 1}` to enable, `{status: 0, reason}` to disable, `market-dashboard`). `reason` is required to disable: the backend answers 422 without it. On a rejected enable, the response carries `detailed_error[]` with the blocking messages. |
+| Change status | `changeProductStatus(sellerId, productId, status)` → **POST `/shop/products/{id}/change-status`** (body `{status: 1}` to enable, `{status: 0, reason}` to disable, `market-dashboard`). `reason` is one of `wrong_price`, `quality_or_safety`, `out_of_supply`, `seasonal_or_discontinued`, `other`; `other` also needs `reason_note` (max 255). Anything else is a 422. On a rejected enable, the response carries `detailed_error[]` with the blocking messages. |
 
 ## Technical reference
 
