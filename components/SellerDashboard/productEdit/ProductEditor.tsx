@@ -21,6 +21,7 @@ import {
   AccessDenied,
   StatusPill,
   InlineAlert,
+  dashInputClass,
 } from "components/SellerDashboard/ui";
 import {
   buildDescriptorSyncPayload,
@@ -189,6 +190,7 @@ export default function ProductEditor({
   const [statusSaving, setStatusSaving] = useState(false);
   const [statusBlockers, setStatusBlockers] = useState<string[]>([]);
   const [statusReason, setStatusReason] = useState("");
+  const [statusNote, setStatusNote] = useState("");
   const [status, setStatus] = useState<number>(0);
 
   const has = (p: string) =>
@@ -745,7 +747,12 @@ export default function ProductEditor({
         sellerId,
         productId,
         statusTarget,
-        statusTarget === 0 ? statusReason.trim() : undefined,
+        statusTarget === 0
+          ? {
+              reason: statusReason,
+              ...(statusReason === "other" ? { reason_note: statusNote.trim() } : {}),
+            }
+          : undefined,
       );
       if (!res?.success) {
         const blockers =
@@ -951,6 +958,7 @@ export default function ProductEditor({
                     onClick={() => {
                       setStatusBlockers([]);
                       setStatusReason("");
+                      setStatusNote("");
                       setStatusTarget(status === 1 ? 0 : 1);
                     }}
                   >
@@ -1126,6 +1134,8 @@ export default function ProductEditor({
           blockers={statusBlockers}
           reason={statusReason}
           onReasonChange={setStatusReason}
+          note={statusNote}
+          onNoteChange={setStatusNote}
           isRtl={isRtl}
           onCancel={() => !statusSaving && setStatusTarget(null)}
           onConfirm={confirmStatus}
@@ -1631,12 +1641,25 @@ function ConfirmDialog({
   );
 }
 
+/** The backend's own list: any other value is refused as "invalid". "other"
+ *  also needs a note. */
+const DISABLE_REASONS = [
+  { value: "wrong_price", label: "Wrong price" },
+  { value: "quality_or_safety", label: "Quality or safety problem" },
+  { value: "out_of_supply", label: "Out of supply" },
+  { value: "seasonal_or_discontinued", label: "Seasonal or discontinued" },
+  { value: "other", label: "Other" },
+];
+const DISABLE_NOTE_MAX = 255;
+
 function StatusDialog({
   target,
   saving,
   blockers,
   reason,
   onReasonChange,
+  note,
+  onNoteChange,
   onCancel,
   onConfirm,
   isRtl,
@@ -1646,11 +1669,14 @@ function StatusDialog({
   blockers: string[];
   reason: string;
   onReasonChange: (reason: string) => void;
+  note: string;
+  onNoteChange: (note: string) => void;
   onCancel: () => void;
   onConfirm: () => void;
   isRtl?: boolean;
 }) {
   const enabling = target === 1;
+  const reasonReady = reason === "other" ? Boolean(note.trim()) : Boolean(reason);
   return (
     <Scrim onClose={onCancel} isRtl={isRtl}>
       <div className="p-6 text-center">
@@ -1695,17 +1721,36 @@ function StatusDialog({
             >
               {t("Reason for disabling")} <span className="text-[#f85555]">*</span>
             </label>
-            <textarea
+            <select
               id="product-disable-reason"
-              data-pw="product-disable-reason-input"
-              rows={3}
+              data-pw="product-disable-reason-select"
               required
               value={reason}
               onChange={(e) => onReasonChange(e.target.value)}
               disabled={saving}
-              placeholder={t("Write why you are disabling this product")}
-              className="w-full px-4 py-3 bg-[#f8f8f8] border border-[#ededed] rounded-[12px] outline-none focus:border-[#5d5d5d] focus:bg-white text-[14px] text-start text-[#3c3c3c] placeholder:text-[#b8b8b8] resize-none transition-colors disabled:opacity-60"
-            />
+              className={`${dashInputClass} disabled:opacity-60`}
+            >
+              <option value="">{t("Choose a reason")}</option>
+              {DISABLE_REASONS.map((r) => (
+                <option key={r.value} value={r.value}>
+                  {t(r.label)}
+                </option>
+              ))}
+            </select>
+            {reason === "other" && (
+              <textarea
+                data-pw="product-disable-reason-note"
+                rows={3}
+                required
+                maxLength={DISABLE_NOTE_MAX}
+                value={note}
+                onChange={(e) => onNoteChange(e.target.value)}
+                disabled={saving}
+                aria-label={t("Write why you are disabling this product")}
+                placeholder={t("Write why you are disabling this product")}
+                className="mt-3 w-full px-4 py-3 bg-[#f8f8f8] border border-[#ededed] rounded-[12px] outline-none focus:border-[#5d5d5d] focus:bg-white text-[14px] text-start text-[#3c3c3c] placeholder:text-[#b8b8b8] resize-none transition-colors disabled:opacity-60"
+              />
+            )}
           </div>
         )}
 
@@ -1716,7 +1761,7 @@ function StatusDialog({
           <button
             onClick={onConfirm}
             
-            disabled={saving || (!enabling && !reason.trim())}
+            disabled={saving || (!enabling && !reasonReady)}
             className={`flex-1 w-full min-w-[100px] h-[44px] rounded-[12px] text-white medium text-[14px] disabled:opacity-50 active:scale-[0.98] ${
               enabling ? "bg-[#2ea84f] hover:bg-[#279247]" : "bg-[#f85555] hover:bg-[#e84444]"
             }`}

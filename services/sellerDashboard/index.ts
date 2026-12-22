@@ -993,21 +993,22 @@ class SellerDashboardService {
   }
 
   // POST /shop/products/{id}/change-status — CHANGE_PRODUCT_STATUS | SUPER_ADMIN
-  // Toggles the "allow to purchase" switch. status=0 needs a `reason` (422
-  // without one); status=1 only succeeds if the product passes activation
+  // Toggles the "allow to purchase" switch. status=0 needs a `reason` from
+  // the backend's fixed list, plus `reason_note` (max 255) when it is "other";
+  // anything else is a 422. status=1 only succeeds if the product passes activation
   // checks, otherwise a 422 with `detailed_error` listing the blockers.
   async changeProductStatus(
     sellerId: string,
     productId: string | number,
     status: 0 | 1,
-    reason?: string,
+    disableReason?: { reason: string; reason_note?: string },
   ) {
     return fetchData({
       url: `/shop/products/${productId}/change-status`,
       method: "POST",
       server: "market-dashboard",
       reqTitle: REQUESTS_DATA.CHANGE_PRODUCT_STATUS,
-      body: JSON.stringify({ status, reason }),
+      body: JSON.stringify({ status, ...disableReason }),
       sellerId,
       noMessage: true,
     });
