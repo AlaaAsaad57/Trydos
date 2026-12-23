@@ -6,7 +6,7 @@ workflow:
   version: 2
   current_stage: verify
   capabilities: []
-status: active
+status: completed
 active_blocker_id: null
 owner: developer
 created_at: 2026-12-21
@@ -135,6 +135,13 @@ the status semantics.
   to_stage: verify
   event: implementation-completed
   result: passed
+  by: ai_agent
+  timestamp: 2026-12-23
+- stage: verify
+  event: verification-passed
+  result: passed
+  from_status: active
+  to_status: completed
   by: ai_agent
   timestamp: 2026-12-23
 ```
