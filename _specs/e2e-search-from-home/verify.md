@@ -13,122 +13,129 @@ links:
 # Verify — e2e-search-from-home
 
 > **In short**
-> - ❌ **Outcome: failed.** 2 of 30 checks are not met: AC-26 and AC-29. Both are small gaps in the new browser test code, not in the app.
-> - ✅ Every unit test this ticket declares passes: 665 of 665 in its files.
-> - ⚠️ The two browser runs of this stage were red (1 and 2 cases). The internet line of this machine was failing at that time. Each case passed in at least one of the two runs, but no single run was fully green.
-> - ⏳ Not run yet: the whole solo lane, the QA shop file, and the build in this stage.
-> - 👉 Next: `implement` closes the two gaps. Then `verify` runs again on a steady line.
-
-## What must change (the unmet checks)
-
-| AC | What the spec asks | What the code does | Where |
-|----|--------------------|--------------------|-------|
-| AC-29 | Every message names the backend it called | Several messages do not. Real case today: "the results page drew no product card at all". It does not say that the **search backend** answers that page, so the cause had to be found by hand | `tests/e2e/actions/search.ts:638`, `:708`, `:751`; `tests/e2e/search.live.spec.ts:142`, `:248`, `:255`, `:287`, `:327`, `:350`, `:384`, `:410`, `:606` |
-| AC-26 | If the shopper sees "We could not read the color and size…", the report says so | SRCH-12 writes down only the failure on the **route**. It never looks at the message in the **box**. The box asks the analyser itself, so the two can differ | `tests/e2e/search.live.spec.ts:536-556` |
-
-Messages about the screen alone ("the second X did not close the box") call no
-backend. They may stay as they are.
+> - ✅ All 30 checks (AC-1 to AC-30) are met.
+> - ✅ On GitHub, all 16 search cases passed in one run. The whole solo lane is green: 104 passed.
+> - ⏱️ One-word searches are inside the speed limit: +187 to +209 ms saved, +569 to +579 ms new.
+> - ⚠️ Not measured: two-word searches, and "red" then "red dress". The owner decides about them before the PR.
+> - 🐞 Open and not from this ticket: BUG-1 (the results page crashes when Redis is slow), 2 red account cases, 8 red unit cases, 3 lint errors.
 
 ## Checks performed
 
 - Validation profile: `full` (lint, typecheck, unit tests, build), plus
-  `pnpm lint:i18n-parity` and the browser file by hand, as `plan.md` says.
+  `pnpm lint:i18n-parity` and the browser suite, as `plan.md` says.
+- Code under test: commit `a7726dc84`. The browser suite ran on GitHub, run 51301807785.
 
 | Check | Command | Exit | Output summary | Result |
 |-------|---------|------|----------------|--------|
-| lint | `pnpm lint` | 1 | 3 errors, all in files outside this ticket (see Findings) | no error from this ticket |
 | typecheck | `node_modules/.bin/tsc --noEmit --pretty false` | 0 | no errors | pass |
 | i18n-parity | `pnpm lint:i18n-parity` | 0 | the three files have the same keys | pass |
-| unit-tests | `pnpm exec vitest run --shard=1/2` and `--shard=2/2` (all of `pnpm test:run`, in two halves) | 1, 1 | 9,167 passed, 8 failed, 1 expected fail. The 8 also fail on `development` without this work | no failure from this ticket |
 | unit tests of this ticket | `pnpm exec vitest run <the declared files and their folders>` | 0 | 42 files, 665 passed | pass |
-| build | `pnpm build` | — | **not run in this stage.** It passed in `implement`, on the same app code | open |
-| browser, attempt 1 | `tsx tests/e2e/cli.ts run --skip-build "search[.]live[.]spec[.]ts"` | 1 | 15 passed, 1 failed (SRCH-15) | red |
-| browser, attempt 2 | the same | 1 | 14 passed, 2 failed (SRCH-01, SRCH-07) | red |
-| whole solo lane | `tsx tests/e2e/cli.ts run --skip-build --lane=solo` | — | **not run** | open |
-| QA shop file | `E2E_LANE=account tsx tests/e2e/cli.ts run --skip-build "qaLock[.]live[.]spec[.]ts"` | — | **not run** | open |
+| all unit tests | `pnpm exec vitest run --shard=1/2` and `--shard=2/2` | 1, 1 | 9,167 passed, 8 failed, 1 expected fail. The same 8 fail on `development`. Run before the second round, which changed browser test files only | no failure from this ticket |
+| lint | `pnpm lint` | 1 | 3 errors, all in files outside this ticket | no error from this ticket |
+| build | the "Build" step of the solo lane | 0 | built in 84 s | pass |
+| browser, solo lane | `gh workflow run E2E --ref ticket/e2e-search-from-home -f lanes=both` | success | 104 passed, 0 failed. The 1 skip is the QA seed, which runs in the other lane only. 7.7 minutes, limit 85 | pass |
+| browser, account lane | the same run | failure | 107 passed, 2 failed (CMT-09, PROF-07). QA seed and all `qaLock` cases passed | no failure from this ticket |
 
-### Why the browser runs were red
+**`pnpm lint` and the full unit suite do not exit 0.** The plan asks for that.
+All these failures are in files outside `plan.md > Files to change`, so they are
+findings, not faults of this ticket.
 
-| Case | What the test saw | Cause |
-|---|---|---|
-| SRCH-15 (attempt 1) | the results page showed "Something Went Wrong" | the server log: `Search failed: Request timed out` |
-| SRCH-01 (attempt 2) | the same error box | 3 request timeouts in that run |
-| SRCH-07 (attempt 2) | the history route answered 503 while the test prepared its words | the route sends 503 when the core backend or the search index does not answer |
+**The 2 red account cases** failed for the same reason in last night's run,
+which does not have this work:
 
-The line of this machine was the problem, not staging:
-
-| Measured | Time |
+| Case | What the test saw |
 |---|---|
-| staging server → search index | 3–6 ms |
-| this machine → search index, normal | about 0.3 s |
-| this machine → search index, from 11:52 | 2–10 s, then the connection closed |
-| this machine → a public site that is not ours | 1.6–2.1 s |
+| CMT-09 | an order never reached the fleet's delivery list within 120 seconds |
+| PROF-07 | the address form offered no region |
 
-This is a strong reason, not a proof that the cases are right. The next `verify`
-needs one run that is green from start to end.
+### Earlier browser attempts
+
+From the owner's PC, no run was fully green. Run 4: 1 failed. Run 5: 2. Run 6: 11,
+the connection to the index closed. Run 7: 1, from BUG-1. Run 8: 3, the index
+queries got no answer within 8 seconds. The GitHub run had no such timeout.
 
 ### Per acceptance criterion
 
-"Unit" means the 665-test run above (exit 0). "Browser" gives the result in
-attempt 1 / attempt 2.
+"Unit" is the 665-test run (exit 0). "Browser" is the solo lane on GitHub.
 
 | AC | Evidence | Result |
 |----|----------|--------|
-| AC-1 | Unit: no checkbox, an old saved setting changes nothing. No trace of the setting is left in the code | pass |
-| AC-2 | Unit: one query, meaning first in its own order, each product once. Browser SRCH-16: pass / pass | pass |
+| AC-1 | Unit: no checkbox, an old saved setting changes nothing | pass |
+| AC-2 | Unit: one query, meaning first in its own order, each product once. Browser SRCH-16: passed | pass |
 | AC-3 | Unit: only products in the meaning list carry the mark | pass |
 | AC-4 | Unit: the total and every chip come from the one query | pass |
 | AC-5 | Unit: word results and the reason on a failed step; the note shows only when meaning could not run | pass |
 | AC-6 | Unit: one case per outcome, on a good answer and on a 500 | pass |
-| AC-7 | Unit, and Browser SRCH-13: pass / pass | pass |
+| AC-7 | Unit, and Browser SRCH-13: passed | pass |
 | AC-8 | Unit: limit, limiter down and the two "recent" values differ | pass |
 | AC-9 | Unit: the error that is not a 429 is reported, whichever key gave it | pass |
 | AC-10 | Unit. The real log on 2026-12-23: 17 rows from test browsers, all marked | pass |
 | AC-11 | Unit. The real log: "polished" counts 17 with the old code, 9 with the new filter | pass |
-| AC-12 | Unit, and Browser SRCH-04: pass / pass | pass |
-| AC-13 | Unit. The change in both components adds only test labels, nothing visible | pass |
+| AC-12 | Unit, and Browser SRCH-04: passed | pass |
+| AC-13 | Unit. The change in both components adds only test labels | pass |
 | AC-14 | Unit: no value and no 500 text names a technology | pass |
-| AC-15 | Browser SRCH-01: pass / **fail** (timeout) | not proved in one clean run |
-| AC-16 | Browser SRCH-02: pass / pass | pass |
-| AC-17 | Browser SRCH-03: pass / pass | pass |
-| AC-18 | Browser SRCH-04: pass / pass | pass |
-| AC-19 | Browser SRCH-05: pass / pass | pass |
-| AC-20 | Browser SRCH-06: pass / pass | pass |
-| AC-21 | Browser SRCH-07: pass / **fail** (503) | not proved in one clean run |
-| AC-22 | Browser SRCH-08: pass / pass | pass |
-| AC-23 | Browser SRCH-09: pass / pass | pass |
-| AC-24 | Browser SRCH-10: pass / pass | pass |
-| AC-25 | Browser SRCH-11: pass / pass | pass |
-| AC-26 | Browser SRCH-12: pass / pass, but the box's own message is never written down | **fail** |
-| AC-27 | Browser SRCH-13: pass / pass, with the value `used` | pass |
-| AC-28 | Browser SRCH-14 and SRCH-16: pass / pass. SRCH-15: **fail** (timeout) / pass. The header said `used` | not proved in one clean run |
-| AC-29 | Read line by line: 57 checks, all with a message; no check on a count; the skips follow the rules. Several messages name no backend | **fail** |
-| AC-30 | 17 rows are marked ✅; SRCH-01 to SRCH-17 are in the scenarios list; the backlog file is tracked in git | pass |
+| AC-15 | Browser SRCH-01 (Enter opens the results with the word and the product): passed | pass |
+| AC-16 | Browser SRCH-02 (the Search button): passed | pass |
+| AC-17 | Browser SRCH-03 (a tap on a result): passed | pass |
+| AC-18 | Browser SRCH-04 (history holds a search once): passed | pass |
+| AC-19 | Browser SRCH-05 (a tap on a history word): passed | pass |
+| AC-20 | Browser SRCH-06 (a removed word stays removed): passed | pass |
+| AC-21 | Browser SRCH-07 (Clear All): passed | pass |
+| AC-22 | Browser SRCH-08 (popular words): passed | pass |
+| AC-23 | Browser SRCH-09 (a word that finds nothing): passed | pass |
+| AC-24 | Browser SRCH-10 (Reset and the X): passed | pass |
+| AC-25 | Browser SRCH-11 (a category chip): passed | pass |
+| AC-26 | Browser SRCH-12: passed. With the analyser forced to fail, the report had the note about the box's message. In a normal run it had none | pass |
+| AC-27 | Browser SRCH-13: passed. The rule for each value is in the shared check of every route call | pass |
+| AC-28 | Browser SRCH-14, 15, 16: passed. They go on only when the header says `used` | pass |
+| AC-29 | All messages read again: each one that waits for a backend names it. No check on a count. A skip needs a 200 from the index; SRCH-08 now asks for it (seen red with the index cut). Busy AI also skips, as AC-27 says | pass |
+| AC-30 | 17 rows marked, SRCH-01 to SRCH-17 in the scenarios list, the backlog file is in git | pass |
 
-**How often the AI was busy:** `skipped-deadline` once in 5 texts in each
-attempt, both times on the random word. No 429. The text analyser did not fail.
+**Not proved:** SRCH-15 loads the page again when no card has a mark. No run
+needed that reload for sure, so nobody has seen it work.
 
-## Speed (NFR-6) — still not proved
+## Speed (NFR-6)
 
-Nothing new was measured. `implement.md > Speed check` has the numbers and the
-reason. No acceptance check covers the speed, so it does not decide this outcome.
-**The owner must decide about it before the PR.**
+Measured on 2026-12-23 inside the staging container. Both versions of the box's
+search ran in turns: 6 one-word texts, 3 rounds, 18 samples per version. Two
+passes. The numbers are the middle value (p50).
+
+| Case | Today | New | Added, pass 1 / pass 2 | Limit | Result |
+|---|---|---|---|---|---|
+| one word, answer saved | 292 ms | 479 ms | +187 / +209 ms | +411 | inside |
+| one word, new | 331 ms | 910 ms | +579 / +569 ms | +797 | inside |
+| two words, saved and new | — | — | — | +411 / +797 | **not measured** |
+| "red", then "red dress" | — | — | — | +797 | **not measured** |
+
+- **What differs from the plan:** the time is the server's search only, not from the last key in a browser. The browser part is the same for both versions.
+- Meaning ran in all 36 new samples of each pass. No errors.
+- "dress" alone is over the limit: about +500 to +560 ms saved, +900 to +960 ms new. The limit is for the middle value.
+- The slow end (p90): about 1.2 s saved and 1.6 s new. Today about 0.7 s for both.
+- The browser suite used staging at the same time.
+- **Why two are missing:** they need the text analyser, and its free key allows 20 calls a day.
+
+No acceptance check covers the speed, so the missing part does not decide this outcome.
 
 ## Did the integration surface hold?
 
 | Named in the plan | Result |
 |---|---|
-| GUEST-03 uses the shared "open the box" step | held: the guest and compare files passed in `implement` |
+| GUEST-03 uses the shared "open the box" step | held: the solo lane is green |
 | "Popular searches" and history read the shared log | held, checked on the real log |
-| the QA seed and `qaLock` search in the box | **open** — their run is still to do |
-| the mobile app reads both routes | the guide is updated; the team must be told before the merge |
+| the QA seed and `qaLock` search in the box | held: all passed on GitHub |
+| the mobile app reads both routes | the guide is updated. **Tell the team before the merge** |
 
 ## Findings — confirmed bugs, out of scope
 
-No `BUG-n` came from `implement.md`. These are outside `plan.md > Files to change`:
+| ID | Expected | Actual | Where | Ticket |
+|---|---|---|---|---|
+| BUG-1 | the results page shows products when Redis is slow | "Something Went Wrong", 3 of 3 with Redis off | `components/Listing/FiltersPageContent.tsx:100`, `components/ListingPage/FilterItem.tsx:587` | fixed after this stage, with no ticket (owner, 2026-12-23): commit `42f09e0e0` |
+
+Seen on the way:
 
 | What | Where | Ticket |
 |---|---|---|
+| CMT-09 and PROF-07 are red on staging | the hand-over to the fleet; the regions of the address form | _(owner)_ |
 | 8 unit cases fail, the same on `development` | tests for `FilterItem`, `NotificationItem` (2), `ShopInfo`, `ChatListSearch`, `ChatLists` (2), `productEdit/sections` | _(to open)_ |
 | 3 lint errors | `TaggedMessages.tsx:142`, `MessageTagPicker.tsx:88` (text with no translation), `walletLive.test.tsx:92` | _(to open)_ |
 | The error reporter sends login tokens to the gateway's error log. Found by reading, no test | `LogServerError` | _(to open)_ |
@@ -140,6 +147,6 @@ No `BUG-n` came from `implement.md`. These are outside `plan.md > Files to chang
 
 ## Sign-off
 
-- Outcome: needs-rework (`failed`)
+- Outcome: **passed**. All 30 checks are met, and the owner's quiz passed 4 of 4 (`comprehension.md`).
+- Final state: `completed`
 - Commit: none created at verify
-- Notes: no quiz was held. A failed outcome does not need one.
