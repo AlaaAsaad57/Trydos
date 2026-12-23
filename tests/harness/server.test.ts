@@ -28,7 +28,9 @@ describe("the environment of the app the suite starts", () => {
 
 describe("the deployed app", () => {
   it("no deploy file sets the test mark", () => {
-    const inFolder = (folder: string) => readdirSync(folder).map((name) => join(folder, name));
+    // The `deploy` folder is not on every branch.
+    const inFolder = (folder: string) =>
+      existsSync(folder) ? readdirSync(folder).map((name) => join(folder, name)) : [];
     const files = [
       ...inFolder(".github/workflows"),
       ...inFolder("deploy"),
