@@ -3031,6 +3031,29 @@ export const GroupAgeEnum = {
 
 export const GenderEnum = {
   1: { label: "Male", shortLabel: "Male" },
+/** True when this request came to the app the browser suite starts for itself.
+ *  Its searches are marked `is_test`, so they never count in "Popular searches"
+ *  or in the search sitemap.
+ *
+ *  Two signs, and both must be there: the server-only variable (its value is the
+ *  test app's own address, set only in tests/e2e/harness/server.ts) and the
+ *  address this request came to. So a deployed server that gets the variable by
+ *  mistake marks nothing, and says so once per server start. */
+let wrongTestMarkReported = false;
+function isTestAppSearch(host: string): boolean {
+  const testApp = process.env.SEARCH_LOG_TEST_MARK;
+  if (!testApp || !host) return false;
+  if (host === testApp) return true;
+  if (!wrongTestMarkReported) {
+    wrongTestMarkReported = true;
+    LogServerError({
+      scenario:
+        "logSearchTerm: SEARCH_LOG_TEST_MARK is set on an app that is not the test app",
+    });
+  }
+  return false;
+}
+
   2: { label: "Female", shortLabel: "Female" },
   3: { label: "Other", shortLabel: "Other" },
   4: { label: "All Genders (Unisex)", shortLabel: "All" },
@@ -3049,6 +3072,7 @@ export async function logSearchTerm({
 
   // 2. Blacklist Check (Placeholder for your logic)
   const isBlacklisted = false; // Replace with your Blacklist service call
+    let requestHost = "";
   if (isBlacklisted) return;
 
   try {
@@ -3060,12 +3084,14 @@ export async function logSearchTerm({
       // only adds to X-Forwarded-For, so its first entry is what the client sent.
       const forwardedFor = requestHeaders.get("x-forwarded-for");
       requestIp =
+      requestHost = requestHeaders.get("host") || "";
         requestHeaders.get("x-real-ip") ||
         forwardedFor?.split(",")?.[0]?.trim() ||
         requestHeaders.get("cf-connecting-ip") ||
         "";
       requestUserAgent = requestHeaders.get("user-agent") || "";
     } catch {
+    const isTest = isTestAppSearch(requestHost);
       LogServerError({
         scenario: "logSearchTerm could not read the request headers",
       });
@@ -3091,7 +3117,11 @@ export async function logSearchTerm({
         must: [{ match: { "search_term.keyword": cleanText } }],
         // A word the shopper removed keeps its row, flagged. That row must not
         // count as logged, or searching the word again would not bring it back.
-        must_not: [{ term: { is_deleted: true } }],
+        // The same for a test row: it must never hide a real search.
+        must_not: [
+          { term: { is_deleted: true } },
+          ...(isTest ? [] : [{ term: { is_test: true } }]),
+        ],
       },
     };
 
@@ -3118,6 +3148,7 @@ export async function logSearchTerm({
           search_term: cleanText,
           user_id: userId,
           ip,
+          ...(isTest ? { is_test: true } : {}),
           user_agent: userAgent,
           "user-agent": userAgent,
           products_count: productsCount,
@@ -3142,7 +3173,11 @@ export async function getPopularSearchTerms(
       query: {
         bool: {
           must: [{ exists: { field: "search_term.keyword" } }],
-          must_not: [{ term: { "search_term.keyword": "" } }],
+          must_not: [
+            { term: { "search_term.keyword": "" } },
+            // Searches of the browser suite (see `isTestAppSearch`).
+            { term: { is_test: true } },
+          ],
         },
       },
       aggs: {

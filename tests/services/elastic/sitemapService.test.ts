@@ -86,6 +86,15 @@ describe("generateSearchTermsSitemapUrls", () => {
     ).toBe(1);
   });
 
+  it("keeps test searches out of the search sitemap", async () => {
+    await generateSearchTermsSitemapUrls();
+
+    expect(
+      search.mock.calls[0]?.[0]?.query?.bool?.must_not,
+      "test searches can still become pages in the public search sitemap (search log)",
+    ).toContainEqual({ term: { is_test: true } });
+  });
+
   it("still writes one url per search term", async () => {
     const urls = await generateSearchTermsSitemapUrls();
 

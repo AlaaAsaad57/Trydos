@@ -50,7 +50,7 @@ const log = (message: string): void => {
  *  Whatever this process holds — which includes everything `loadLiveEnv()` read
  *  out of `.env.development` — plus the two values that must not be inherited
  *  from the test runner. */
-const childEnv = (): NodeJS.ProcessEnv => {
+export const childEnv = (): NodeJS.ProcessEnv => {
   loadLiveEnv();
 
   return {
@@ -59,6 +59,11 @@ const childEnv = (): NodeJS.ProcessEnv => {
     // production build, and `next start` refuses to serve one.
     NODE_ENV: "production",
     PORT: String(LIVE_PORT),
+    // The app marks every search it logs as a test search, so the suite never
+    // changes "Popular searches". The value is this app's own address: the app
+    // marks a search only when the request came to that address. Set nowhere
+    // else (tests/harness/server.test.ts checks the deploy files).
+    SEARCH_LOG_TEST_MARK: `${LIVE_HOST}:${LIVE_PORT}`,
     ...qaStoryViewers(),
   };
 };
