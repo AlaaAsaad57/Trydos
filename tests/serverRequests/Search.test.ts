@@ -376,10 +376,35 @@ describe("the search results panel (GetSearchData)", () => {
 
 describe("search by meaning in the box (GetSearchData)", () => {
   const VECTOR = Array.from({ length: 768 }, (_, i) => (i === 0 ? 1 : 0));
-  /** The meaning search's answer: fewer than 20 products, so all are kept. */
+  /** The meaning search's answer (search backend), in the id-only form: the id
+   *  comes in `fields.id` and there is no `_id`. Every product is close
+   *  (cosine 0.9 and a little less). Under 20 products all are kept with no
+   *  sample; from 20 on the case needs `workingSample`. */
   const listOf = (...ids: number[]) => ({
-    hits: { hits: ids.map((id, i) => ({ _id: String(id), _score: 0.95 - i * 0.001 })) },
+    hits: { hits: ids.map((id, i) => ({ fields: { id: [id] }, _score: 0.95 - i * 0.001 })) },
   });
+  /** An id-only hit with a cosine. A cosine field's `_score` is (1 + cosine) / 2. */
+  const cosineHit = (id: number, cosine: number) => ({ fields: { id: [id] }, _score: (1 + cosine) / 2 });
+  /** The products a big shop has close to the search: ids 400 … 429. */
+  const CLOSE_IDS = Array.from({ length: 30 }, (_, i) => 400 + i);
+  /** A full meaning list (search backend): the 30 close products (cosine
+   *  0.81 … 0.781), then 25 far ones (ids 600 … 624, cosine near 0.63). */
+  const fullList = () => ({
+    hits: {
+      hits: [
+        ...CLOSE_IDS.map((id, i) => cosineHit(id, 0.81 - 0.001 * i)),
+        ...Array.from({ length: 25 }, (_, i) => cosineHit(600 + i, 0.632 - 0.0001 * i)),
+      ],
+    },
+  });
+  /** A sample of 1,000 products (search backend) whose closest fifth ends at
+   *  cosine 0.63: the noise floor. */
+  const workingSample = {
+    sampleIds: { hits: { hits: Array.from({ length: 1000 }, (_, i) => ({ fields: { id: [5000 + i] } })) } },
+    sampleKnn: { hits: { hits: Array.from({ length: 200 }, (_, i) => cosineHit(9000 + i, i === 199 ? 0.63 : 0.7)) } },
+  };
+  /** The `terms` text the results query holds for a meaning list. */
+  const termsTextOf = (ids: number[]) => `"terms":{"id":[${ids.join(",")}]}`;
   const product = (id: number) => ({
     _source: {
       id,
@@ -404,19 +429,25 @@ describe("search by meaning in the box (GetSearchData)", () => {
   const refusal = (statusCode?: number, name = "ResponseError") =>
     Object.assign(new Error("velvet is in this message"), { name, ...(statusCode ? { meta: { statusCode } } : {}) });
 
-  /** Answers per kind of request (search backend): the meaning list, the photo
-   *  search, and the box's own results query. A function answers by query. */
-  const backend = ({ list, photos, results }: { list?: any; photos?: any; results: any }) =>
+  type Kind = "list" | "sampleIds" | "sampleKnn" | "photos" | "results";
+  /** Which request this is. The sample request is the only one with a random
+   *  order; the sample kNN is the text kNN that runs over a fixed id list. */
+  const kindOf = (query: any): Kind => {
+    if (query?.query?.function_score?.random_score) return "sampleIds";
+    if (query?.knn?.field === "text_vectors.vector") return query.knn.filter?.terms?.id ? "sampleKnn" : "list";
+    return query?.knn ? "photos" : "results";
+  };
+  /** Answers per kind of request (search backend): the meaning list, its two
+   *  sample requests, the photo search, and the box's own results query. A
+   *  function answers by query. With no answer given, a request finds nothing. */
+  const backend = (answers: { list?: any; sampleIds?: any; sampleKnn?: any; photos?: any; results: any }) =>
     io.search.mockImplementation(async (query: any) => {
-      const kind = query?.knn?.field === "text_vectors.vector" ? list : query?.knn ? photos : results;
+      const kind = answers[kindOf(query)];
       const answer = typeof kind === "function" ? kind(query) : (kind ?? { hits: { hits: [] } });
       if (answer instanceof Error) throw answer;
       return structuredClone(answer);
     });
-  const callsOf = (kind: "list" | "photos" | "results") =>
-    io.search.mock.calls.filter(([query]: any[]) =>
-      kind === "results" ? !query.knn : query.knn?.field === (kind === "list" ? "text_vectors.vector" : "color_image_vectors.vector"),
-    );
+  const callsOf = (kind: Kind) => io.search.mock.calls.filter(([query]: any[]) => kindOf(query) === kind);
   const ask = (search_text: string, over: Record<string, any> = {}): Promise<any> =>
     GetSearchData({
       language: "en",
@@ -449,6 +480,80 @@ describe("search by meaning in the box (GetSearchData)", () => {
     expect(JSON.stringify(query.query), "the results query is not 'words OR meaning list'").toContain('"terms":{"id":[9,3]}');
     expect(result.products.map((p: any) => p.product_id), "the box changed the order of the search backend").toEqual([9, 3, 5]);
     expect(result.meaning, "the box does not say that meaning was used").toBe("used");
+  });
+
+  it("with a list of 25, the sort holds the first 19 by name, the query holds all 25, and all 25 carry the mark", async () => {
+    const ids = Array.from({ length: 25 }, (_, i) => 101 + i);
+    backend({ list: listOf(...ids), ...workingSample, results: resultsOf(...ids) });
+
+    const result = await ask("dress");
+
+    const query = callsOf("results")[0][0];
+    expect(
+      query.sort[0]._script.script.params.ranks,
+      "the sort does not put exactly the first 19 products of the meaning list first, in the list's order",
+    ).toEqual(Object.fromEntries(ids.slice(0, 19).map((id, rank) => [String(id), rank])));
+    expect(
+      query.sort[0]._script.script.params.last,
+      "a product outside the first 19 does not come after them",
+    ).toBe(19);
+    expect(JSON.stringify(query.query), "the results query does not hold all 25 products of the meaning list").toContain(
+      termsTextOf(ids),
+    );
+    expect(
+      result.products.map((p: any) => [p.product_id, p.found_by_meaning === true]),
+      "a product of the meaning list lost the AI mark",
+    ).toEqual(ids.map((id) => [id, true]));
+  });
+
+  it("a big shop: the box query holds exactly the close products", async () => {
+    backend({ list: fullList(), ...workingSample, results: resultsOf(400) });
+
+    const result = await ask("dress");
+
+    expect(
+      JSON.stringify(callsOf("results")[0][0].query),
+      "the results query does not hold exactly the 30 close products of the meaning list",
+    ).toContain(termsTextOf(CLOSE_IDS));
+    expect(result.meaning, "the box does not say that meaning was used").toBe("used");
+  });
+
+  it("a failed sample with a full list gives the word results and failed-search", async () => {
+    backend({ list: fullList(), sampleIds: refusal(503), results: resultsOf(5) });
+
+    const result = await ask("dress");
+
+    expect(result.meaning, "a failed sample request (search backend, 503) was not reported as failed-search").toBe(
+      "failed-search",
+    );
+    expect(
+      result.products.map((p: any) => p.product_id),
+      "a failed sample request lost the word results",
+    ).toEqual([5]);
+    expect(
+      JSON.stringify(callsOf("results")[0][0]),
+      "with no noise floor the results query still holds the meaning list or its sort script",
+    ).not.toMatch(/_script|"terms":\{"id"/);
+    const logged = io.logServerError.mock.calls
+      .map(([entry]: any[]) => entry)
+      .find((entry: any) => /sample/.test(entry?.scenario));
+    expect(logged?.scenario, "the failed sample request was not logged with its own fixed text").toBe(
+      "GetSearchData: the meaning sample request failed, words search only",
+    );
+    expect(logged?.country, "the log of the failed sample request does not name the country").toBe("sy");
+    expect(logged?.error?.status, "the log does not carry the status of the search backend's answer").toBe(503);
+  });
+
+  it("a failed sample with a short list keeps the list", async () => {
+    backend({ list: listOf(9, 3), sampleIds: refusal(503), results: resultsOf(9, 3) });
+
+    const result = await ask("dress");
+
+    expect(result.meaning, "a short meaning list was lost because the sample request failed").toBe("used");
+    expect(
+      JSON.stringify(callsOf("results")[0][0].query),
+      "the results query lost the short meaning list",
+    ).toContain(termsTextOf([9, 3]));
   });
 
   it("the script text is the same for two lists", async () => {
@@ -524,6 +629,7 @@ describe("search by meaning in the box (GetSearchData)", () => {
     await ask("dress");
     const hidden = JSON.stringify(qaShopMustNot());
     expect(JSON.stringify(callsOf("list")[0][0].knn.filter), "the meaning list shows QA shops").toContain(hidden);
+    expect(JSON.stringify(callsOf("sampleIds")[0][0]), "the sample request shows QA shops").toContain(hidden);
     const query = callsOf("results")[0][0];
     expect(JSON.stringify(query.query), "the results show QA shops").toContain(hidden);
     for (const part of ["filtered_results", "child_categories", "global_related_scope"]) {
@@ -534,6 +640,7 @@ describe("search by meaning in the box (GetSearchData)", () => {
     io.qaMode.mockResolvedValue(true);
     await ask("dress");
     expect(JSON.stringify(callsOf("list")[0][0].knn.filter), "in QA mode the meaning list hides the QA shop").not.toContain(hidden);
+    expect(JSON.stringify(callsOf("sampleIds")[0][0]), "in QA mode the sample request hides the QA shop").not.toContain(hidden);
     expect(JSON.stringify(callsOf("results")[0][0].query), "in QA mode the results hide the QA shop").not.toContain(hidden);
   });
 
@@ -583,12 +690,20 @@ describe("search by meaning in the box (GetSearchData)", () => {
     }
   });
 
-  it("the meaning list and the photos get one try of 1.5 s", async () => {
-    backend({ list: listOf(9), photos: photoOf(9, "red-1.jpg"), results: resultsOf(9) });
+  it("the meaning list and the photos get one try of 1.5 s, and the sample requests one shorter try", async () => {
+    backend({ list: listOf(9), ...workingSample, photos: photoOf(9, "red-1.jpg"), results: resultsOf(9) });
     await ask("dress");
     const once = { requestTimeout: 1500, maxRetries: 0 };
     expect(callsOf("list")[0][1], "the meaning list can hold the box for longer than 1.5 s").toEqual(once);
     expect(callsOf("photos")[0][1], "the photo search can hold the box for longer than 1.5 s").toEqual(once);
+    expect(callsOf("sampleIds")[0][1], "the sample request can hold the box for longer than 0.5 s").toEqual({
+      requestTimeout: 500,
+      maxRetries: 0,
+    });
+    expect(callsOf("sampleKnn")[0][1], "the sample kNN can hold the box for longer than 1 s").toEqual({
+      requestTimeout: 1000,
+      maxRetries: 0,
+    });
   });
 
   it("a slow meaning list gives words only", async () => {
@@ -635,6 +750,14 @@ describe("search by meaning in the box (GetSearchData)", () => {
     io.search.mockRejectedValue(refusal(503));
     await ask("velvet dress").catch(() => undefined);
     await GetSearchSuggestion({ language: "en", country: "sy", search_text: "velvet" });
+    // A failed sample with a full meaning list: its log line must not quote the failure.
+    io.embed.mockResolvedValue(VECTOR);
+    io.analyze.mockResolvedValue({ name: "coat" });
+    backend({ list: fullList(), sampleIds: refusal(503), results: resultsOf(5) });
+    await ask("velvet coat");
+    expect(scenarios(), "the failed sample request was not logged, so this case does not cover it").toContain(
+      "GetSearchData: the meaning sample request failed, words search only",
+    );
 
     expect(scenarios().length > 0, "nothing was logged, so this case proves nothing").toBe(true);
     // An Error does not turn into text by itself, so its message is added.

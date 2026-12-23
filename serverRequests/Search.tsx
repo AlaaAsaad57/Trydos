@@ -18,12 +18,13 @@ import { errorSummary, publicAnalysis } from "services/elastic/errorSummary";
 import { catalog_index } from "services/elastic/INDEXES";
 import type { MeaningOutcome } from "services/elastic/meaningOutcome";
 import {
-  buildMeaningListQuery,
   buildPhotoPickQuery,
   cleanSearchText,
-  keptMeaningIds,
   meaningOutcomeOfError,
+  MeaningStepFailed,
+  meaningStepFailureLog,
   putMatchedPhotoFirst,
+  runMeaningStep,
   searchTextVector,
   TextVectorSkipped,
 } from "services/elastic/semanticTextSearch";
@@ -217,10 +218,15 @@ const BOX_SOURCE = [
   "custom_products.label_names",
 ];
 
-/** One try of 1.5 s for each of the two extra searches by meaning. The client's
+/** One try of 1.5 s for the meaning kNN and for the photo pick. The client's
  *  own limits (8 s, two more tries) are for the results query: the box must not
- *  wait that long for something it can do without. */
+ *  wait that long for something it can do without. The two sample requests of
+ *  the meaning step bring their own, shorter limits. */
 const MEANING_SEARCH_LIMITS = { requestTimeout: 1500, maxRetries: 0 };
+
+/** How many products of the meaning list the box puts first. The box shows 20
+ *  rows, so row 20 stays free for a product that only its words can find. */
+const BOX_MEANING_FIRST = 19;
 
 type MeaningList = {
   vector: number[] | null;
@@ -256,18 +262,25 @@ async function findMeaningList(
   }
 
   try {
-    const found: any = await client.search(
-      buildMeaningListQuery({ vector, country, qaView }) as any,
-      MEANING_SEARCH_LIMITS,
-    );
-    const ids = keptMeaningIds(found?.hits?.hits || []);
+    const { ids } = await runMeaningStep({
+      vector,
+      country,
+      qaView,
+      send: (query, limits = MEANING_SEARCH_LIMITS) => client.search(query, limits),
+    });
     return { vector, ids, outcome: ids.length ? "used" : "used-none-close" };
   } catch (error) {
-    LogServerError({
-      country,
-      error: errorSummary(error),
-      scenario: "GetSearchData: the meaning search failed, words search only",
-    });
+    if (error instanceof MeaningStepFailed) {
+      // Null inside the quiet minute of repeated sample failures.
+      const line = meaningStepFailureLog("GetSearchData", error);
+      if (line) LogServerError({ country, ...line });
+    } else {
+      LogServerError({
+        country,
+        error: errorSummary(error),
+        scenario: "GetSearchData: the meaning search failed, words search only",
+      });
+    }
     return none("failed-search");
   }
 }
@@ -357,7 +370,7 @@ export async function GetSearchData({
         track_total_hits: true,
         query,
         // "Load More" and the first open read the chips only.
-        ...(noProducts ? { size: 0 } : { size: 20, sort: buildMeaningFirstSort(meaningIds) }),
+        ...(noProducts ? { size: 0 } : { size: 20, sort: buildMeaningFirstSort(meaningIds.slice(0, BOX_MEANING_FIRST)) }),
         aggs: {
           ...buildAggregations(
             must,

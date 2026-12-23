@@ -56,7 +56,7 @@ day, 20–40% new texts, 10 product views per user per day.
 | Part | What happens | Source |
 |---|---|---|
 | Our caches | Stop saving; pages slower | `serverRequests/radis/index.ts` `RedisSet` |
-| Search by meaning | New texts turn off; words search only | `services/elastic/semanticTextSearch.ts:212` |
+| Search by meaning | New texts turn off; words search only | `services/elastic/semanticTextSearch.ts` `searchTextVector` |
 | Paid routes, AI autofill | Answer 503 "busy" | `utils/server/paidRouteGuard.ts:77`, `app/api/seller/products/ai-autofill/route.ts:54` |
 | OTP abuse guard | Turns off (allows every send) | `serverRequests/radis/index.ts` `otpRateLimit` catch |
 | Backend OTP service | Its writes fail too | shares this Redis (`otp_dev:*` keys) |
@@ -191,7 +191,7 @@ Facts and sources: docs/redis-capacity-plan.md (server check 2026-12-19).
   with TTL -1 (limit 30 per 600 s). Every counter must always get its expiry,
   including a key that already has none.
 - B. Store the search vector cache (search:text-vector:v1:<sha1>, 24 h,
-  services/elastic/semanticTextSearch.ts:92-96) as float32 bytes, not JSON:
+  services/elastic/semanticTextSearch.ts `CACHE_PREFIX`) as float32 bytes, not JSON:
   16.1 KB → ~3.7 KB per text.
 - C. A memory guard: above a line of Redis memory (start: 70% of maxmemory,
   env-tunable), the app skips cache writes. OTP guards and rate limits always

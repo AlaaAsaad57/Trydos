@@ -36,13 +36,14 @@ import { headers } from "next/headers";
 import { unstable_rethrow } from "next/navigation";
 import { ipFromHeaders } from "utils/server/paidRouteGuard";
 import {
-  buildMeaningListQuery,
   buildPhotoPickQuery,
   cleanSearchText,
-  keptMeaningIds,
   listingTextVector,
   meaningOutcomeOfError,
+  MeaningStepFailed,
+  meaningStepFailureLog,
   putMatchedPhotoFirst,
+  runMeaningStep,
   TextVectorSkipped,
 } from "./semanticTextSearch";
 import {
@@ -265,9 +266,10 @@ async function meaningVector(
   }
 }
 
-/** The meaning kNN, in the snapshot when there is one, and the kept ids.
- *  "Snapshot expired" reopens once (when `allowReopen`) and runs the kNN
- *  again in the new snapshot. Any other error gives no id list. */
+/** The meaning step (the kNN and its two sample requests), in the snapshot
+ *  when there is one, and the kept ids. "Snapshot expired" on any of the three
+ *  requests reopens once (when `allowReopen`) and runs the whole step again
+ *  in the new snapshot. Any other error gives no id list. */
 async function runMeaningList(
   vector: number[],
   country: string,
@@ -275,23 +277,40 @@ async function runMeaningList(
   { allowReopen = true }: { allowReopen?: boolean } = {},
 ): Promise<{ ids: number[] | null; pitId: string | null; reopened: boolean }> {
   const send = async (snapshot: string | null) => {
-    const query: any = buildMeaningListQuery({ vector, country });
-    if (snapshot) {
-      delete query.index;
-      query.pit = { id: snapshot, keep_alive: LISTING_PIT_KEEPALIVE };
-    }
-    const answer: any = await client.search(query);
-    return { ids: keptMeaningIds(answer?.hits?.hits || []), pitId: answer?.pit_id ?? snapshot };
+    const step = await runMeaningStep({
+      vector,
+      country,
+      // The kNN keeps the client's own limits; the sample requests bring theirs.
+      send: (query, limits) => {
+        if (snapshot) {
+          delete query.index;
+          query.pit = { id: snapshot, keep_alive: LISTING_PIT_KEEPALIVE };
+        }
+        return client.search(query, limits);
+      },
+    });
+    return { ids: step.ids, pitId: step.answer?.pit_id ?? snapshot };
   };
-  const failed = (error: unknown) =>
+  const failed = (error: unknown) => {
+    if (error instanceof MeaningStepFailed) {
+      // Null inside the quiet minute of repeated sample failures.
+      const line = meaningStepFailureLog("elasticSearch", error);
+      if (line) LogServerError(line);
+      return;
+    }
     LogServerError({
       scenario: "elasticSearch: the meaning kNN failed, words search only",
       error: errorSummary(error),
     });
+  };
+  /** A sample request can meet the expired snapshot too: then the search
+   *  backend's own error is the cause of the step's failure. */
+  const snapshotExpired = (error: unknown) =>
+    isSnapshotMissing(error instanceof MeaningStepFailed ? error.cause : error);
   try {
     return { ...(await send(pitId)), reopened: false };
   } catch (error) {
-    if (!pitId || !allowReopen || !isSnapshotMissing(error)) {
+    if (!pitId || !allowReopen || !snapshotExpired(error)) {
       failed(error);
       return { ids: null, pitId, reopened: false };
     }
