@@ -38,7 +38,7 @@ import { expect, type Locator, type Page } from "@playwright/test";
 import { signedInSession } from "./auth";
 import { redact } from "../harness/redact";
 import { waitForRenewalSettled } from "../harness/renewalGate";
-import { auth, productComments } from "../selectors";
+import { productComments } from "../selectors";
 
 /** Endpoints this journey drives, as they appear in `x-proxy-url`. */
 export const COMMENT_ENDPOINT = {
@@ -505,17 +505,12 @@ export const setHeart = async (
       .first()
       .isVisible()
       .catch(() => false);
-    const headerSaysGuest = await auth
-      .loginButton(page)
-      .isVisible()
-      .catch(() => false);
     expect(
       turned,
       `pressing the heart on ${what} ${options.commentId} in ${options.where} changed nothing on the page and sent no call. ` +
         (askedToLogIn
           ? "The app answered \"Please Login First\": it has no signed-in profile in its store, although the session is the shopper's."
-          : "The app did not ask to log in, so the click was ignored: a previous press's animation was still running, or something covers the heart.") +
-        (headerSaysGuest ? " The header shows the Login button, so the page also thinks this is a guest." : ""),
+          : "The app did not ask to log in, so the click was ignored: a previous press's animation was still running, or something covers the heart."),
     ).toBe(true);
   }
 
