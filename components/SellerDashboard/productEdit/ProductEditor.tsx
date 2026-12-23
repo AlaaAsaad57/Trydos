@@ -43,6 +43,7 @@ import {
   isSellerProductIdTaken,
   ListDiffItem,
   Lookups,
+  keepUnfixedErrors,
   mapServerErrors,
   normalizeSellerProductIds,
   ProductForm,
@@ -76,6 +77,9 @@ const t = (s: string) => translateFunction(s);
  *  rest. One refusal on a product with ten colours and six sizes can carry a
  *  line per row, and a wall of near-identical lines above the form helps nobody. */
 const SERVER_MESSAGE_LIMIT = 5;
+
+/** Scroll target of that banner. Not a form field, so it can never match one. */
+const SERVER_MESSAGES_ANCHOR = "server_messages";
 
 export default function ProductEditor({
   sellerId,
@@ -623,6 +627,10 @@ export default function ProductEditor({
     setConfirm(null);
     if (Object.keys(result.fields).length > 0) {
       scrollToFirstError({ ...errors, ...result.fields });
+    } else if (result.messages.length > 0) {
+      // No field to go to: the messages are in the box above the form, and the
+      // seller may have saved from the bar at the bottom.
+      scrollToFirstError({ [SERVER_MESSAGES_ANCHOR]: result.messages[0] });
     }
     LogError({
       scenario: "ProductEditor.saveRejected",
@@ -852,15 +860,19 @@ export default function ProductEditor({
      check, then the backend's refusals — so after a refused save the seller reads
      what the backend actually said. Each spread is conditional so that with
      nothing to merge this stays the very same object it is today. */
+  const formErrors =
+    Object.keys(errors).length > 0
+      ? keepUnfixedErrors(errors, validate(form, isCreate, pricesLocked))
+      : errors;
   const hasServerErrors = Object.keys(serverErrors).length > 0;
   const mergedErrors =
     sellerProductIdError || hasServerErrors
       ? {
-          ...errors,
+          ...formErrors,
           ...(sellerProductIdError ? { seller_product_id: sellerProductIdError } : null),
           ...serverErrors,
         }
-      : errors;
+      : formErrors;
 
   const dedupedServerMessages = Array.from(new Set(serverMessages));
   const shownServerMessages = dedupedServerMessages.slice(0, SERVER_MESSAGE_LIMIT);
@@ -1043,7 +1055,7 @@ export default function ProductEditor({
           and capped, because one refusal on a product with many colours and sizes
           can carry hundreds of near-identical lines. */}
       {shownServerMessages.length > 0 && (
-        <div className="mt-4">
+        <div className="mt-4" data-field={SERVER_MESSAGES_ANCHOR}>
           <InlineAlert>
             <span className="flex flex-col gap-1">
               {shownServerMessages.map((message, i) => (

@@ -1154,8 +1154,8 @@ export function validate(
   const rowError = (message: string) => {
     if (!e.variations) e.variations = message;
   };
-  // A money problem marks its own cell(s) as `variation_<field>_<comboKey>`,
-  // the same shape as `variation_sku_<comboKey>`.
+  // A problem marks its own cell(s) as `variation_<field>_<comboKey>`. The page
+  // scrolls to that cell, so every row problem must name one.
   const cellError = (key: string, fields: (keyof VariantRow)[], message: string) => {
     for (const f of fields) e[`variation_${f}_${key}`] = message;
     rowError(message);
@@ -1164,10 +1164,10 @@ export function validate(
   for (const c of activeCombos) {
     const r = form.variations[c.key];
     if (!r || r.qty === "" || isNaN(num(r.qty))) {
-      rowError(tx("Every variant needs a quantity"));
+      cellError(c.key, ["qty"], tx("Every variant needs a quantity"));
       if (!r) continue;
     } else if (num(r.qty) < 0) {
-      rowError(tx("Variant quantity cannot be negative"));
+      cellError(c.key, ["qty"], tx("Variant quantity cannot be negative"));
     }
 
     // At most one money problem per row, in the same order as before.
@@ -1203,11 +1203,11 @@ export function validate(
     }
 
     if (!r.location_id) {
-      rowError(tx("Every variant needs a location"));
+      cellError(c.key, ["location_id"], tx("Every variant needs a location"));
     }
     const cleanSku = (r.sku || "").trim();
     if (!cleanSku) {
-      rowError(tx("Every variant needs an SKU"));
+      cellError(c.key, ["sku"], tx("Every variant needs an SKU"));
       continue;
     }
     const keyLower = cleanSku.toLowerCase();
@@ -1230,12 +1230,18 @@ export function validate(
     e.variations = tx("Variation SKUs must be unique within the product");
   }
 
+  // The language with the problem is marked too, so the page scrolls to its card.
+  const translationError = (code: string, message: string) => {
+    e.translations = message;
+    e[`translations_${code}`] = message;
+  };
+
   if (isCreate) {
     const defaultLang = form.default_language_code || DEFAULT_LANGUAGE_CODE;
     const defaultTr = form.translations.find((t) => t.language_code === defaultLang);
     const nameVal = (defaultTr?.name || form.name || "").trim();
     if (!nameVal) {
-      e.translations = `${tx("Product name is required for")} ${defaultLang.toUpperCase()}`;
+      translationError(defaultLang, `${tx("Product name is required for")} ${defaultLang.toUpperCase()}`);
     }
   } else {
     if (
@@ -1243,7 +1249,7 @@ export function validate(
         (t) => t.language_code === DEFAULT_LANGUAGE_CODE && t.name.trim(),
       )
     )
-      e.translations = tx("An English (en) name is required");
+      translationError(DEFAULT_LANGUAGE_CODE, tx("An English (en) name is required"));
 
     // A language is either filled in or left alone: entering only one of
     // name/description leaves a half-written translation row. Both blank is
@@ -1257,11 +1263,11 @@ export function validate(
           .trim();
         const code = t.language_code.toUpperCase();
         if (hasName && !hasDesc) {
-          e.translations = `${tx("Description is required for")} ${code}`;
+          translationError(t.language_code, `${tx("Description is required for")} ${code}`);
           break;
         }
         if (!hasName && hasDesc) {
-          e.translations = `${tx("Product name is required for")} ${code}`;
+          translationError(t.language_code, `${tx("Product name is required for")} ${code}`);
           break;
         }
       }
@@ -1452,6 +1458,21 @@ export function chooseSaveErrorSummary(
   return fallback;
 }
 
+/** The form's own errors that are still true: those `shown` on the last save that
+ *  a fresh check (`now`) still finds. A fixed one goes away while the seller
+ *  types; a new problem waits for the next save. The whole form is checked again,
+ *  not only the changed field, because one price can fix another field's error. */
+export function keepUnfixedErrors(
+  shown: Record<string, string>,
+  now: Record<string, string>,
+): Record<string, string> {
+  return Object.fromEntries(
+    Object.keys(shown)
+      .filter((key) => now[key] !== undefined)
+      .map((key) => [key, now[key]]),
+  );
+}
+
 /** Drop the backend failures sitting on the fields that just changed, leaving
  *  every other one alone. Returns the **same object** when nothing was cleared,
  *  so typing in a field that carries no failure costs no extra state change. */
@@ -1638,16 +1659,24 @@ export function buildUpdateFormData(form: ProductForm, isCreate = false): FormDa
 /** The failing field the seller reaches first reading the form from the top —
  *  not whichever key happens to come first in the record. Walks the anchors once,
  *  in document order, and returns the **element**: no key from a backend code is
- *  ever put into a selector string. */
+ *  ever put into a selector string.
+ *
+ *  A large section (the variants table, the translations) is one anchor that can
+ *  be taller than the screen. So when a failing anchor holds others, the first
+ *  cell inside it wins, then the section's own message, then the section. */
 export function pickTopmostErrorField(errs: Record<string, string>): Element | null {
   if (typeof document === "undefined" || !errs) return null;
 
-  const anchors = document.querySelectorAll("[data-field]");
-  for (const el of Array.from(anchors)) {
+  const failing = Array.from(document.querySelectorAll("[data-field]")).filter((el) => {
     const key = el.getAttribute("data-field");
-    if (key && errs[key] !== undefined) return el;
-  }
-  return null;
+    return Boolean(key && errs[key] !== undefined);
+  });
+  const top = failing[0];
+  if (!top) return null;
+
+  const inside = failing.filter((el) => el !== top && top.contains(el));
+  const sectionKey = top.getAttribute("data-field");
+  return inside.find((el) => el.getAttribute("data-field") !== sectionKey) ?? inside[0] ?? top;
 }
 
 export function scrollToFirstError(errs: Record<string, string>) {

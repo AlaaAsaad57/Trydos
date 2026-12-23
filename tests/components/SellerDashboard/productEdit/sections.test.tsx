@@ -17,7 +17,7 @@ import type {
   Lookups,
   ProductForm,
 } from "components/SellerDashboard/productEdit/helpers";
-import { emptyProductForm } from "components/SellerDashboard/productEdit/helpers";
+import { emptyProductForm, pickTopmostErrorField } from "components/SellerDashboard/productEdit/helpers";
 import {
   CategoriesSection,
   ClassificationSection,
@@ -366,6 +366,26 @@ describe("PricingSection", () => {
     expect(latest.variations.Red.price, "the variant moved while the seller was still typing").toBe("105");
     fireEvent.blur(input);
     expect(latest.variations.Red.price, "the variant did not follow 100 -> 120 (105 + 20)").toBe("125");
+  });
+
+  it("still moves the variants when the seller clears the price first and types the new one later", async () => {
+    const { container } = await mount(PricingSection, {
+      unit_price: "100",
+      colors: [{ code: "#FF0000", name: "Red" }],
+      variations: { Red: { price: "100", discount: "", luck: "", qty: "1", sku: "R", barcode: "", location_id: "1" } },
+    });
+    const input = inputIn(container, "unit_price");
+    const leaveWith = (value: string) => {
+      fireEvent.focus(input);
+      fireEvent.change(input, { target: { value } });
+      fireEvent.blur(input);
+    };
+    leaveWith("");
+    expect(latest.variations.Red.price, "clearing the product price changed the variant").toBe("100");
+    leaveWith("500");
+    expect(latest.variations.Red.price, "the variant did not follow 100 -> (empty) -> 500").toBe("500");
+    leaveWith("300");
+    expect(latest.variations.Red.price, "the variant did not follow 500 -> 300").toBe("300");
   });
 
   it("sends every price and stock number, and refuses a negative one", async () => {
@@ -1091,6 +1111,22 @@ describe("VariantsSection", () => {
     expect(screen.getByRole("button", { name: "S" }), "the chosen size shows").toBeDisabled();
   });
 
+  it("gives every bad cell its own scroll target", async () => {
+    for (const cell of ["price", "qty", "sku", "location_id"]) {
+      const errors = { variations: "Fix the table", [`variation_${cell}_Blue`]: "Fix this cell" };
+      const { container, unmount } = await mount(
+        VariantsSection,
+        { colors: [{ code: "#FF0000", name: "Red" }, { code: "#0000FF", name: "Blue" }] },
+        { errors },
+      );
+      const target = pickTopmostErrorField(errors);
+      expect(target?.tagName, `the page does not move to Blue's ${cell} cell`).toBe("TD");
+      expect(target?.closest("tr")?.textContent, `the ${cell} target is in the wrong row`).toContain("Blue");
+      expect(container.contains(target), `the ${cell} target is outside the section`).toBe(true);
+      unmount();
+    }
+  });
+
   it("reads None for empty color and size lookups", async () => {
     await renderWithProviders(
       <Harness
@@ -1266,6 +1302,16 @@ describe("TranslationsSection (edit)", () => {
     expect(screen.queryByPlaceholderText("Type A Word And Press Enter"), "view mode has no word box").toBeNull();
     expect(screen.queryByRole("button", { name: "✕" }), "view mode cannot remove words").toBeNull();
     expect(screen.getByText("w"), "the word itself still shows").toBeInTheDocument();
+  });
+});
+
+describe("TranslationsSection — scroll target", () => {
+  it("moves to the language that has the error", async () => {
+    const errors = { translations: "Description is required for TR", translations_tr: "Description is required for TR" };
+    await mount(TranslationsSection, {}, { errors });
+    const target = pickTopmostErrorField(errors);
+    expect(target?.getAttribute("data-field"), "the page moves to the whole section, not to Turkish").toBe("translations_tr");
+    expect(target?.parentElement?.textContent, "the target is not inside the Turkish card").toContain("(tr)");
   });
 });
 

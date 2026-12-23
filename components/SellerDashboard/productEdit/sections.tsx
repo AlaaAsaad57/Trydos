@@ -563,6 +563,13 @@ export function PricingSection({ form, patch, errors, disabled, currency, decima
   // every keystroke would pass through half-typed prices ("1" on the way to
   // "120"), and a variant that lands on 0 there would stop following.
   const priceOnFocus = useRef<Partial<Record<ProductPriceField, string>>>({});
+  // The price a field had before the seller emptied it. Emptying moves nothing,
+  // so the next price must be compared with this one, or the variants stay
+  // behind. Forgotten when editing ends: the form may go back to its old values.
+  const priceBeforeClear = useRef<Partial<Record<ProductPriceField, string>>>({});
+  useEffect(() => {
+    if (disabled) priceBeforeClear.current = {};
+  }, [disabled]);
   const followVariants = (field: ProductPriceField) => ({
     onFocus: () => {
       priceOnFocus.current[field] = form[field];
@@ -571,7 +578,18 @@ export function PricingSection({ form, patch, errors, disabled, currency, decima
       const from = priceOnFocus.current[field];
       delete priceOnFocus.current[field];
       if (from === undefined) return;
-      const variations = followProductPrice(form, field, from, form[field], decimalDigits);
+      const to = form[field];
+      const wasSet = Number(from) !== 0;
+      if (Number(to) === 0) {
+        if (wasSet) priceBeforeClear.current[field] = from;
+        return;
+      }
+      const before = wasSet ? undefined : priceBeforeClear.current[field];
+      delete priceBeforeClear.current[field];
+      let variations = form.variations;
+      if (before !== undefined)
+        variations = followProductPrice(form, field, before, to, decimalDigits);
+      variations = followProductPrice({ ...form, variations }, field, from, to, decimalDigits);
       if (variations !== form.variations) patch({ variations });
     },
   });
@@ -1526,7 +1544,7 @@ export function VariantsSection({ form, patch, errors, lookups, disabled, curren
           )}
         </div>
 
-        {errors.variations && <p className="text-[12px] text-[#f85555]">{errors.variations}</p>}
+        {errors.variations && <p data-field="variations" className="text-[12px] text-[#f85555]">{errors.variations}</p>}
 
         {cmb.length > 0 && (() => {
           const skuCounts: Record<string, number> = {};
@@ -1574,8 +1592,8 @@ export function VariantsSection({ form, patch, errors, lookups, disabled, curren
                       const isSku = field === "sku";
                       const isMoney =
                         field === "price" || field === "discount" || field === "luck";
-                      // Money cells show the error `validate()` wrote for this exact cell.
-                      const errMsg = isSku ? skuErrMsg : isMoney ? errors[`variation_${field}_${c.key}`] : null;
+                      // Every cell shows the error `validate()` wrote for it.
+                      const errMsg = isSku ? skuErrMsg : errors[`variation_${field}_${c.key}`];
                       const hasErr = Boolean(errMsg);
                       // Money cells get the shop-currency overlay (compact, narrow cells).
                       const suffix = currency && isMoney ? currency : "";
@@ -1584,7 +1602,7 @@ export function VariantsSection({ form, patch, errors, lookups, disabled, curren
                       // barcode/location stay editable.
                       const cellDisabled = disabled;
                       return (
-                        <td className="px-1 align-top">
+                        <td className="px-1 align-top" data-field={`variation_${field}_${c.key}`}>
                           <VariantCellInput
                             value={r[field]}
                             type={type}
@@ -1599,7 +1617,7 @@ export function VariantsSection({ form, patch, errors, lookups, disabled, curren
                           {hasErr && (
                             <span
                               className={`text-[11px] text-[#f85555] block mt-0.5 leading-tight ${
-                                isMoney ? `${w} whitespace-normal` : "whitespace-nowrap"
+                                isSku ? "whitespace-nowrap" : `${w} whitespace-normal`
                               }`}
                             >
                               {errMsg}
@@ -1624,7 +1642,7 @@ export function VariantsSection({ form, patch, errors, lookups, disabled, curren
                         {cell("qty", "w-[70px]")}
                         {cell("sku", "w-[110px]", "text")}
                         {cell("barcode", "w-[110px]", "text")}
-                        <td className="px-1 align-top">
+                        <td className="px-1 align-top" data-field={`variation_location_id_${c.key}`}>
                           <select
                             value={r.location_id}
                             disabled={disabled}
@@ -1819,8 +1837,8 @@ export function TranslationsSection({ form, patch, errors, disabled, isCreate }:
         title="Translations"
         desc="Select default language for product creation. Other languages will be translated automatically."
       >
-        {errors.translations && <p className="text-[12px] text-[#f85555] mb-3">{errors.translations}</p>}
         <div className="space-y-5" data-field="translations">
+          {errors.translations && <p data-field="translations" className="text-[12px] text-[#f85555]">{errors.translations}</p>}
           <div className="rounded-[12px] border border-[#ededed] p-4 bg-[#f8f8f8]">
             <Select
               label="Default Language"
@@ -1838,6 +1856,7 @@ export function TranslationsSection({ form, patch, errors, disabled, isCreate }:
             <p className="text-[13px] semibold text-[#3c3c3c]">
               {curLangObj.label} <span className="text-[#8e8e8e] regular text-[11px]">({curLangObj.code})</span>
             </p>
+            {errors[`translations_${defaultLang}`] && <p data-field={`translations_${defaultLang}`} className="text-[12px] text-[#f85555]">{errors[`translations_${defaultLang}`]}</p>}
             <Txt
               label="Name"
               value={tr.name}
@@ -1871,8 +1890,8 @@ export function TranslationsSection({ form, patch, errors, disabled, isCreate }:
 
   return (
     <Section icon="comments" title="Translations" desc="An English (en) name is required to enable the product.">
-      {errors.translations && <p className="text-[12px] text-[#f85555] mb-3">{errors.translations}</p>}
       <div className="space-y-5" data-field="translations">
+        {errors.translations && <p data-field="translations" className="text-[12px] text-[#f85555]">{errors.translations}</p>}
         {LANGS.map((l) => {
           const tr = form.translations.find((x) => x.language_code === l.code) || {
             name: "",
@@ -1882,6 +1901,7 @@ export function TranslationsSection({ form, patch, errors, disabled, isCreate }:
           return (
             <div key={l.code} className="rounded-[12px] border border-[#ededed] p-4 space-y-4">
               <p className="text-[13px] semibold text-[#3c3c3c]">{l.label} <span className="text-[#8e8e8e] regular text-[11px]">({l.code})</span></p>
+              {errors[`translations_${l.code}`] && <p data-field={`translations_${l.code}`} className="text-[12px] text-[#f85555]">{errors[`translations_${l.code}`]}</p>}
               <Txt label="Name" value={tr.name} disabled={disabled} onChange={(v) => setTr(l.code, "name", v)} required={l.code === "en"} />
               <DashField label={t("Description")}>
                 <RichTextEditor
