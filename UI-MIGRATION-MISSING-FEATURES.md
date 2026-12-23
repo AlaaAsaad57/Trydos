@@ -32,7 +32,7 @@ Short paths: `D1/` = `components/DemoApp1/`, `SCR/` = `components/DemoApp1/scree
 | 3 | Quick fixes: home, search, orders, account | 16 | 6 | almost nothing |
 | 4 | Chat: fixes with no design | 17 | 4 | nothing (4.4 needs a place in the header) |
 | 5 | Chat: parts that need a design | 14 | 4 | design |
-| 6 | Product page | 21 | 6 | mostly design; the backend is ready |
+| 6 | Product page | 22 | 6 | mostly design; the backend is ready |
 | 7 | Home, listing and search | 10 | 4 | design, and some owner answers |
 | 8 | Orders and account: the rest | 12 | 0 | design; backend for 8.7 and 8.10 |
 
@@ -471,6 +471,12 @@ Short paths: `D1/` = `components/DemoApp1/`, `SCR/` = `components/DemoApp1/scree
   - To: `SCR/ProductPage.tsx:329`
   - Why: A-33. Needs: a real service first.
 
+- [ ] **6.22 "Touch to inspect" mark on the product photo** — PARTIAL · S · low (new, 2026-12-23)
+  - Missing: the small mark that says a photo has parts to look at. The magnifier itself works: a tap on the photo opens it.
+  - From: `components/products/ProductTactileBadge.tsx`, `components/Server/product/ProductPhotoSliderWrapper.tsx:302`
+  - To: the gallery in `SCR/ProductPage.tsx:372`
+  - Why: left for later, no design yet. Needs: a place in the design.
+
 ## Batch 7 — Home, listing and search
 
 - [ ] **7.1 Add to cart from a listing card** — SOON · M · high
@@ -501,7 +507,7 @@ Short paths: `D1/` = `components/DemoApp1/`, `SCR/` = `components/DemoApp1/scree
   - From, commits `1eef8cee4`, `a16e298a3`, `510571234`: `components/products/MeaningBadge.tsx`, `services/elastic/elasticSearch.ts:735`, `serverRequests/Search.tsx:170`, `utils/listing/normalizeListingProduct.ts:48`
   - To: `SCR/StorePage.tsx:781`, `D1/listingData.ts:166`, `components/Home/Search/Results/ProductItem.tsx`, and the field `found_by_meaning` in the data files
   - Why: left for later, no design yet. Needs: design.
-- [ ] **7.7 Search by meaning inside the search page** — MISSING · S · medium
+- [x] **7.7 Search by meaning inside the search page** — DONE 2026-12-23 (always on, owner 2026-12-21)
   - Missing: the search page finds by words only. The listing after it already uses meaning.
   - From: `components/Home/Search/SearchIcon.tsx:44, 85, 283, 451, 827-850` (part of commit `c391e177f`)
   - To: `components/Home/Search/useSearch.ts:216, 362`

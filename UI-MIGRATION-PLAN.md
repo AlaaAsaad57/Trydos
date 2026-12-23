@@ -2068,3 +2068,36 @@ the commits that were left out, and a later merge into `development` does not re
   `eb4d60847`, `43fa4ca99`, `2c227f267`, `b714dc201`, `55cfdb307`, `fbc987f80`, `93845481a`.
 - **The deploy workflows** `de402689d` and `f24b57fc9`: they are protected paths (`.github/workflows/**`), and the
   new one starts only on a push to `development`.
+
+---
+
+## Sync from `development`, 2026-12-23 (after `55cfdb307`, up to `4cafd47b4`)
+
+Single cherry-picks again, **not** a merge. The next sync starts after `4cafd47b4`.
+
+### Taken
+
+| From `development` | What | Note |
+|---|---|---|
+| `2e3292278` | A repeated call card pops up again | as it is |
+| `8022df441`, `e9bf699dc`, `f452e571f`, `79ad02c7e` | Redis: counters expire, one entry per product, small vectors, a memory line | as they are |
+| `c89c2a049`, `f8435c6eb` | QR login: the chat and stories paths | as they are |
+| `db6c8278e` | Compare: a picked product keeps the search text | as it is |
+| `7b2270fb2` | Skeletons do not carry the product title's test id | also fixed in `ProductPageSkeleton` |
+| `044823ca5`, `0202f042e`, `c47c28988` | Seller: disable reason, clearer product editor errors | as they are |
+| `ac2c315a3`, `a7726dc84` | Test searches stay out of "Popular"; the search page always uses meaning | logic in `useSearch`, red note in `SearchResults` (item 7.7) |
+| `42f09e0e0` | The results page does not crash on a failed currency read | as it is |
+| `bcfabd66e`, `c12d5a49e` | The photo magnifier | a tap on the product photo opens it. The mark on the photo is item 6.22 |
+| `f3f529e56` | The browser suite names the v3 server | only `guard.ts`, not the workflow |
+| The other `docs` and `test(e2e)` commits | Guides, browser-suite fixes | as they are |
+
+### Left out on purpose
+
+- **The real wallet:** `1e546316c`, `d1b80da24`, `7d99bd043`, `aa043a83f`, `f6af17b63`, `683ea4436`, `1ccffd140`,
+  `ed0dbb5d0`.
+- **Workflow files** (protected path): `f33a99d6c`, `69f43024d`, `024b355c1`, and that part of `f3f529e56`.
+
+### Not checked yet
+
+- The browser cases SRCH-01 to SRCH-16 have not run on this branch. They still use the old search box, and SRCH-15 and
+  SRCH-16 need the "AI" mark (item 7.6).
