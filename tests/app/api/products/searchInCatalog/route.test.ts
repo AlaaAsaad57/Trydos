@@ -54,6 +54,7 @@ describe("the catalog search route", () => {
       fullSource: true,
       usePit: false,
       pit_id: null,
+      onMeaning: expect.any(Function),
     });
     expect(GetSearchSuggestion, "a suggestion was asked for with no text").not.toHaveBeenCalled();
     await expect(response.json(), "the products were not returned with an empty suggestion").resolves.toEqual({
@@ -134,16 +135,40 @@ describe("the catalog search route", () => {
     expect(asked().filters.brands, "a value that cannot be decoded was not kept").toEqual(["%E0%A4%A"]);
   });
 
-  it("answers 500 with the error text, or a fallback", async () => {
-    getProductsAndFiltersFromElastic.mockRejectedValueOnce(new Error("es down"));
-    const failed = await GET(request());
-    expect(failed.status, "an Elasticsearch failure did not become 500").toBe(500);
-    expect((await failed.json()).error, "the error text was not used").toBe("es down----{}");
+  it("a 500 answer names no technology", async () => {
+    getProductsAndFiltersFromElastic.mockRejectedValueOnce(new Error("elastic 10.0.0.1 down"));
+    const failed = await GET(request("?search_text=dress"));
+    expect(failed.status, "a search backend failure did not become 500").toBe(500);
+    expect(await failed.json(), "the 500 tells the client more than one neutral sentence and its own filters").toEqual({
+      error: "Search is not available now.",
+      appliedFilters: { search_text: "dress" },
+    });
+    expect(LogServerError.mock.calls[0]?.[0], "the full error did not reach the server log").toMatchObject({
+      error: new Error("elastic 10.0.0.1 down"),
+    });
+  });
 
-    getProductsAndFiltersFromElastic.mockRejectedValueOnce({});
-    expect((await (await GET(request())).json()).error, "the fallback text was not used").toBe(
-      "error in getting products from elastic----{}",
-    );
-    expect(LogServerError, "the failures were not reported").toHaveBeenCalled();
+  it("sends x-search-meaning on a good answer and on a 500", async () => {
+    getProductsAndFiltersFromElastic.mockImplementation(async (params: any) => {
+      params.onMeaning("used");
+      return { products: [] };
+    });
+    const good = await GET(request("?search_text=dress"));
+    expect(good.headers.get("x-search-meaning"), "the search answer does not say what search by meaning did").toBe("used");
+
+    getProductsAndFiltersFromElastic.mockImplementation(async (params: any) => {
+      params.onMeaning("used");
+      throw new Error("es down");
+    });
+    const failed = await GET(request("?search_text=dress"));
+    expect(failed.status, "a failed search did not answer 500").toBe(500);
+    expect(failed.headers.get("x-search-meaning"), "a failed search says that meaning was used").toBe("failed-search");
+  });
+
+  it("no text, or 1 character, gives skipped-no-text", async () => {
+    for (const query of ["", "?search_text=x"]) {
+      const response = await GET(request(query));
+      expect(response.headers.get("x-search-meaning"), `"${query}" did not give skipped-no-text`).toBe("skipped-no-text");
+    }
   });
 });

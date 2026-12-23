@@ -81,6 +81,13 @@ not test ids:
 
 ## Group 1 — Search from home
 
+**Written** in `tests/e2e/search.live.spec.ts` (work item
+`e2e-search-from-home`, 2026-12-23). The text below is the plan from before the
+work. What changed since: the header has 15 values, not 6
+(`services/elastic/meaningOutcome.ts`), and SRCH-17 is a check on every call to
+a search route, not a case. The cases as they run today are in
+`docs/testing/E2E_SCENARIOS.md`.
+
 **What a shopper does:** taps the search icon on `/sy-en`, types a word, and
 either taps a result or presses Enter.
 
@@ -145,18 +152,18 @@ result holds the word" does not. Search by meaning has its own cases below
 
 | Id | Case | What to check | Matrix row | Status |
 |---|---|---|---|---|
-| SRCH-01 | Enter submits the search | The address becomes `/sy-en/filters?search=<word>`. The listing box holds the word. The anchor product is on the grid. | SRCH-x22, SRCH-x43 | ⬜ |
-| SRCH-02 | The "Search" button with the total opens the results | The overlay closes. The address and the grid are the same as in SRCH-01. | SRCH-x23 | ⬜ |
-| SRCH-03 | Tapping a product result opens that product | The product page shows the same name as the result row. The overlay is closed. | SRCH-x4 | ⬜ |
-| SRCH-04 | A tapped search is saved in the history | Re-open the search. The word is at the top of "Recent searches", in lower case. The server list (`/api/search/history`) holds it once. | SRCH-x5, SRCH-x14 | ⬜ |
-| SRCH-05 | Tapping a history word runs that search again | The box holds the word, and results show. | SRCH-x15 | ⬜ |
-| SRCH-06 | Removing one history word | The word leaves the row at once. After a reload it is still gone, and the server list no longer holds it. | SRCH-x16 | ⬜ |
-| SRCH-07 | "Clear All" in the full history list | The row is empty. After a reload it is still empty, for this guest. | SRCH-x17 | ⬜ |
-| SRCH-08 | Popular searches row | The row shows the words `/api/products/popular-search` returns. Tapping one fills the box. | SRCH-x18, SRCH-x19 | ⬜ |
-| SRCH-09 | A word with no results | Use a random word the index answers with no products. The "Search" button is hidden, and "Reset" shows. | SRCH-x28 | ⬜ |
-| SRCH-10 | Reset and the X clear the box | "Reset" empties the word and the chips. The first X empties the word; the second X closes the overlay. | SRCH-x25, SRCH-x26 | ⬜ |
-| SRCH-11 | A brand / category / boutique chip narrows the search | Take the chip from the anchor product (its brand, category or boutique). After the chip tap, the anchor is still in the results, and the Enter address holds the chip. | SRCH-x7, SRCH-x8 | ⬜ |
-| SRCH-12 | A two-word search answers whatever the text analyzer did | The analyzer (it reads colour and size out of the text) uses the same free model, so it can also get a 429. It runs on the server, so a browser route stub cannot force it. So: search two words from the anchor's name, and check that the anchor is in the results. That must hold when the analyzer works, and when it is busy. | SRCH-x32, SRCH-x33 | ⬜ |
+| SRCH-01 | Enter submits the search | The address becomes `/sy-en/filters?search=<word>`. The listing box holds the word. The anchor product is on the grid. | SRCH-x22, SRCH-x43 | ✅ |
+| SRCH-02 | The "Search" button with the total opens the results | The overlay closes. The address and the grid are the same as in SRCH-01. | SRCH-x23 | ✅ |
+| SRCH-03 | Tapping a product result opens that product | The product page shows the same name as the result row. The overlay is closed. | SRCH-x4 | ✅ |
+| SRCH-04 | A tapped search is saved in the history | Re-open the search. The word is at the top of "Recent searches", in lower case. The server list (`/api/search/history`) holds it once. | SRCH-x5, SRCH-x14 | ✅ |
+| SRCH-05 | Tapping a history word runs that search again | The box holds the word, and results show. | SRCH-x15 | ✅ |
+| SRCH-06 | Removing one history word | The word leaves the row at once. After a reload it is still gone, and the server list no longer holds it. | SRCH-x16 | ✅ |
+| SRCH-07 | "Clear All" in the full history list | The row is empty. After a reload it is still empty, for this guest. | SRCH-x17 | ✅ |
+| SRCH-08 | Popular searches row | The row shows the words `/api/products/popular-search` returns. Tapping one fills the box. | SRCH-x18, SRCH-x19 | ✅ |
+| SRCH-09 | A word with no results | Use a random word the index answers with no products. The "Search" button is hidden, and "Reset" shows. | SRCH-x28 | ✅ |
+| SRCH-10 | Reset and the X clear the box | "Reset" empties the word and the chips. The first X empties the word; the second X closes the overlay. | SRCH-x25, SRCH-x26 | ✅ |
+| SRCH-11 | A brand / category / boutique chip narrows the search | Take the chip from the anchor product (its brand, category or boutique). After the chip tap, the anchor is still in the results, and the Enter address holds the chip. | SRCH-x7, SRCH-x8 | ✅ |
+| SRCH-12 | A two-word search answers whatever the text analyzer did | The analyzer (it reads colour and size out of the text) uses the same free model, so it can also get a 429. It runs on the server, so a browser route stub cannot force it. So: search two words from the anchor's name, and check that the anchor is in the results. That must hold when the analyzer works, and when it is busy. | SRCH-x32, SRCH-x33 | ✅ |
 
 ### Search by meaning (SRCH-13 to SRCH-17)
 
@@ -236,11 +243,11 @@ them is marked while the header says `used`.
 
 | Id | Case | What to check | Matrix row | Status |
 |---|---|---|---|---|
-| SRCH-13 | The search answer says what the meaning step did | `x-search-meaning` is present, and its value is one of the list above. Needs the app change. | — | ⬜ |
-| SRCH-14 | A full product name finds that product by meaning | With `used`: the anchor has `found_by_meaning: true`. With a `skipped-*` value: the anchor is still found by words, then skip with the reason. | — | ⬜ |
-| SRCH-15 | The AI mark shows on the listing card | Open `/sy-en/filters?search=<full name>` after SRCH-14 said `used`. The anchor's card has `found-by-meaning`. A product the API did not mark has no mark. | — | ⬜ |
-| SRCH-16 | The AI mark shows in the search overlay | Type the same text in the overlay (the vector is now in Redis). The anchor's row has the mark. | — | ⬜ |
-| SRCH-17 | A 429 never breaks the search | Whenever the header is `skipped-quota`, the answer is still 200 and holds the word results. This check runs in every search test, not in its own test. | — | ⬜ |
+| SRCH-13 | The search answer says what the meaning step did | `x-search-meaning` is present, and its value is one of the list above. Needs the app change. | — | ✅ |
+| SRCH-14 | A full product name finds that product by meaning | With `used`: the anchor has `found_by_meaning: true`. With a `skipped-*` value: the anchor is still found by words, then skip with the reason. | — | ✅ |
+| SRCH-15 | The AI mark shows on the listing card | Open `/sy-en/filters?search=<full name>` after SRCH-14 said `used`. The anchor's card has `found-by-meaning`. A product the API did not mark has no mark. | — | ✅ |
+| SRCH-16 | The AI mark shows in the search overlay | Type the same text in the overlay (the vector is now in Redis). The anchor's row has the mark. | — | ✅ |
+| SRCH-17 | A 429 never breaks the search | Whenever the header is `skipped-quota`, the answer is still 200 and holds the word results. This check runs in every search test, not in its own test. | — | ✅ |
 
 **Out of this group:** voice search and image search (they need a microphone or
 a file picker; plan them later on their own). Arabic search is in Group 6.

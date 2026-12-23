@@ -13,10 +13,10 @@
 // either shape wrongly shows the wrong price on a card.
 //
 // What is left out: the functions that talk to the search server
-// (logSearchTerm, getPopularSearchTerms, getChildrenAndGrandchildren). Those
+// (logSearchTerm, getPopularSearchTerms). Those
 // belong with the tests that stand a server up.
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The search client opens a connection as soon as it is built, so it is
 // replaced. The request headers and the search client are only read by the
@@ -1776,6 +1776,60 @@ describe("writing a search to the search log (logSearchTerm)", () => {
     ).toContainEqual({ term: { is_deleted: true } });
   });
 
+  describe("the test mark (SEARCH_LOG_TEST_MARK)", () => {
+    const logClient = () => ({
+      search: vi.fn(async () => ({ hits: { hits: [] } })),
+      index: vi.fn(async () => ({})),
+    });
+    const written = (client: ReturnType<typeof logClient>) =>
+      (client.index.mock.calls[0] as any)?.[0]?.body;
+    const lookupMustNot = (client: ReturnType<typeof logClient>) =>
+      (client.search.mock.calls[0] as any)?.[0]?.body.query.bool.must_not;
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it("marks the row as a test search when the app is the test app", async () => {
+      vi.stubEnv("SEARCH_LOG_TEST_MARK", "127.0.0.1:3100");
+      io.headers.mockResolvedValue(headerBag({ host: "127.0.0.1:3100" }));
+      const client = logClient();
+
+      await logSearchTerm({ searchText: "polished", userData: { id: 5 }, productsCount: 2, client });
+
+      expect(written(client)?.is_test, "the test app logged a search with no test mark").toBe(true);
+    });
+
+    it("a test row never hides a real search", async () => {
+      io.headers.mockResolvedValue(headerBag({ host: "shop.test" }));
+      const client = logClient();
+
+      await logSearchTerm({ searchText: "polished", userData: { id: 5 }, productsCount: 2, client });
+
+      expect(
+        lookupMustNot(client),
+        "a test row counts as 'already logged', so a real search for the same word would be lost",
+      ).toContainEqual({ term: { is_test: true } });
+      expect(written(client), "a real search got a test mark").not.toHaveProperty("is_test");
+    });
+
+    it("with the mark set on another address, a search stays real and one error is logged", async () => {
+      vi.stubEnv("SEARCH_LOG_TEST_MARK", "127.0.0.1:3100");
+      io.headers.mockResolvedValue(headerBag({ host: "shop.test" }));
+      const first = logClient();
+      const second = logClient();
+
+      await logSearchTerm({ searchText: "polished", userData: { id: 5 }, productsCount: 2, client: first });
+      await logSearchTerm({ searchText: "dress", userData: { id: 5 }, productsCount: 2, client: second });
+
+      expect(written(first), "a deployed app with the variable set marked a real search").not.toHaveProperty("is_test");
+      expect(
+        io.logServerError.mock.calls.map((c: any[]) => c[0]?.scenario),
+        "the wrong setting was not reported exactly once",
+      ).toEqual(["logSearchTerm: SEARCH_LOG_TEST_MARK is set on an app that is not the test app"]);
+    });
+  });
+
   it("does not log a search that is already in the log", async () => {
     io.headers.mockResolvedValue(headerBag({ "x-real-ip": "10.0.0.9" }));
     const client = {
@@ -1901,6 +1955,15 @@ describe("the popular searches list (getPopularSearchTerms)", () => {
       io.search.mock.calls[0][0].aggs.top_search_terms.terms.size,
       "the list did not ask for the number of terms it was given",
     ).toBe(3);
+  });
+
+  it("leaves test searches out of the popular list", async () => {
+    io.search.mockResolvedValue({});
+    await getPopularSearchTerms();
+    expect(
+      io.search.mock.calls[0][0].query.bool.must_not,
+      "test searches still count in 'Popular searches' (search log)",
+    ).toContainEqual({ term: { is_test: true } });
   });
 
   it("answers an empty list when the log has no terms", async () => {

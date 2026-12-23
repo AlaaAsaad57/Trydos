@@ -28,6 +28,8 @@ function CategoryItem({
         className={`category-item brand-item whitespace-nowrap relative pr-4 z-10 ${
           isActive ? "active-border" : ""
         }`}
+        data-pw="category-result"
+        data-id={category.slug}
         onClick={() => onClick(category)}
       >
         {isActive && (
@@ -66,6 +68,8 @@ function CategoryItem({
               <div
                 key={index}
                 className="category-item brand-item whitespace-nowrap relative pr-4 h-5 w-auto"
+                data-pw="category-result"
+                data-id={child.slug}
                 onClick={(e) => {
                   e.stopPropagation();
                   onClick(child);

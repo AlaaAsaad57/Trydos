@@ -29,6 +29,8 @@ import {
   sortColorsByFilteredColor,
   sortSyncColorImagesByFilteredColor,
 } from "./helpers";
+import { errorSummary, publicAnalysis } from "./errorSummary";
+import { meaningBeforeAnswer, type MeaningOutcome } from "./meaningOutcome";
 import { LogServerError } from "utils/serverErrorReporter";
 import { headers } from "next/headers";
 import { unstable_rethrow } from "next/navigation";
@@ -39,6 +41,7 @@ import {
   cleanSearchText,
   keptMeaningIds,
   listingTextVector,
+  meaningOutcomeOfError,
   putMatchedPhotoFirst,
   TextVectorSkipped,
 } from "./semanticTextSearch";
@@ -75,6 +78,10 @@ interface SearchParams {
   // snapshot id across pages; null/absent on the first page (a PIT is opened).
   pit_id?: string | null;
   usePit?: boolean;
+  /** Called once, when the search answered, with what search by meaning did
+   *  (services/elastic/meaningOutcome.ts). The two product search routes put it
+   *  in a header. Without it, the query has no extra count. */
+  onMeaning?: (outcome: MeaningOutcome) => void;
 }
 
 interface FilterResult {
@@ -223,18 +230,6 @@ async function runListingSearch(
   }
 }
 
-/** What may be logged about a failure: never the error object (an
- *  Elasticsearch error carries the request body and the cluster address) and
- *  never a message that can quote the query (and so the shopper's words). */
-function errorSummary(error: any) {
-  return {
-    name: error?.name,
-    kind: error?.kind ?? error?.reason,
-    status: error?.meta?.statusCode,
-    type: error?.meta?.body?.error?.type,
-  };
-}
-
 /** The "snapshot expired" answer: 404 with root cause
  *  `search_context_missing_exception` (staging, 2026-12-13). A malformed
  *  snapshot id answers 400 `illegal_argument_exception`, which is not this. */
@@ -246,14 +241,16 @@ function isSnapshotMissing(error: any): boolean {
   );
 }
 
-/** The search vector of the shopper's text, or null: search by meaning is
- *  then off for this request. The per-caller limit keys on the client's
+/** The search vector of the shopper's text, or the reason why there is none:
+ *  search by meaning is then off for this request. The per-caller limit keys on the client's
  *  address. Skips (limit, recent failure, deadline) are expected and not
  *  logged. */
-async function meaningVector(text: string): Promise<number[] | null> {
+async function meaningVector(
+  text: string,
+): Promise<{ vector: number[] } | { vector: null; outcome: MeaningOutcome }> {
   try {
     const address = ipFromHeaders(await headers());
-    return await listingTextVector(text, address);
+    return { vector: await listingTextVector(text, address) };
   } catch (error) {
     // A Next.js internal signal (for example a header read during a
     // prerender) must reach Next.js, not become "no search by meaning".
@@ -264,7 +261,7 @@ async function meaningVector(text: string): Promise<number[] | null> {
         error: errorSummary(error),
       });
     }
-    return null;
+    return { vector: null, outcome: meaningOutcomeOfError(error) };
   }
 }
 
@@ -334,6 +331,7 @@ export async function getProductsAndFiltersFromElastic(
     usePit = false,
     fullSource = false,
     sort,
+    onMeaning,
   } = params;
   if (filters?.prices) {
     filters = { ...filters, priceRange: filters.prices };
@@ -351,9 +349,16 @@ export async function getProductsAndFiltersFromElastic(
   const pitOpening: Promise<string | null> =
     pitEnabled && !pit_id ? openListingPit() : Promise.resolve(null);
   const shopperText = cleanSearchText(filters.search_text);
+  // What search by meaning did. "used" is decided later, from the answer.
+  let meaningOutcome = meaningBeforeAnswer(filters.search_text);
   const vectorStep = shopperText ? meaningVector(shopperText) : Promise.resolve(null);
-  const meaningStep = vectorStep.then(async (vector) => {
-    if (!vector) return null;
+  const meaningStep = vectorStep.then(async (step) => {
+    if (!step) return null;
+    if (!step.vector) {
+      meaningOutcome = step.outcome;
+      return null;
+    }
+    const vector = step.vector;
     const snapshot = pitEnabled ? pit_id || (await pitOpening) : null;
     return { vector, ...(await runMeaningList(vector, country, snapshot)) };
   });
@@ -372,19 +377,20 @@ export async function getProductsAndFiltersFromElastic(
           scenario: "elasticSearch: the search analyser refused the text",
           error: CleanSearchText?.error || CleanSearchText?.message,
         });
-        isAnalyzed = CleanSearchText?.error || CleanSearchText?.message;
+        isAnalyzed = publicAnalysis(CleanSearchText);
         return;
       }
       if (CleanSearchText?.name) analysed.name = CleanSearchText.name;
       if (CleanSearchText?.color) analysed.colors = asArray(CleanSearchText.color);
       if (CleanSearchText?.size) analysed.sizes = asArray(CleanSearchText.size);
-      isAnalyzed = CleanSearchText;
+      isAnalyzed = publicAnalysis(CleanSearchText);
     } catch (error) {
       // Never the filters: they hold the shopper's words (NFR-3).
       LogServerError({
         scenario: "elasticSearch: the search analyser failed",
         error: errorSummary(error),
       });
+      isAnalyzed = publicAnalysis({ error });
     }
   })();
 
@@ -453,12 +459,22 @@ export async function getProductsAndFiltersFromElastic(
 
       if (noFilters) delete searchQuery.aggs;
 
+      // The proof of "used": how many products of the meaning list are in the
+      // answer. A product that the words found too counts as well, as the AI
+      // mark on the cards does.
+      if (onMeaning && ids) {
+        (searchQuery as any).aggs = {
+          ...searchQuery.aggs,
+          meaning_matches: { filter: { terms: { id: ids } } },
+        };
+      }
+
       // The sub-category facets (positions 1 and 2) ride in the main request.
       // They used to be a second search, sent after this one had answered, though
       // they depend on nothing it returns: one extra round trip to the search
       // server on every listing. Same conditions as the main facets, so the two
       // describe the same set of products.
-      if ((searchQuery as any).aggs) {
+      if (!noFilters && (searchQuery as any).aggs) {
         (searchQuery as any).aggs.child_categories = {
           filter: {
             bool: { must: mustConditions, must_not: mustNotConditions },
@@ -511,6 +527,11 @@ export async function getProductsAndFiltersFromElastic(
       return query;
     };
 
+    /** The value for a meaning list that is empty, or that failed (null). */
+    const outcomeOfList = (ids: number[] | null): MeaningOutcome =>
+      ids ? "used-none-close" : "failed-search";
+    if (meaning) meaningOutcome = outcomeOfList(meaning.ids);
+
     let built = buildListingQuery(meaningIds);
     inSnapshot(built.searchQuery, activePitId);
 
@@ -539,6 +560,7 @@ export async function getProductsAndFiltersFromElastic(
         if (!fresh) throw error;
         const again = await runMeaningList(meaning!.vector, country, fresh, { allowReopen: false });
         meaningIds = again.ids?.length ? again.ids : null;
+        meaningOutcome = outcomeOfList(again.ids);
         built = buildListingQuery(meaningIds);
         inSnapshot(built.searchQuery, again.pitId || fresh);
         const response = await client.search(built.searchQuery);
@@ -548,6 +570,10 @@ export async function getProductsAndFiltersFromElastic(
     const { mustConditions, mustNotConditions, priceFacetActive } = built;
     const { response, pitId: effectivePitId } = listing;
     activePitId = effectivePitId;
+    if (meaningIds && (response.aggregations as any)?.meaning_matches?.doc_count > 0) {
+      meaningOutcome = "used";
+    }
+    onMeaning?.(meaningOutcome);
     const hits = response.hits.hits as ElasticsearchHit[];
 
     // The photo nearest in meaning goes first on each card (FR-9). Only with

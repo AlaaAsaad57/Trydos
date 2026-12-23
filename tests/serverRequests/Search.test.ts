@@ -10,9 +10,10 @@
 //                         aggregations.
 //
 // The search backend, the text analyser and the QA-mode header read are
-// replaced. The query builders and the aggregation readers in helpers.ts are the
-// real ones, except the two that talk to the search backend themselves
-// (getChildrenAndGrandchildren and logSearchTerm).
+// replaced, and so are the AI model and the vector cache. The query builders and
+// the aggregation readers are the real ones, except logSearchTerm, which writes
+// to the search backend. By default the model refuses, so a case that does not
+// ask for search by meaning gets the word search alone.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const io = vi.hoisted(() => ({
@@ -20,9 +21,8 @@ const io = vi.hoisted(() => ({
   analyze: vi.fn(),
   qaMode: vi.fn(),
   logServerError: vi.fn(),
-  children: vi.fn(),
   logSearchTerm: vi.fn(),
-  semantic: vi.fn(),
+  embed: vi.fn(),
 }));
 
 vi.mock("services/elastic/elasticsearch.config", () => ({
@@ -30,17 +30,23 @@ vi.mock("services/elastic/elasticsearch.config", () => ({
   elasticSearchComment: {},
 }));
 vi.mock("services/elastic/analyzeSearchText", () => ({ default: io.analyze }));
-vi.mock("services/elastic/semanticTextSearch", () => ({ semanticTextSearch: io.semantic }));
+vi.mock("utils/server/imageEmbedding", () => ({ embedSearchText: io.embed }));
+vi.mock("serverRequests/radis", () => ({
+  getCachedVector: vi.fn(async () => null),
+  setCachedVector: vi.fn(async () => undefined),
+  fixedWindowRateLimit: vi.fn(),
+}));
 vi.mock("utils/server/qaMode", () => ({ qaMode: io.qaMode }));
 vi.mock("utils/serverErrorReporter", () => ({ LogServerError: io.logServerError }));
 vi.mock("next/headers", () => ({ headers: vi.fn() }));
 vi.mock("services/elastic/helpers", async (importOriginal) => ({
   ...(await importOriginal<typeof import("services/elastic/helpers")>()),
-  getChildrenAndGrandchildren: io.children,
   logSearchTerm: io.logSearchTerm,
 }));
 
 import { GetSearchData, GetSearchSuggestion } from "serverRequests/Search";
+import { qaShopMustNot } from "services/elastic/qaFilter";
+import { forgetTextVectorCalls } from "services/elastic/semanticTextSearch";
 
 const scenarios = () => io.logServerError.mock.calls.map((call: any[]) => call[0]?.scenario);
 
@@ -48,9 +54,9 @@ beforeEach(() => {
   vi.clearAllMocks();
   io.search.mockReset();
   io.analyze.mockReset();
-  io.semantic.mockReset();
+  io.embed.mockReset().mockRejectedValue(new Error("the model is not part of this case"));
   io.qaMode.mockResolvedValue(false);
-  io.children.mockResolvedValue({});
+  forgetTextVectorCalls();
 });
 
 describe("the ghost-text completion (GetSearchSuggestion)", () => {
@@ -298,13 +304,12 @@ describe("the search results panel (GetSearchData)", () => {
         filtered_results: {
           top_categories: { filtered_categories: { categories_by_id: { buckets: [] } } },
         },
+        child_categories: {
+          top_categories: { filtered_categories: { categories_by_id: { buckets: [] } } },
+          top_orig_categories: { orig_categories_by_id: { buckets: [] } },
+        },
       },
     });
-    io.children.mockResolvedValue({
-      top_categories: { filtered_categories: { categories_by_id: { buckets: [] } } },
-      top_orig_categories: { orig_categories_by_id: { buckets: [] } },
-    });
-
     const result: any = await GetSearchData({
       language: "en",
       country: "sy",
@@ -319,40 +324,6 @@ describe("the search results panel (GetSearchData)", () => {
     ).toEqual([0, [], [], [], []]);
   });
 
-  it("uses what the text analyser found in a longer search", async () => {
-    io.search.mockResolvedValue(answer());
-    io.analyze
-      .mockResolvedValueOnce({ name: "dress", color: "#ff0000", size: ["M", "L"] })
-      .mockResolvedValueOnce({ color: ["#00ff00"], size: "S" });
-
-    const first: any = await GetSearchData({
-      language: "en",
-      country: "sy",
-      filters: { search_text: "red dress medium", sizes: ["M"] },
-      noProducts: false,
-      filters_offset: 1,
-    });
-    expect(first.applied, "the analysed name, colour and sizes were not applied").toMatchObject({
-      search_text: "dress",
-      colors: ["#ff0000"],
-      sizes: ["M", "L"],
-    });
-    expect(first.isAnalyzed, "the analyser's answer was not passed back").toMatchObject({ name: "dress" });
-
-    const second: any = await GetSearchData({
-      language: "en",
-      country: "sy",
-      filters: { search_text: "green small", colors: ["#00ff00"] },
-      noProducts: false,
-      filters_offset: 1,
-    });
-    expect(second.applied, "a list of colours or a single size was not applied").toMatchObject({
-      search_text: "green small",
-      colors: ["#00ff00"],
-      sizes: ["S"],
-    });
-  });
-
   it("still searches, and reports it, when the analyser refuses or fails", async () => {
     io.search.mockResolvedValue(answer());
     io.analyze.mockResolvedValueOnce({ error: "rate limited" }).mockRejectedValueOnce(new Error("offline"));
@@ -364,7 +335,9 @@ describe("the search results panel (GetSearchData)", () => {
       noProducts: false,
       filters_offset: 1,
     });
-    expect(refused.isAnalyzed, "the analyser's refusal was not passed back").toBe("rate limited");
+    expect(refused.isAnalyzed, "the analyser's refusal was not passed back as one neutral sentence").toBe(
+      "The text could not be analysed.",
+    );
     expect(scenarios(), "the analyser's refusal was not reported").toContain(
       "GetSearchData: the search analyser refused the text",
     );
@@ -377,81 +350,304 @@ describe("the search results panel (GetSearchData)", () => {
       filters_offset: 1,
     });
     expect(failed.products, "a failed analyser stopped the search").toHaveLength(1);
-    expect(failed.isAnalyzed, "a failed analyser claimed an analysis").toBe(false);
+    expect(failed.isAnalyzed, "a failed analyser claimed an analysis").toBe("The text could not be analysed.");
   });
 
-  it("throws a readable error, and reports it, when the search fails", async () => {
-    io.search.mockRejectedValueOnce(new Error("index down")).mockRejectedValueOnce("plain");
-    const ask = () =>
-      GetSearchData({
-        language: "en",
-        country: "sy",
-        filters: {},
-        noProducts: false,
-        filters_offset: 1,
-      });
+  it("a failed search throws one fixed sentence", async () => {
+    io.search.mockRejectedValue(new Error("index down at 10.0.0.1"));
 
-    await expect(ask(), "a failed search was hidden").rejects.toThrow("Search failed: index down");
-    await expect(ask(), "a non-error failure was hidden").rejects.toThrow("Search failed: Unknown error");
+    const failure = await GetSearchData({
+      language: "en",
+      country: "sy",
+      filters: { search_text: "velvet" },
+      noProducts: false,
+      filters_offset: 1,
+    }).then(
+      () => "answered",
+      (error: Error) => error.message,
+    );
+
+    expect(failure, "a failed search was hidden, or told the browser what the index said").toBe("Search failed");
     expect(scenarios(), "the failed search was not reported").toContain(
       "Error In GetSearchData in serverRequest/Search",
     );
   });
 });
 
-describe("the search-by-meaning switch (GetSearchData)", () => {
-  const ask = (filters: any, semantic = true) =>
-    GetSearchData({ language: "en", country: "sy", filters, noProducts: false, filters_offset: 2, semantic });
-  const keywordAnswer = {
-    hits: { total: { value: 1 }, hits: [{ _source: { id: 1, custom_products: [{ language_code: "en", name: "Dress" }] } }] },
+describe("search by meaning in the box (GetSearchData)", () => {
+  const VECTOR = Array.from({ length: 768 }, (_, i) => (i === 0 ? 1 : 0));
+  /** The meaning search's answer: fewer than 20 products, so all are kept. */
+  const listOf = (...ids: number[]) => ({
+    hits: { hits: ids.map((id, i) => ({ _id: String(id), _score: 0.95 - i * 0.001 })) },
+  });
+  const product = (id: number) => ({
+    _source: {
+      id,
+      unit_price: 20,
+      images: ["black-1.jpg"],
+      colors: [{ name: "Black", color: "#000000" }, { name: "Red", color: "#ff0000" }],
+      sync_color_images: [
+        { color_name: "Black", images: ["black-1.jpg"] },
+        { color_name: "Red", images: ["red-1.jpg"] },
+      ],
+      custom_products: [{ product_id: id, language_code: "en", name: `Dress ${id}`, slug: `dress-${id}` }],
+    },
+  });
+  const resultsOf = (...ids: number[]) => ({
+    hits: { total: { value: ids.length + 40 }, hits: ids.map(product) },
     aggregations: {},
-  };
+  });
+  const photoOf = (id: number, image: string) => ({
+    hits: { hits: [{ _id: String(id), inner_hits: { color_image_vectors: { hits: { hits: [{ _source: { image } }] } } } }] },
+  });
+  /** A failure as the search backend's client gives it. */
+  const refusal = (statusCode?: number, name = "ResponseError") =>
+    Object.assign(new Error("velvet is in this message"), { name, ...(statusCode ? { meta: { statusCode } } : {}) });
 
-  it("answers from the search by meaning when the switch is on, with no analyser call", async () => {
-    io.qaMode.mockResolvedValue(true);
-    io.semantic.mockResolvedValue({
-      products: [{ product_id: 3, name: "Red dress", color: "Red" }],
-      chips: { brands: [{ slug: "acme" }], boutiques: [], categories: [], related_categories: [] },
+  /** Answers per kind of request (search backend): the meaning list, the photo
+   *  search, and the box's own results query. A function answers by query. */
+  const backend = ({ list, photos, results }: { list?: any; photos?: any; results: any }) =>
+    io.search.mockImplementation(async (query: any) => {
+      const kind = query?.knn?.field === "text_vectors.vector" ? list : query?.knn ? photos : results;
+      const answer = typeof kind === "function" ? kind(query) : (kind ?? { hits: { hits: [] } });
+      if (answer instanceof Error) throw answer;
+      return structuredClone(answer);
+    });
+  const callsOf = (kind: "list" | "photos" | "results") =>
+    io.search.mock.calls.filter(([query]: any[]) =>
+      kind === "results" ? !query.knn : query.knn?.field === (kind === "list" ? "text_vectors.vector" : "color_image_vectors.vector"),
+    );
+  const ask = (search_text: string, over: Record<string, any> = {}): Promise<any> =>
+    GetSearchData({
+      language: "en",
+      country: "sy",
+      filters: { search_text, ...over.filters },
+      noProducts: over.noProducts ?? false,
+      filters_offset: 1,
     });
 
-    const result: any = await ask({ search_text: "red dress", brands: ["acme"] });
-
-    expect(io.semantic, "the search by meaning did not get the words, the page and QA mode").toHaveBeenCalledWith(
-      expect.objectContaining({ text: "red dress", filtersOffset: 2, qaView: true, country: "sy" }),
-    );
-    expect(result.searchMethod, "the answer does not say it came from the search by meaning").toBe("semantic");
-    expect(result.products, "the cards by meaning were not returned").toEqual([{ product_id: 3, name: "Red dress", color: "Red" }]);
-    expect(result.brands, "the chips by meaning were not returned").toEqual([{ slug: "acme" }]);
-    expect(result.total_size, "the count must be the number of cards").toBe(1);
-    expect(io.analyze, "the analyser was called although the vector carries the colour").not.toHaveBeenCalled();
-    expect(io.search, "the keyword search also ran").not.toHaveBeenCalled();
+  beforeEach(() => {
+    io.embed.mockResolvedValue(VECTOR);
   });
 
-  it("runs the keyword search when the search by meaning fails, and reports it", async () => {
-    io.semantic.mockRejectedValue(new Error("quota"));
-    io.search.mockResolvedValue(keywordAnswer);
+  it("one query sorts the meaning list first, in its order, then the words by score, each product once", async () => {
+    backend({ list: listOf(9, 3), results: resultsOf(9, 3, 5) });
 
-    const result: any = await ask({ search_text: "dress" });
+    const result = await ask("dress");
 
-    expect(result.searchMethod, "a failed search by meaning did not fall back to keywords").toBe("keyword");
-    expect(result.products.map((p: any) => p.name), "the keyword results are missing").toEqual(["Dress"]);
-    expect(scenarios(), "the failed search by meaning was not reported").toContain(
-      "GetSearchData: semantic search failed, keyword search used",
-    );
+    expect(callsOf("results"), "the box did not send exactly one results query").toHaveLength(1);
+    const query = callsOf("results")[0][0];
+    expect(query.sort[0]._script, "the meaning list is not first, in its own order").toMatchObject({
+      type: "number",
+      order: "asc",
+      script: { params: { ranks: { "9": 0, "3": 1 }, last: 2 } },
+    });
+    expect(query.sort.slice(1), "after the meaning list the order is not score, then id").toEqual([
+      { _score: { order: "desc" } },
+      { id: { order: "asc" } },
+    ]);
+    expect(JSON.stringify(query.query), "the results query is not 'words OR meaning list'").toContain('"terms":{"id":[9,3]}');
+    expect(result.products.map((p: any) => p.product_id), "the box changed the order of the search backend").toEqual([9, 3, 5]);
+    expect(result.meaning, "the box does not say that meaning was used").toBe("used");
   });
 
-  it("runs the keyword search when the search by meaning finds nothing", async () => {
-    io.semantic.mockResolvedValue(null);
-    io.search.mockResolvedValue(keywordAnswer);
-    const result: any = await ask({ search_text: "dress" });
-    expect(result.searchMethod, "an empty search by meaning did not fall back to keywords").toBe("keyword");
+  it("the script text is the same for two lists", async () => {
+    backend({ list: (q: any) => (io.embed.mock.calls.length === 1 ? listOf(9, 3) : listOf(4)), results: resultsOf(1) });
+    await ask("dress");
+    await ask("shoe");
+    const [first, second] = callsOf("results").map(([q]: any[]) => q.sort[0]._script.script);
+    expect(first.source, "the script text changes with the list, so the index compiles it for each search").toBe(second.source);
+    expect(first.params, "the list is not in the script's params").not.toEqual(second.params);
   });
 
-  it("never searches by meaning when the switch is off or there are no words", async () => {
-    io.search.mockResolvedValue(keywordAnswer);
-    const off: any = await ask({ search_text: "dress" }, false);
-    await ask({ brands: ["acme"] });
-    expect(io.semantic, "the search by meaning ran with the switch off or no words").not.toHaveBeenCalled();
-    expect(off.searchMethod, "the keyword answer does not say so").toBe("keyword");
+  it("the analyser's colour and size narrow the words part only", async () => {
+    io.analyze.mockResolvedValue({ name: "dress", color: "#ff0000", size: ["M"], model: "some-model" });
+    backend({ list: listOf(9), results: resultsOf(9) });
+
+    const result = await ask("red dress medium", { filters: { brands: ["acme"] } });
+
+    const query = callsOf("results")[0][0];
+    const branches = query.query.bool.must[0].bool.should;
+    expect(JSON.stringify(branches[0]), "the analyser's colour did not narrow the words part").toContain('"text_colors":"#ff0000"');
+    expect(JSON.stringify(branches[0]), "the analyser's size did not narrow the words part").toContain('"available_size":"M"');
+    expect(JSON.stringify(branches[1]), "a product close in meaning must not need the colour").not.toContain("text_colors");
+    expect(JSON.stringify(query.query.bool.filter), "the analyser's colour filters every product").not.toContain("text_colors");
+    expect(JSON.stringify(query.query.bool.filter), "the shopper's own brand no longer filters every product").toContain("acme");
+    expect(
+      JSON.stringify(query.aggs.global_related_scope),
+      "the related categories do not use the same words-or-meaning rule",
+    ).toContain('"terms":{"id":[9]}');
+    expect(result.applied, "`applied` holds more than the shopper chose").toEqual({
+      search_text: "red dress medium",
+      brands: ["acme"],
+    });
+    expect(result.isAnalyzed, "the box names the AI model").toEqual({ name: "dress", color: "#ff0000", size: ["M"] });
+  });
+
+  it("only products in the meaning list carry the mark", async () => {
+    backend({ list: listOf(9), results: resultsOf(9, 5) });
+    const result = await ask("dress");
+    expect(
+      result.products.map((p: any) => [p.product_id, p.found_by_meaning === true]),
+      "the AI mark is on the wrong products",
+    ).toEqual([
+      [9, true],
+      [5, false],
+    ]);
+  });
+
+  it("the total and every chip, sub-categories too, come from the one words-or-meaning query", async () => {
+    backend({ list: listOf(9), results: resultsOf(9) });
+    const result = await ask("dress");
+    const { aggs, track_total_hits } = callsOf("results")[0][0];
+    expect(result.total_size, "the count is not the search backend's own total").toBe(41);
+    expect(track_total_hits, "the count on the Search button would not be exact").toBe(true);
+    for (const part of ["filtered_results", "child_categories", "global_related_scope"]) {
+      expect(JSON.stringify(aggs[part] ?? {}), `the chips of "${part}" do not count the meaning list`).toContain(
+        '"terms":{"id":[9]}',
+      );
+    }
+  });
+
+  it("Load More asks for no products", async () => {
+    backend({ list: listOf(9), results: resultsOf() });
+    await ask("dress", { noProducts: true });
+    const query = callsOf("results")[0][0];
+    expect(query.size, "Load More loads products that nobody shows").toBe(0);
+    expect(query.sort, "Load More sorts products that nobody shows").toBeUndefined();
+    expect(JSON.stringify(query.query), "Load More pages other chips than the first page").toContain('"terms":{"id":[9]}');
+    expect(callsOf("photos"), "Load More picks photos for no products").toHaveLength(0);
+  });
+
+  it("a normal request never sees QA shops in the list, the results or the chips", async () => {
+    backend({ list: listOf(9), results: resultsOf(9) });
+    await ask("dress");
+    const hidden = JSON.stringify(qaShopMustNot());
+    expect(JSON.stringify(callsOf("list")[0][0].knn.filter), "the meaning list shows QA shops").toContain(hidden);
+    const query = callsOf("results")[0][0];
+    expect(JSON.stringify(query.query), "the results show QA shops").toContain(hidden);
+    for (const part of ["filtered_results", "child_categories", "global_related_scope"]) {
+      expect(JSON.stringify(query.aggs[part]), `the chips of "${part}" count QA shops`).toContain(hidden);
+    }
+
+    io.search.mockClear();
+    io.qaMode.mockResolvedValue(true);
+    await ask("dress");
+    expect(JSON.stringify(callsOf("list")[0][0].knn.filter), "in QA mode the meaning list hides the QA shop").not.toContain(hidden);
+    expect(JSON.stringify(callsOf("results")[0][0].query), "in QA mode the results hide the QA shop").not.toContain(hidden);
+  });
+
+  it("a failed meaning step gives the word results and its reason", async () => {
+    backend({ results: resultsOf(5) });
+    io.embed.mockRejectedValue(Object.assign(new Error("busy"), { kind: "quota" }));
+    const busy = await ask("dress");
+    expect([busy.meaning, busy.products.map((p: any) => p.product_id)], "a busy AI model (429) lost the results or the reason").toEqual([
+      "skipped-quota",
+      [5],
+    ]);
+    expect(callsOf("results")[0][0].sort, "a sort script was sent with no meaning list").toEqual([
+      { _score: { order: "desc" } },
+      { id: { order: "asc" } },
+    ]);
+
+    io.embed.mockResolvedValue(VECTOR);
+    backend({ list: refusal(503), results: resultsOf(5) });
+    expect((await ask("hat")).meaning, "a failed meaning search (search backend) was not reported").toBe("failed-search");
+    backend({ list: listOf(), results: resultsOf(5) });
+    expect((await ask("cup")).meaning, "nothing close in meaning was reported as a failure").toBe("used-none-close");
+    expect((await ask("x")).meaning, "one character was not reported as no text").toBe("skipped-no-text");
+  });
+
+  it("a refused joined query runs again with words only and says failed-search", async () => {
+    for (const status of [400, 500]) {
+      io.search.mockReset();
+      backend({
+        list: listOf(9),
+        results: (q: any) => (JSON.stringify(q.query).includes('"terms":{"id"') ? refusal(status) : resultsOf(5)),
+      });
+      const result = await ask("dress");
+      expect(callsOf("results"), `status ${status}: the box did not try once more`).toHaveLength(2);
+      const second = callsOf("results")[1][0];
+      expect(JSON.stringify(second), `status ${status}: the second try still holds the list or the script`).not.toMatch(/_script|"terms":\{"id"/);
+      expect([result.meaning, result.products.length], `status ${status}: the box did not show words only`).toEqual(["failed-search", 1]);
+      expect(result.products[0].found_by_meaning, "a word result carries the AI mark").toBeUndefined();
+    }
+  });
+
+  it("a timeout and a busy index (503) get no second try", async () => {
+    for (const failure of [refusal(undefined, "TimeoutError"), refusal(undefined, "ConnectionError"), refusal(429), refusal(502), refusal(503), refusal(504)]) {
+      io.search.mockReset();
+      backend({ list: listOf(9), results: failure });
+      await expect(ask("dress"), `${failure.name}: the failure was hidden`).rejects.toThrow("Search failed");
+      expect(callsOf("results"), `${failure.name}: a slow or busy index got a second query`).toHaveLength(1);
+    }
+  });
+
+  it("the meaning list and the photos get one try of 1.5 s", async () => {
+    backend({ list: listOf(9), photos: photoOf(9, "red-1.jpg"), results: resultsOf(9) });
+    await ask("dress");
+    const once = { requestTimeout: 1500, maxRetries: 0 };
+    expect(callsOf("list")[0][1], "the meaning list can hold the box for longer than 1.5 s").toEqual(once);
+    expect(callsOf("photos")[0][1], "the photo search can hold the box for longer than 1.5 s").toEqual(once);
+  });
+
+  it("a slow meaning list gives words only", async () => {
+    backend({ list: refusal(undefined, "TimeoutError"), results: resultsOf(5) });
+    const result = await ask("dress");
+    expect([result.meaning, result.products.length], "a slow meaning list lost the word results").toEqual(["failed-search", 1]);
+  });
+
+  it("shows the photo nearest in meaning, and the first photo when that fails", async () => {
+    backend({ list: listOf(9), photos: photoOf(9, "red-1.jpg"), results: resultsOf(9) });
+    const found = await ask("dress");
+    expect([found.products[0].color, found.products[0].images[0]?.file_path], "the card does not show the matched photo").toEqual([
+      "Red",
+      "/product/red-1.jpg",
+    ]);
+    expect(found.colorSearched, "the link would not open on the photo's colour").toBe(true);
+
+    backend({ list: listOf(9), photos: refusal(500), results: resultsOf(9) });
+    const plain = await ask("dress");
+    expect([plain.products[0].color, plain.colorSearched], "a failed photo search changed the card").toEqual(["Black", false]);
+  });
+
+  it("without a meaning list, the analyser's colour picks the photo", async () => {
+    io.embed.mockRejectedValue(new Error("offline"));
+    io.analyze.mockResolvedValue({ name: "dress", color: ["#ff0000"] });
+    backend({ results: resultsOf(5) });
+    const result = await ask("red dress");
+    expect([result.products[0].color, result.colorSearched], "the searched colour is not first on the card").toEqual(["Red", true]);
+  });
+
+  it("a failed analyser is logged with its reason", async () => {
+    io.analyze.mockResolvedValue({ error: "AI quota reached" });
+    backend({ results: resultsOf(5) });
+    await ask("red dress");
+    expect(
+      io.logServerError.mock.calls.map(([entry]: any[]) => entry).find((e: any) => /analyser/.test(e.scenario))?.error,
+      "the server log does not say why the text analyser failed",
+    ).toBe("AI quota reached");
+  });
+
+  it("the logs never hold the shopper's words, for the completion text too", async () => {
+    io.embed.mockRejectedValue(new Error("the text velvet failed"));
+    io.analyze.mockRejectedValue(new Error("velvet"));
+    io.search.mockRejectedValue(refusal(503));
+    await ask("velvet dress").catch(() => undefined);
+    await GetSearchSuggestion({ language: "en", country: "sy", search_text: "velvet" });
+
+    expect(scenarios().length > 0, "nothing was logged, so this case proves nothing").toBe(true);
+    // An Error does not turn into text by itself, so its message is added.
+    const logged = JSON.stringify(io.logServerError.mock.calls, (_key, v) => (v instanceof Error ? v.message : v));
+    expect(logged, "a log line holds the shopper's words").not.toContain("velvet");
+  });
+
+  it("does not log an expected skip", async () => {
+    io.embed.mockRejectedValueOnce(Object.assign(new Error("busy"), { kind: "quota" }));
+    backend({ results: resultsOf(5) });
+    await ask("dress");
+    io.logServerError.mockClear();
+    expect((await ask("dress")).meaning, "the repeat did not skip the model").toBe("skipped-recent-quota");
+    expect(io.logServerError, "an expected skip fills the log").not.toHaveBeenCalled();
   });
 });

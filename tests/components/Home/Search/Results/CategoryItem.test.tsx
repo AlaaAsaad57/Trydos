@@ -35,6 +35,16 @@ describe("CategoryItem", () => {
     expect(screen.getByAltText("Image"), "a child with no name needs the fallback alt").toBeInTheDocument();
   });
 
+  it("each category chip has a test label and its slug", () => {
+    const { container } = render(
+      <CategoryItem category={parent} onClick={() => {}} isActive applied_filter={{ categories: [] }} />,
+    );
+    expect(
+      [...container.querySelectorAll('[data-pw="category-result"]')].map((chip) => chip.getAttribute("data-id")),
+      "a browser test cannot find a category chip by its slug",
+    ).toEqual(["shoes", "boots", "sandals"]);
+  });
+
   it("marks an active parent and sends it on tap", () => {
     const onClick = vi.fn();
     const { container } = render(

@@ -124,7 +124,7 @@ featured or flash-deal page) keep sending that context's filters together with
     "colors": [ ... ],
     "attributes": [ { "id": 1, "name": "Size", "options": ["M","L"] } ],
     "prices": { "min_price": 5, "max_price": 900, "priceRanges": [ ... ] },
-    "isAnalyzed": false,          // search-text analysis result (object) or false; debug/diagnostic only
+    "isAnalyzed": false,          // debug only: false, or the found { name, color, size }, or one fixed sentence when the analysis failed
     "applied": { /* filters as understood by the engine */ },
     "recommended_offset": 0,
     "time": 42.1                  // server compute time (ms)
@@ -141,6 +141,31 @@ Read for the filter panel: `data.categories`, `data.brands`, `data.boutiques`,
 the search.
 
 On error the endpoint returns HTTP 500 with `{ error, appliedFilters }`.
+`error` is always the same sentence: `"Search is not available now."` It holds no
+detail, so do not read a reason out of it.
+
+### Response header `x-search-meaning`
+
+Every answer of `/api/products/searchInCatalog` and `/api/products/featured`,
+also a 500, says in this header what search by meaning did. Search by meaning
+finds products that are close to the text, even when the words differ. You do
+not have to read the header: the products are right either way.
+
+| Value | What happened |
+|---|---|
+| `used` | It ran, and products it found are in the answer. |
+| `used-none-close` | It ran, and no product in the answer was close enough. |
+| `skipped-no-text` | There was no search text, or under 2 characters. |
+| `skipped-quota` | The AI model was busy. |
+| `skipped-deadline` | The step took longer than 1.5 s. |
+| `skipped-limit` | This caller asked for more than 20 new texts in a minute. |
+| `skipped-limiter-down` | The caller limit could not be checked. |
+| `skipped-recent-quota` | The AI model was busy for this text less than 60 s ago. |
+| `skipped-recent-failure` | This text failed less than 60 s ago for another reason. |
+| `failed-no-key`, `failed-refused`, `failed-bad-vector`, `failed-timeout`, `failed-network`, `failed-search` | A real break. Tell the storefront team the value. |
+
+With `skipped-…` and `failed-…` on a 200 answer, the products are the word
+matches only.
 
 ---
 

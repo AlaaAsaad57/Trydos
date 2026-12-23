@@ -14,7 +14,7 @@ products that match the words **or** products that are close in meaning.
 How it works, on **every** page request (page 1, page 2, a filter change):
 
 1. Read the vector of the search text from Redis
-   (`search:text-vector:v1:<sha1>`, kept 24 hours). Only when it is not
+   (`search:text-vector:v2:<sha1>` of the text in small letters, kept 24 hours). Only when it is not
    there, ask Gemini and save it. So Gemini runs once per search text per
    day, not once per page.
 2. One kNN request, inside the page's PIT, finds the products closest to
@@ -142,4 +142,20 @@ These make search by meaning more accurate. They are not needed to start.
 | 22 | Cost | No global cap on the text embedding. A per-caller limit on the listing: 20 new texts per client address per minute (cached texts are free). Over it, the page runs the words search. The overlay has no limit: production will use a generous paid Gemini plan. |
 | 23 | The first photo | A colour chip the shopper picked decides the first photo, as before. With no chip, the photo nearest in meaning to the search goes first, on the web and in the mobile answers. |
 | 24 | The web client | Later pages, sort changes and filter clicks send the shopper's own text, not the analyser's name. This is an exception to decision 8. |
+
+## The search box (decided 2026-12-21 and 2026-12-23)
+
+Built in work item `e2e-search-from-home`. The box had a test switch, and it
+showed the words search **or** search by meaning. Now it joins them, like the
+listing page.
+
+| # | Point | Decision |
+|---|---|---|
+| 25 | Who gets it | Every shopper. The test switch is gone. |
+| 26 | One query | The box sends the listing's query: "matches the words OR is in the meaning list". So the cards, the total on the **Search** button and the chips describe the same products. |
+| 27 | Order | In the box only: products close in meaning first, closest first, then the word matches. The listing keeps decision 3. |
+| 28 | When meaning fails | The box shows the word results and the red note. If the index refuses the joined query (400 or 500), the box sends the words alone, once. After a timeout, or 429, 502, 503 or 504, there is no second query. |
+| 29 | Small letters | "Dress" and "dress" share one saved vector and one AI call, on every page. |
+| 30 | The answer says what happened | The two product search routes send the header `x-search-meaning`. The values are in `services/elastic/meaningOutcome.ts` and in `docs/mobile-searchInCatalog-api-guide.md`. |
+| 31 | Searches of the browser tests | They are saved with `is_test: true`. "Popular searches" and the search sitemap skip them. The guest's own history still shows them. Rows saved before this work have no mark and still count. |
 

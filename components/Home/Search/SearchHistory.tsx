@@ -81,6 +81,7 @@ function SearchHistory({ options, setOptions, deleteOption, clearOptions }) {
                   {
                     <div
                       className="close-icon-container"
+                      data-pw="search-history-remove"
                       onClick={() => deleteOption(s)}
                     >
                       <img src="/icons/CloseIconOption.svg" />
@@ -107,6 +108,7 @@ function SearchHistory({ options, setOptions, deleteOption, clearOptions }) {
             <div
               key={`${s}-${index}`}
               className="option-row-search flex-row"
+              data-pw="search-history-row"
               onClick={(e) => {
                 // Sendevent({
                 //   event: GA_EVENT_NAMES.CLICK,
@@ -124,6 +126,7 @@ function SearchHistory({ options, setOptions, deleteOption, clearOptions }) {
               {
                 <div
                   className="close-icon-container"
+                  data-pw="search-history-row-remove"
                   onClick={() => deleteOption(s)}
                 >
                   <img src="/icons/CloseIconOption.svg" />

@@ -16,6 +16,7 @@ import {
   GetImageUrl,
 } from "utils/tinyUtils";
 import { GetSearchData, GetSearchSuggestion } from "serverRequests/Search";
+import { isMeaningUnavailable } from "services/elastic/meaningOutcome";
 import SearchHistory from "./SearchHistory";
 import { useSearchHistory } from "./useSearchHistory";
 import { useSearchLog } from "./useSearchLog";
@@ -39,9 +40,6 @@ import {
 const SEARCH_WAIT_MS = 400;
 
 const NO_MORE_CHIPS = { brands: false, categories: false, boutiques: false };
-
-/** Where the "search by meaning" test switch is kept in this browser. */
-const SEMANTIC_SWITCH_KEY = "search:semantic-test";
 
 // Lazy: SearchImage drags react-webcam + react-image-crop and SearchVoice the
 // recorder stack; both only render once the search overlay is open, so a
@@ -80,23 +78,9 @@ function SearchIcon({ language, country }) {
     if (value.length > 0) setPhotoResults(null);
   }, [value]);
 
-  // The "search by meaning" test switch (services/elastic/semanticTextSearch.ts).
-  // Off by default. Read after mount: the server has no localStorage.
-  const [semantic, setSemantic] = useState(false);
-  // Which search answered the last results. "keyword" while the switch is on
-  // means the semantic search failed or found nothing.
-  const [searchMethod, setSearchMethod] = useState("keyword");
-  useEffect(() => {
-    try {
-      setSemantic(localStorage.getItem(SEMANTIC_SWITCH_KEY) === "1");
-    } catch {}
-  }, []);
-  const changeSemantic = (on: boolean) => {
-    setSemantic(on);
-    try {
-      localStorage.setItem(SEMANTIC_SWITCH_KEY, on ? "1" : "0");
-    } catch {}
-  };
+  // What search by meaning did for the last results
+  // (services/elastic/meaningOutcome.ts). It decides on the red note.
+  const [meaning, setMeaning] = useState<string>("skipped-no-text");
 
   // Inline completion (ghost text) suggestion — full suggested product name
   const [suggestion, setSuggestion] = useState("");
@@ -119,8 +103,8 @@ function SearchIcon({ language, country }) {
     products: [],
     total_size: 0,
     related_categories: [],
-    // The search read a color from the words ("red dress"). GetSearchData then
-    // puts that color first in each product, so a result opens on it.
+    // Meaning, or a color in the words ("red dress"), picked each card's photo.
+    // The product page then opens on that photo's color.
     colorSearched: false,
   });
 
@@ -280,7 +264,6 @@ function SearchIcon({ language, country }) {
           filters: { ...normalizeFilters(appliedFilters), search_text: value },
           noProducts: isInitial, // We usually want products on search
           filters_offset: 1,
-          semantic,
         });
         // RACE CONDITION CHECK: Only update if this is the latest request
         if (requestId === latestRequestRef.current) {
@@ -301,13 +284,9 @@ function SearchIcon({ language, country }) {
             products: isInitial ? [] : res.products || [],
             total_size: res.total_size,
             related_categories: res.related_categories || [],
-            // Semantic search picks each card's photo by the words, so the
-            // product page opens on that photo's color.
-            colorSearched:
-              res.searchMethod === "semantic" ||
-              (res.applied?.colors?.length ?? 0) > 0,
+            colorSearched: res.colorSearched ?? false,
           });
-          setSearchMethod(res.searchMethod || "keyword");
+          setMeaning(res.meaning ?? "skipped-no-text");
 
           // Update HasMore flags based on initial limit (10)
           setHasMore({
@@ -329,7 +308,7 @@ function SearchIcon({ language, country }) {
         }
       }
     },
-    [language, country, appliedFilters, value, semantic],
+    [language, country, appliedFilters, value],
   );
 
   // --- Watch Input Change for Debounce ---
@@ -448,7 +427,6 @@ function SearchIcon({ language, country }) {
         filters: { ...normalizeFilters(appliedFilters), search_text: value },
         noProducts: true,
         filters_offset: nextOffset,
-        semantic,
         // type: type, // Optimization: Tell server we only want this specific type if supported
       });
 
@@ -647,9 +625,7 @@ function SearchIcon({ language, country }) {
           photoResults={photoResults}
           photoLoading={photoLoading}
           clearPhotoResults={() => setPhotoResults(null)}
-          semantic={semantic}
-          onSemanticChange={changeSemantic}
-          searchMethod={searchMethod}
+          meaning={meaning}
           // Data
           products={results.products}
           colorSearched={results.colorSearched}
@@ -697,9 +673,7 @@ const SearchContainer = ({
   photoResults = null,
   photoLoading = false,
   clearPhotoResults = () => {},
-  semantic = false,
-  onSemanticChange = (_on: boolean) => {},
-  searchMethod = "keyword",
+  meaning = "skipped-no-text",
   products,
   colorSearched = false,
   brands,
@@ -824,33 +798,23 @@ const SearchContainer = ({
         className="search-results-container flex-col  overflow-y-scroll pb-[115px]"
         data-pw="searchResults_body"
       >
-        {/* Test switch: compare keyword search with search by meaning. */}
-        {!photoResults && (
-          <label
-            className={`flex-row items-center gap-2 px-2 pb-2 text-[13px] text-[#5d5d5d] cursor-pointer ${
-              isRtl ? "flex-row-reverse" : ""
-            }`}
-            data-pw="semanticSearchSwitch"
-          >
-            <input
-              type="checkbox"
-              checked={semantic}
-              onChange={(e) => onSemanticChange(e.target.checked)}
-            />
-            {translateFunction("Search by meaning (test)", language)}
-            {semantic &&
-              value.trim().length >= 2 &&
-              !loading &&
-              searchMethod !== "semantic" && (
-                <span className="text-[#f85555]" data-pw="semanticSearchFellBack">
-                  {translateFunction(
-                    "Search by meaning is not available now. Showing word search results.",
-                    language,
-                  )}
-                </span>
+        {/* Search by meaning could not run: these are word results only. */}
+        {!photoResults &&
+          !loading &&
+          value.trim().length >= 2 &&
+          isMeaningUnavailable(meaning) && (
+            <div
+              className={`flex-row items-center px-2 pb-2 text-[13px] text-[#f85555] ${
+                isRtl ? "flex-row-reverse" : ""
+              }`}
+              data-pw="semanticSearchFellBack"
+            >
+              {translateFunction(
+                "Search by meaning is not available now. Showing word search results.",
+                language,
               )}
-          </label>
-        )}
+            </div>
+          )}
         {/* Photo search: products whose photos look like the shopper's */}
         {value.length === 0 && photoResults && (
           <div

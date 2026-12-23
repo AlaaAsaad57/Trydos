@@ -110,6 +110,9 @@ export const SOLO_LANE = [
   // chat's shared Firebase database. One throwaway guest per case, as in
   // `checkout.scripted.spec.ts`.
   "chat.scripted.spec.ts",
+  // New guests only. It writes to the search log, and every row is marked as a
+  // test search (`SEARCH_LOG_TEST_MARK` in harness/server.ts).
+  "search.live.spec.ts",
 ];
 
 /** How many workers a lane may use.

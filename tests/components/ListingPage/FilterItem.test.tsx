@@ -320,6 +320,29 @@ describe("a circle in the listing's filter row", () => {
     });
   });
 
+  describe("a price band with no currency", () => {
+    it("still shows both bounds instead of crashing the results page", async () => {
+      await renderWithProviders(
+        <FilterItem
+          term={"prices" as any}
+          item={{ min_price: 10, max_price: 50 }}
+          filterParams={{} as any}
+          isUsingParsedFilters={true}
+          currency={undefined as any}
+          params={params as any}
+          baseUrlOfFiltersPage={baseUrl}
+        />,
+        { path: "/filters" },
+      );
+
+      const label = circle("price")?.textContent ?? "";
+
+      expect(label, "the lower bound is missing when no currency came").toContain("10");
+      expect(label, "the upper bound is missing when no currency came").toContain("50");
+      expect(label, "the circle shows the word 'undefined' to the shopper").not.toContain("undefined");
+    });
+  });
+
   describe("an unknown filter kind", () => {
     it("draws nothing rather than an empty circle", async () => {
       const { container } = await renderFilterItem({

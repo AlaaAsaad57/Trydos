@@ -1,11 +1,10 @@
 // @vitest-environment node
 //
-// Semantic text search (the "search by meaning" test switch): the shopper's
-// words become one vector (Gemini), a kNN reads the noise floor (the 20th
-// nearest product), a kNN on the product texts gives the order with a cut
-// above that floor, and a kNN on the photos with the same vector picks each
-// card's photo. The search backend, the model call and Redis are replaced. The
-// query builders and the card shaping are the real ones.
+// The parts of search by meaning, which the listing and the search box share:
+// the shopper's words become one vector (AI model), the products close to it
+// become a list with a cut above the noise, and the same vector picks each
+// card's photo. The search backend, the model call and the vector cache are
+// replaced. The query builders are the real ones.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const io = vi.hoisted(() => ({
@@ -37,9 +36,7 @@ import { buildBaseConditions } from "services/elastic/helpers";
 import { qaShopMustNot } from "services/elastic/qaFilter";
 import {
   buildMeaningListQuery,
-  buildNoiseFloorQuery,
   buildPhotoPickQuery,
-  buildTextKnnQuery,
   cleanSearchText,
   forgetTextVectorCalls,
   keptMeaningIds,
@@ -48,30 +45,9 @@ import {
   noiseMargin,
   putMatchedPhotoFirst,
   searchTextVector,
-  semanticTextSearch,
 } from "services/elastic/semanticTextSearch";
 
 const vector = Array.from({ length: 768 }, (_, i) => (i === 0 ? 1 : 0));
-
-const sync = JSON.stringify([
-  { color_name: "Black", images: ["black-1.jpg"] },
-  { color_name: "Red", images: ["red-1.jpg"] },
-]);
-
-/** A product found by the text kNN (search backend). */
-const textHit = (id: number, score: number) => ({
-  _id: String(id),
-  _score: score,
-  _source: {
-    id,
-    images: JSON.stringify(["black-1.jpg"]),
-    colors: [{ name: "Black" }, { name: "Red" }],
-    sync_color_images: sync,
-    offered_price: 10,
-    unit_price: 12,
-    custom_products: [{ product_id: id, name: `product ${id}`, slug: `product-${id}`, language_code: "en" }],
-  },
-});
 
 /** The answer of the floor kNN (search backend): `count` products, the
  *  20th at `score20`. A cosine field's `_score` is (1 + cosine) / 2. */
@@ -105,73 +81,6 @@ describe("cleanSearchText", () => {
   });
 });
 
-describe("the text kNN query (step 1: the order)", () => {
-  const query = buildTextKnnQuery({
-    vector,
-    country: "sy",
-    language: "en",
-    filters: { search_text: "red dress", brands: ["acme"] },
-    filtersOffset: 2,
-  }) as any;
-  const filter = JSON.stringify(query.knn.filter);
-
-  it("searches the product text vectors with the shopper's vector, as the guide says", () => {
-    expect(query.knn.field, "the query does not search the text vectors").toBe("text_vectors.vector");
-    expect(query.knn.query_vector, "the shopper's vector was not sent").toBe(vector);
-    expect(query.knn.k, "kNN must return as many products as the page shows").toBe(query.size);
-    expect(
-      query.knn.num_candidates,
-      "the text kNN must look at 1000 candidates: with 200, repeated vectors hid the right product (staging, 2026-12-13)",
-    ).toBe(1000);
-    expect(query.knn.similarity, "a cut was sent when none was given").toBeUndefined();
-  });
-
-  it("sends the noise cut as the kNN similarity, so the chips count the kept products only", () => {
-    const cut = buildTextKnnQuery({ vector, country: "sy", language: "en", similarity: 0.67 }) as any;
-    expect(cut.knn.similarity, "the noise cut did not reach the text kNN").toBe(0.67);
-  });
-
-  it("filters during the search with the shopper rules and filters, but never by the words or the language", () => {
-    expect(filter, "inactive products are not filtered out").toContain('"status":1');
-    expect(filter, "products blocked in the shopper's country are not filtered out").toContain('"countries_iso.iso":"SY"');
-    expect(filter, "the shopper's brand filter was dropped").toContain("acme");
-    expect(filter, "the words became a keyword condition").not.toContain("red dress");
-    expect(filter, "the guide forbids a language filter").not.toContain("text_vectors.language_code");
-    expect(query.post_filter, "a post_filter drops results after the top k were picked").toBeUndefined();
-  });
-
-  it("never downloads the vectors, and pages the chips", () => {
-    expect(query._source.some((f: string) => f.includes("vectors")), "the vectors are in _source").toBe(false);
-    expect(
-      JSON.stringify(query.aggs.filtered_results),
-      "chip page 2 must count 20 chips per list",
-    ).toContain('"size":20');
-  });
-});
-
-describe("the noise floor query (step 0)", () => {
-  const query = buildNoiseFloorQuery({ vector, country: "sy" }) as any;
-  const filter = JSON.stringify(query.knn.filter);
-
-  it("reads the 20 nearest product texts with the same vector", () => {
-    expect(query.knn.field, "the floor does not read the text vectors").toBe("text_vectors.vector");
-    expect(query.knn.query_vector, "the floor did not use the shopper's vector").toBe(vector);
-    expect(query.knn.k, "the margin was measured on the 20th nearest product").toBe(20);
-    expect(query.size, "the floor does not return the 20th product").toBe(20);
-    expect(
-      query.knn.num_candidates,
-      "the floor kNN must look at 1000 candidates: with 200 it found only 2 products, so no cut was made (staging, 2026-12-13)",
-    ).toBe(1000);
-  });
-
-  it("uses the visibility rules only, and downloads no product", () => {
-    expect(filter, "inactive products count in the floor").toContain('"status":1');
-    expect(filter, "products blocked in the shopper's country count in the floor").toContain('"countries_iso.iso":"SY"');
-    expect(query._source, "the floor downloads the products").toBe(false);
-    expect(query.aggs, "the floor counts chips").toBeUndefined();
-  });
-});
-
 describe("the noise cut", () => {
   it("is the 20th product's cosine plus 0.05 by default", () => {
     // _score 0.8 = cosine 0.6, so the cut is 0.65.
@@ -198,7 +107,7 @@ describe("the noise cut", () => {
   });
 });
 
-describe("the photo pick query (step 2: the picture)", () => {
+describe("the photo pick query", () => {
   const query = buildPhotoPickQuery(vector, [7, 3]) as any;
 
   it("compares the same vector with the photos of the found products only", () => {
@@ -213,85 +122,8 @@ describe("the photo pick query (step 2: the picture)", () => {
   });
 
   it("asks only for the photo name", () => {
-    expect(query._source, "step 2 downloads the products again").toBe(false);
+    expect(query._source, "the photo search downloads the products again").toBe(false);
     expect(query.knn.inner_hits._source, "inner_hits must return the photo name only").toEqual(["color_image_vectors.image"]);
-  });
-});
-
-describe("semanticTextSearch", () => {
-  const ask = (text: unknown = "  red   dress ") =>
-    semanticTextSearch({ text, language: "en", country: "sy", filters: { search_text: String(text) } });
-
-  it("keeps the text order and shows the photo that matched the words", async () => {
-    io.search
-      .mockResolvedValueOnce(floorAnswer())
-      .mockResolvedValueOnce({ hits: { hits: [textHit(7, 0.9), textHit(3, 0.8)] }, aggregations: {} })
-      .mockResolvedValueOnce({ hits: { hits: [photoHit(3, "red-1.jpg")] } });
-
-    const found = await ask();
-
-    expect(io.embed, "the model did not get the cleaned text").toHaveBeenCalledWith("red dress");
-    expect(io.redisSet, "the vector was not kept for a day").toHaveBeenCalledWith(
-      expect.stringMatching(/^search:text-vector:v2:/),
-      vector,
-      86400,
-    );
-    expect(io.search.mock.calls[0][0].knn.k, "the floor was not read first").toBe(20);
-    expect(io.search.mock.calls[1][0].knn.similarity, "the text kNN did not get the noise cut").toBeCloseTo(0.65, 6);
-    expect(io.search.mock.calls[2][0].knn.filter, "step 2 did not look at the found products").toEqual({ terms: { id: [7, 3] } });
-    expect(found?.products.map((p) => p.product_id), "the photo pick changed the text order").toEqual([7, 3]);
-    expect(found?.products[1].images[0]?.file_path, "the card does not show the matched photo").toBe("/product/red-1.jpg");
-    expect(found?.products[1].color, "the card does not open on the matched photo's color").toBe("Red");
-    expect(found?.products[0].color, "a product with no matched photo lost its first color").toBe("Black");
-  });
-
-  it("reuses a kept vector with no model call", async () => {
-    io.redisGet.mockResolvedValue(vector);
-    io.search
-      .mockResolvedValueOnce(floorAnswer())
-      .mockResolvedValueOnce({ hits: { hits: [textHit(7, 0.9)] } })
-      .mockResolvedValueOnce({ hits: { hits: [] } });
-    await ask();
-    expect(io.embed, "the model was called for a text it already answered").not.toHaveBeenCalled();
-  });
-
-  it("answers null, with no catalogue read, for a text under 2 characters", async () => {
-    expect(await ask("a"), "a one-letter search ran by meaning").toBeNull();
-    expect(io.embed, "the model was called for a one-letter search").not.toHaveBeenCalled();
-    expect(io.search, "the catalogue was read for a one-letter search").not.toHaveBeenCalled();
-  });
-
-  it("answers null when no product passes the cut, so the keyword search runs", async () => {
-    io.search.mockResolvedValueOnce(floorAnswer()).mockResolvedValueOnce({ hits: { hits: [] } });
-    expect(await ask(), "an empty answer did not hand over to the keyword search").toBeNull();
-    expect(io.search, "the photo pick ran with no products").toHaveBeenCalledTimes(2);
-  });
-
-  it("searches with no cut when fewer than 20 products have a text vector", async () => {
-    io.search
-      .mockResolvedValueOnce(floorAnswer(5))
-      .mockResolvedValueOnce({ hits: { hits: [textHit(7, 0.9)] } })
-      .mockResolvedValueOnce({ hits: { hits: [] } });
-    await ask();
-    expect(io.search.mock.calls[1][0].knn.similarity, "a cut was made with no 20th product").toBeUndefined();
-  });
-
-  it("keeps the products, with their first colors, when the photo pick fails", async () => {
-    io.search
-      .mockResolvedValueOnce(floorAnswer())
-      .mockResolvedValueOnce({ hits: { hits: [textHit(7, 0.9)] } })
-      .mockRejectedValueOnce(new Error("search backend down"));
-    const found = await ask();
-    expect(found?.products.map((p) => p.color), "a failed photo pick lost the products").toEqual(["Black"]);
-    expect(
-      io.logServerError.mock.calls.map((c: any[]) => c[0]?.scenario),
-      "the failed photo pick was not reported",
-    ).toContain("semanticTextSearch: the photo pick failed, first colours shown");
-  });
-
-  it("throws when the model fails, so the caller runs the keyword search", async () => {
-    io.embed.mockRejectedValue(new Error("quota"));
-    await expect(ask(), "a model failure was hidden from the caller").rejects.toThrow("quota");
   });
 });
 
@@ -315,6 +147,13 @@ describe("the listing's meaning list query", () => {
       JSON.stringify(qaShopMustNot()),
     );
     expect(query._source, "the meaning kNN loaded the stored product source").toBe(false);
+  });
+
+  it("sees the QA shop only when it is told to", () => {
+    expect(
+      JSON.stringify(buildMeaningListQuery({ vector, country: "sy", qaView: true }).knn.filter),
+      "in QA mode the meaning list still hides the QA shop",
+    ).not.toContain(JSON.stringify(qaShopMustNot()));
   });
 });
 
@@ -365,7 +204,7 @@ describe("the vector step", () => {
     vi.useRealTimers();
   });
 
-  it("a new text over 20 Gemini calls per caller per minute, or with Redis missing, skips the model", async () => {
+  it("over the limit and a limiter that is down give different reasons, and both skip the model", async () => {
     io.rateLimit.mockResolvedValue({ allowed: false, remaining: 0, ttl: 30 });
     await expect(listingTextVector("red dress", "1.2.3.4"), "a caller over the limit reached the model").rejects.toMatchObject({
       reason: "limit",
@@ -374,8 +213,8 @@ describe("the vector step", () => {
     expect(io.rateLimit.mock.calls[0]?.[0], "the limiter key holds the raw address").not.toContain("1.2.3.4");
 
     io.rateLimit.mockResolvedValue({ allowed: true, remaining: 20, ttl: 0 });
-    await expect(listingTextVector("blue dress", "1.2.3.4"), "with Redis missing the model was called uncapped").rejects.toMatchObject({
-      reason: "limit",
+    await expect(listingTextVector("blue dress", "1.2.3.4"), "with Redis missing the model was called uncapped, or the reason hides the outage").rejects.toMatchObject({
+      reason: "limiter-down",
     });
     expect(io.embed, "a skipped text reached the model").not.toHaveBeenCalled();
   });
@@ -397,6 +236,32 @@ describe("the vector step", () => {
 
     expect(await Promise.all([first, second]), "the two calls did not both get the vector").toEqual([vector, vector]);
     expect(io.embed, "two requests for one new text made two model calls").toHaveBeenCalledTimes(1);
+  });
+
+  it("a repeat within 60 s says if the first failure was a 429", async () => {
+    io.embed.mockRejectedValueOnce(Object.assign(new Error("busy"), { kind: "quota" }));
+    await searchTextVector("red dress").catch(() => undefined);
+    await expect(searchTextVector("red dress"), "a repeat after a 429 (AI model) hides that it was a 429").rejects.toMatchObject({
+      reason: "recent-quota",
+    });
+
+    io.embed.mockRejectedValueOnce(Object.assign(new Error("no"), { kind: "refused" }));
+    await searchTextVector("blue dress").catch(() => undefined);
+    await expect(searchTextVector("blue dress"), "a repeat after a real failure looks like a busy model").rejects.toMatchObject({
+      reason: "recent-failure",
+    });
+  });
+
+  it("the same words in capitals make one AI call", async () => {
+    let answer: (v: number[]) => void = () => {};
+    io.embed.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+
+    const both = [searchTextVector("Red DRESS"), searchTextVector("red dress")];
+    await vi.waitFor(() => expect(io.embed, "the model was not called").toHaveBeenCalled());
+    answer(vector);
+    await Promise.all(both);
+
+    expect(io.embed.mock.calls, "capital letters made a second AI call, or reached the model").toEqual([["red dress"]]);
   });
 
   it("after a model failure the same text skips the model for 60 s", async () => {

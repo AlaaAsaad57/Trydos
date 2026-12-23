@@ -153,6 +153,37 @@ const RELEVANCE_SORT: any[] = [
   { id: { order: "asc" } },
 ];
 
+/** Fixed text, so the search backend compiles it once and not once per search:
+ *  the list goes in `params`. The ids are text there (JSON object keys), so
+ *  the product id is turned into text before the lookup. */
+const MEANING_RANK_SCRIPT =
+  "String key = String.valueOf(doc['id'].value); " +
+  "return params.ranks.containsKey(key) ? params.ranks[key] : params.last;";
+
+/** The order of the search box: the products of the meaning list first, in the
+ *  list's own order, then the words matches by score. With no list it is the
+ *  relevance order, with no script. */
+export function buildMeaningFirstSort(meaningIds: number[]): any[] {
+  if (meaningIds.length === 0) return [...RELEVANCE_SORT];
+  return [
+    {
+      _script: {
+        type: "number",
+        order: "asc",
+        script: {
+          lang: "painless",
+          source: MEANING_RANK_SCRIPT,
+          params: {
+            ranks: Object.fromEntries(meaningIds.map((id, place) => [String(id), place])),
+            last: meaningIds.length,
+          },
+        },
+      },
+    },
+    ...RELEVANCE_SORT,
+  ];
+}
+
 /** True when the listing is in the relevance order: no sort key, or one that
  *  is not a known sort. Only that order reads the score. */
 export function isRelevanceSort(sortKey: string | undefined | null): boolean {
@@ -1328,8 +1359,8 @@ export function computeFlashActive(
  *  `qaView` is the QA-mode switch, and it defaults to `false` — which is the
  *  filtered, shopper-facing behaviour. Every one of the twelve call sites keeps
  *  that default except one: `GetSearchData` in `serverRequests/Search.tsx`,
- *  which passes what `qaMode()` read off the request (to its keyword query
- *  and to `services/elastic/semanticTextSearch.ts`). A caller that passed a
+ *  which passes what `qaMode()` read off the request (to its results query
+ *  and to its meaning list, `services/elastic/semanticTextSearch.ts`). A caller that passed a
  *  literal `true` would unfilter search for every customer, so nothing ever
  *  should. */
 export function buildBaseConditions(
@@ -2430,47 +2461,11 @@ export function buildAggregations(
   };
 }
 
-export async function getChildrenAndGrandchildren(
-  client,
-  index,
-  parentCategoryIds,
-  languageCode,
-  country,
-  filters,
-) {
-  const baseConditions = buildBaseConditions(filters, country);
-  const { must, must_not } = baseConditions;
-  const filterCondition = {
-    bool: {
-      must: must,
-      must_not: must_not,
-    },
-  };
-  // Step 1: get categories with position = 1 (children)
-  const childrenRes = await client.search({
-    index,
-    size: 0,
-    query: {
-      bool: {
-        must,
-        must_not,
-      },
-    },
-    aggs: {
-      filtered_results: {
-        filter: filterCondition,
-        aggs: buildChildCategoryAggregations(languageCode),
-      },
-    },
-  });
-  return childrenRes.aggregations.filtered_results;
-}
-
 /**
  * The sub-categories (position 1 and 2) of the products a search found, with
  * their original category data. The main categories (position 0) come from
- * `buildAggregations`. Text search runs these in a second query
- * (`getChildrenAndGrandchildren`); photo search puts them in its kNN query.
+ * `buildAggregations`. The listing and the search box put these in their one
+ * query (`child_categories`); photo search puts them in its kNN query.
  */
 export function buildChildCategoryAggregations(languageCode: string) {
   return {
@@ -3036,6 +3031,29 @@ export const GenderEnum = {
   4: { label: "All Genders (Unisex)", shortLabel: "All" },
 };
 
+/** True when this request came to the app the browser suite starts for itself.
+ *  Its searches are marked `is_test`, so they never count in "Popular searches"
+ *  or in the search sitemap.
+ *
+ *  Two signs, and both must be there: the server-only variable (its value is the
+ *  test app's own address, set only in tests/e2e/harness/server.ts) and the
+ *  address this request came to. So a deployed server that gets the variable by
+ *  mistake marks nothing, and says so once per server start. */
+let wrongTestMarkReported = false;
+function isTestAppSearch(host: string): boolean {
+  const testApp = process.env.SEARCH_LOG_TEST_MARK;
+  if (!testApp || !host) return false;
+  if (host === testApp) return true;
+  if (!wrongTestMarkReported) {
+    wrongTestMarkReported = true;
+    LogServerError({
+      scenario:
+        "logSearchTerm: SEARCH_LOG_TEST_MARK is set on an app that is not the test app",
+    });
+  }
+  return false;
+}
+
 export async function logSearchTerm({
   searchText,
   userData,
@@ -3054,6 +3072,7 @@ export async function logSearchTerm({
   try {
     let requestIp = "";
     let requestUserAgent = "";
+    let requestHost = "";
     try {
       const requestHeaders = await headers();
       // X-Real-IP first: nginx writes it, so a client cannot fake it. nginx
@@ -3065,12 +3084,14 @@ export async function logSearchTerm({
         requestHeaders.get("cf-connecting-ip") ||
         "";
       requestUserAgent = requestHeaders.get("user-agent") || "";
+      requestHost = requestHeaders.get("host") || "";
     } catch {
       LogServerError({
         scenario: "logSearchTerm could not read the request headers",
       });
     }
 
+    const isTest = isTestAppSearch(requestHost);
     const userId = userData?.id ?? userData?.userId;
     const ip = requestIp || userData?.ip || "";
     const userAgent = requestUserAgent || userData?.userAgent || "";
@@ -3091,7 +3112,11 @@ export async function logSearchTerm({
         must: [{ match: { "search_term.keyword": cleanText } }],
         // A word the shopper removed keeps its row, flagged. That row must not
         // count as logged, or searching the word again would not bring it back.
-        must_not: [{ term: { is_deleted: true } }],
+        // The same for a test row: it must never hide a real search.
+        must_not: [
+          { term: { is_deleted: true } },
+          ...(isTest ? [] : [{ term: { is_test: true } }]),
+        ],
       },
     };
 
@@ -3123,6 +3148,7 @@ export async function logSearchTerm({
           products_count: productsCount,
           results_count: productsCount,
           timestamp: formattedDate,
+          ...(isTest ? { is_test: true } : {}),
         },
       });
     }
@@ -3142,7 +3168,11 @@ export async function getPopularSearchTerms(
       query: {
         bool: {
           must: [{ exists: { field: "search_term.keyword" } }],
-          must_not: [{ term: { "search_term.keyword": "" } }],
+          must_not: [
+            { term: { "search_term.keyword": "" } },
+            // Searches of the browser suite (see `isTestAppSearch`).
+            { term: { is_test: true } },
+          ],
         },
       },
       aggs: {
