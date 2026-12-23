@@ -4,6 +4,7 @@ import React, { useLayoutEffect, useState } from "react";
 import XdIcon from "../../DemoApp/XdIcon";
 import type { CardColor, CardLabel, StoreCard } from "../listingData";
 import { DESIGN_H, UNDER_BAR, lineBox, textTop } from "../demo1Layout";
+import { useLuckCard } from "../useLuckCard";
 import { Sheet, Stroke, useCanvasEnd } from "../ui";
 import {
   AddButton,
@@ -143,7 +144,7 @@ export function PlainBadge({ badge, t }: { badge: CardLabel; t: T }) {
 }
 
 function ColorCard({
-  product,
+  product: plain,
   color,
   index,
   onPick,
@@ -157,6 +158,7 @@ function ColorCard({
   onAdd?: () => void;
   t: T;
 }) {
+  const product = useLuckCard(plain);
   const [photo, setPhoto] = useState(0);
   const name = [...product.name, ...(color.name ? [color.name] : [])].join(
     " . ",
@@ -231,7 +233,7 @@ export default function ListingColorSheet({
   /** A colour was tapped: show it on the card. The sheet closes after. */
   onPick: (index: number) => void;
   /** The add button's tap (S7b-1). */
-  onAdd?: () => void;
+  onAdd?: (colorIndex: number) => void;
   /** The page's words: labels in Apple's title style (demoCase). */
   t: T;
 }) {
@@ -284,7 +286,7 @@ export default function ListingColorSheet({
             key={i}
             product={product}
             color={color}
-            onAdd={onAdd}
+            onAdd={onAdd && (() => onAdd(i))}
             index={i}
             onPick={(index) => {
               onPick(index);

@@ -57,6 +57,7 @@ export default function OrderDetailView({
   showQr,
   onShowMap,
   onAddRecipient,
+  onCopyNumber,
   onItem,
   onRate,
   onComment,
@@ -80,6 +81,8 @@ export default function OrderDetailView({
   showQr: boolean;
   onShowMap?: () => void;
   onAddRecipient?: () => void;
+  /** A tap on the order number's tile copies it. Left out: the tile takes no tap (/demo). */
+  onCopyNumber?: () => void;
   /** A tap on an item's row (the real details: the item's actions). */
   onItem?: (id: string) => void;
   onRate?: (id: string, stars: number) => void;
@@ -100,7 +103,8 @@ export default function OrderDetailView({
   const hasShipmentId = Boolean(shipping.shipmentId);
   // The boards' card height holds exactly two rows with nothing under them.
   const exactItems =
-    data.items.length === 2 && data.items.every((item) => !item.note);
+    data.items.length === 2 &&
+    data.items.every((item) => !item.note && (isDelivered || !item.rateable));
 
   return (
     <ScreenPage
@@ -176,6 +180,7 @@ export default function OrderDetailView({
           valueX={23.9 - 12}
           label={t("Order Number")}
           testId="demo-order-detail-number"
+          onPress={onCopyNumber}
         >
           <span className="font-medium">{`# ${data.number}`}</span>
         </SummaryTile>
@@ -339,7 +344,8 @@ export default function OrderDetailView({
             />
             {item.note}
             {/* Delivered rating + Add Comment row (`Home Page – 66`) */}
-            {isDelivered && item.rateable && (
+            {/* A delivered pack is rated while another one is on its way (FR-25). */}
+            {item.rateable && (
               <RateRow
                 item={item}
                 t={t}
@@ -507,7 +513,7 @@ export default function OrderDetailView({
           <Txt size={11} color={C.card} mt={textTop(851, 11) - 838}>
             {`${shipping.expectedDay} `}
             <span className="font-medium">{shipping.expectedDate}</span>
-            {` | ${shipping.expectedDays}`}
+            {shipping.expectedDays && ` | ${shipping.expectedDays}`}
           </Txt>
         </div>
         <Txt
@@ -693,6 +699,13 @@ function ItemRow({
             <span className="font-medium">{item.qty}</span>{" "}
             {`${item.qtyWord} `}
             <span className="font-medium">.</span>{" "}
+            {item.was && (
+              <>
+                <s data-pw={`demo-order-item-was-${item.id}`} style={{ color: C.grey }}>
+                  {item.was}
+                </s>{" "}
+              </>
+            )}
             <span className="font-medium">{item.price}</span>{" "}
             {item.currency}
           </Txt>
@@ -880,6 +893,7 @@ function SummaryTile({
   label,
   rightIcon,
   testId,
+  onPress,
   children,
 }: {
   grow: number;
@@ -890,10 +904,12 @@ function SummaryTile({
   label: string;
   rightIcon?: XdIconName;
   testId: string;
+  /** A tap on the whole tile. */
+  onPress?: () => void;
   children: React.ReactNode;
 }) {
   return (
-    <li className="flex min-w-0" style={{ flex: `${grow} 1 0px` }} data-pw={testId}>
+    <li className="relative flex min-w-0" style={{ flex: `${grow} 1 0px` }} data-pw={testId}>
       <Box
         w="100%"
         h={80}
@@ -931,6 +947,14 @@ function SummaryTile({
           {children}
         </Txt>
       </Box>
+      {onPress && (
+        <button
+          type="button"
+          aria-label={label}
+          onClick={onPress}
+          className="absolute inset-0 cursor-pointer [-webkit-tap-highlight-color:transparent]"
+        />
+      )}
     </li>
   );
 }

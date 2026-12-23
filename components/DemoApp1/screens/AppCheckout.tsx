@@ -1,11 +1,21 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import dynamic from "next/dynamic";
 import order from "services/order";
-import { loginHref } from "utils/loginPath";
 import { ORDER_EVENTS, trackOrder } from "utils/orderFunnel";
-import { agreeToTerms, placeWalletOrder, retryBag } from "components/Cart/bagActions";
+import {
+  addressChosen,
+  agreeToTerms,
+  payWayChosen,
+  payWaysOf,
+  placeOrder,
+  retryBag,
+  sayWhatIsMissing,
+  type CheckoutNeeds,
+  type PayWay,
+} from "components/Cart/bagActions";
+import SheetSkeleton from "components/skeleton/SheetSkeleton";
 import { useAppStore } from "store";
 import { useDemoNav } from "../screenNav";
 import { useDemoCase } from "../demoCase";
@@ -13,13 +23,24 @@ import { C, SHEET } from "../demo1Layout";
 import { Sheet, useCanvasEnd } from "../ui";
 import { useBagData } from "../useBagData";
 import { useProfileData } from "../useProfileData";
-import { checkoutAddress, deliveryPlace, photosOf } from "../checkoutData";
+import { checkoutAddress, dayAndMonth, deliveryPlace, photosOf } from "../checkoutData";
 import { BagSkeleton } from "../ScreenSkeleton";
 import CartAddressSheet from "./CartAddressSheet";
+import CheckoutVerify from "./CheckoutVerify";
+import CouponCard from "./CouponCard";
 import DeliveryMethodSheet, { SHEET_Z } from "./DeliveryMethodSheet";
 import PaymentMethodSheet from "./PaymentMethodSheet";
 import { CheckoutPage, type CheckoutPayment } from "./CheckoutPage";
 import { RULES_TOP, Safe } from "./WalletCashInSheet";
+
+// Opens only when the shopper pays with rdb: its own chunk.
+const RdbPaymentModal = dynamic(() => import("components/Cart/RdbPaymentModal"), {
+  ssr: false,
+  loading: () => <SheetSkeleton />,
+});
+
+/** The way each choice of the payment sheet is placed. Both rdb choices open one payment screen. */
+const WAY_OF: Record<CheckoutPayment, PayWay> = { wallet: "wallet", cod: "cod", invoice: "rdb", app: "rdb" };
 
 /**
  * The checkout on the real app: `/[lang]/cart/checkout` (Stage 7d). The page
@@ -28,23 +49,26 @@ import { RULES_TOP, Safe } from "./WalletCashInSheet";
  * The design is CheckoutPage (XD `Home Page – 56` to `– 86`), with real data:
  *  - the bag card: the real sum and photos (useBagData);
  *  - the address: the shopper's default address, the one the order goes to
- *    (as the old checkout). The address sheet lists the real addresses and
- *    adds one with the real form; a chosen one becomes the default;
+ *    (as the old checkout). "Change" on its card opens the address sheet,
+ *    which lists the real addresses and adds one with the real form; a
+ *    chosen one becomes the default;
  *  - the delivery: "Delivery to address" (S7d-2; pickup is "Soon available");
- *  - the payment: the Trydos wallet only (S7d-3). Its balance is "Soon
- *    available", so the card is `– 80`; the core backend checks the balance;
- *  - the terms under the wallet card (S7d-6), with the old agreement call;
+ *  - the payment: the ways the core backend offers for this bag: the Trydos
+ *    wallet (its balance is "Soon available", so the card is `– 80`; the core
+ *    backend checks the balance), rdb, and cash on delivery. With cash the
+ *    sum is the cash sum (`total_cash`);
+ *  - the discount coupon, under the payment (CouponCard);
+ *  - the terms (S7d-6), with the two real texts to read and the old
+ *    agreement call;
  *  - "Checkout / Complete": purple once the terms are agreed. It runs the
- *    old checks and places the order (bagActions.placeWalletOrder), then
- *    opens the purchase done.
- *
- * Cash on delivery and the coupon are not shown (S7d-7, their code is kept).
+ *    old checks and places the order (bagActions.placeOrder), then opens the
+ *    purchase done. With rdb it opens the payment screen, which creates the
+ *    order. Tapped too early, it says what is missing. A phone that is not
+ *    verified is verified over this page, and the order then goes on.
  */
 export default function AppCheckout() {
   const { t, body } = useDemoCase();
   const { navigate, locale } = useDemoNav();
-  const router = useRouter();
-  const pathname = usePathname();
   const bag = useBagData();
   const profile = useProfileData();
   const agreed = useAppStore((s) => s.orderData?.agree === true);
@@ -55,6 +79,8 @@ export default function AppCheckout() {
   const [reading, setReading] = useState(false);
   const [delivered, setDelivered] = useState(false);
   const [payment, setPayment] = useState<CheckoutPayment | null>(null);
+  const [verifying, setVerifying] = useState(false);
+  const [paying, setPaying] = useState(false);
   const end = useCanvasEnd(reading);
   const language = locale.split("-")[1] ?? "en";
 
@@ -77,22 +103,34 @@ export default function AppCheckout() {
     setPayment(null);
   }
 
+  useEffect(() => {
+    if (address) addressChosen(address.id);
+  }, [address?.id]);
+
   const empty = bag.view.items.length === 0;
   if (empty && (bag.loading || !profile.addressesLoaded)) return <BagSkeleton />;
 
-  const ready = address !== null && delivered && payment === "wallet" && agreed && !placing && !empty;
+  const needs: CheckoutNeeds | null =
+    address === null ? "address" : !delivered ? "delivery" : !payment ? "payment" : !agreed ? "terms" : null;
+  const ready = needs === null && !placing && !empty;
 
   const complete = async () => {
-    if (!ready) return;
-    const outcome = await placeWalletOrder();
+    if (!ready || !payment) return;
+    const outcome = await placeOrder(WAY_OF[payment]);
     if (outcome === "done") navigate("cart/done");
-    else if (outcome === "verify") router.push(loginHref(locale, pathname));
+    else if (outcome === "verify") setVerifying(true);
+    else if (outcome === "pay") setPaying(true);
     else if (outcome === "bag") navigate("cart");
+  };
+
+  const openAddresses = () => {
+    trackOrder(ORDER_EVENTS.ADDRESS_LIST_OPENED, { address_count: profile.addresses.length });
+    setChoosing(true);
   };
 
   return (
     <CheckoutPage
-      sums={bag.view.sums}
+      sums={payment === "cod" ? bag.cashSums : bag.view.sums}
       photos={photosOf(bag.view)}
       address={address ? checkoutAddress(address, language) : null}
       pickup={null}
@@ -102,12 +140,16 @@ export default function AppCheckout() {
       showTerms
       agreed={agreed}
       ready={ready}
-      onChooseAddress={() => setChoosing(true)}
+      onChooseAddress={openAddresses}
+      onChangeAddress={openAddresses}
+      arrives={bag.arrives ? dayAndMonth(bag.arrives, language) : null}
+      coupon={<CouponCard applied={bag.coupon} currency={bag.view.sums.currency} t={t} />}
       onChooseMethod={() => setChoosingMethod(true)}
       onChoosePayment={() => setChoosingPayment(true)}
       onTopUp={() => navigate("settings/wallet")}
       onReadTerms={() => setReading(true)}
       onComplete={() => void complete()}
+      onBlocked={() => needs && !placing && sayWhatIsMissing(needs)}
       t={t}
       body={body}
       sheets={
@@ -124,6 +166,10 @@ export default function AppCheckout() {
           >
             <Safe
               policies
+              texts={[
+                { label: "Privacy Policy", href: `/${locale}/privacy-policy#privacy-policy`, icon: "menuLegal" },
+                { label: "Terms of Service", href: `/${locale}/privacy-policy#terms-of-service`, icon: "menuTerms" },
+              ]}
               end={end}
               testId="demo-checkout-policies"
               onAgree={() => {
@@ -159,15 +205,34 @@ export default function AppCheckout() {
           <PaymentMethodSheet
             open={choosingPayment}
             balance={null}
-            real
+            ways={payWaysOf(bag.payMethods)}
             onClose={() => setChoosingPayment(false)}
             onDone={(chosen) => {
               setPayment(chosen);
-              // The terms are agreed to for one way to pay.
-              void agreeToTerms(false);
+              payWayChosen(WAY_OF[chosen]);
               setChoosingPayment(false);
             }}
           />
+          {verifying && (
+            <CheckoutVerify
+              language={language}
+              onClose={() => setVerifying(false)}
+              onVerified={() => {
+                setVerifying(false);
+                void complete();
+              }}
+            />
+          )}
+          {paying && (
+            <RdbPaymentModal
+              onSuccess={() => {
+                // The payment landed, also when the orders could not be read back.
+                useAppStore.getState().setOrderData({ success: true });
+                navigate("cart/done");
+              }}
+              onClose={() => setPaying(false)}
+            />
+          )}
         </>
       }
     />

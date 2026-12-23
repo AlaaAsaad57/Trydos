@@ -38,6 +38,11 @@ export function RemindersSheet({
 }) {
   return (
     <PickSheet open={open} title={translateFunction("Reminders")} testId="demo-reminders-sheet" y={300} onClose={onClose}>
+      {reminders.length === 0 && (
+        <Txt center size={14} color={C.grey} mt={24}>
+          {translateFunction("No reminders")}
+        </Txt>
+      )}
       {reminders.map((r, i) => (
         <PickRow key={r.id} testId={`demo-reminder-row-${r.id}`} first={i === 0} onClick={() => onOpen(r)}>
           <PickBox>

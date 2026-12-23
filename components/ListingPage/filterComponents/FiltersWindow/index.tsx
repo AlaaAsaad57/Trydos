@@ -15,6 +15,7 @@ import { LogError, RoundPrice, translateFunction } from "utils/functions";
 import Spinner from "components/global/Spinner";
 import SmoothPolygon from "../PriceShape";
 import FiltersButton from "./FiltersButton";
+import MoreChips, { type MoreTerm } from "./MoreChips";
 
 function FiltersWindow({
   initialFilters,
@@ -102,6 +103,9 @@ const FiltersWindowUI = ({
     flashdeal?: boolean;
   }>(initialSelectedChips);
   const [priceRange, setPriceRange] = useState<number[]>(initialPriceRange);
+  // The filters the shown chips were read with: a row's "More" asks for its
+  // next page with the same ones.
+  const [askedFilters, setAskedFilters] = useState<any>({ ...initialSelectedChips, prices: initialPriceRange });
 
   const isRtl = language === "ar" || language === "ku";
   const [loading, setLoading] = useState(false);
@@ -171,12 +175,27 @@ const FiltersWindowUI = ({
       />
     ));
 
+  const more = (term: MoreTerm, shown: any[], render: (items: any[]) => React.ReactNode) => (
+    <MoreChips
+      // New filters bring new first chips: the row starts again.
+      key={JSON.stringify(askedFilters)}
+      term={term}
+      shown={shown}
+      filters={askedFilters}
+      country={country}
+      language={language}
+      currency={currency}
+      render={render}
+    />
+  );
+
   const isFirstMount = useRef(true);
 
   useEffect(() => {
     if (!filterEnabled) return;
     setSelectedChips(initialSelectedChips);
     setPriceRange(initialPriceRange);
+    setAskedFilters({ ...initialSelectedChips, prices: initialPriceRange });
     setFiltersNodes(children);
   }, [filterEnabled, initialFilters, initialSelectedChips, initialPriceRange, children]);
 
@@ -202,6 +221,7 @@ const FiltersWindowUI = ({
         filters: { ...selectedChips, prices: priceRange },
         filter_offset: 1,
       });
+      setAskedFilters({ ...selectedChips, prices: priceRange });
 
       setFiltersNodes({
         categories: response?.categories,
@@ -357,6 +377,7 @@ const FiltersWindowUI = ({
             values={selectedChips.categories ?? []}
           >
             {renderCategoryChips(FiltersNodes.categories)}
+            {more("categories", FiltersNodes.categories, renderCategoryChips)}
           </FiltersRowContainer>
         )}
         {FiltersNodes?.brands?.length > 0 && (
@@ -369,6 +390,7 @@ const FiltersWindowUI = ({
             values={selectedChips.brands ?? []}
           >
             {renderBrandChips(FiltersNodes.brands)}
+            {more("brands", FiltersNodes.brands, renderBrandChips)}
           </FiltersRowContainer>
         )}
         {FiltersNodes?.colors?.length > 0 && (
@@ -382,6 +404,7 @@ const FiltersWindowUI = ({
             values={selectedChips.colors ?? []}
           >
             {renderColorChips(FiltersNodes.colors)}
+            {more("colors", FiltersNodes.colors, renderColorChips)}
           </FiltersRowContainer>
         )}
         {FiltersNodes?.sizes?.length > 0 && (
@@ -394,6 +417,7 @@ const FiltersWindowUI = ({
             values={selectedChips.sizes ?? []}
           >
             {renderSizeChips(FiltersNodes.sizes)}
+            {more("sizes", FiltersNodes.sizes, renderSizeChips)}
           </FiltersRowContainer>
         )}
 

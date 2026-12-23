@@ -197,7 +197,27 @@ const DETAILS: readonly {
   { kind: "returnGuarantee", top: 974 - 790, minW: 123, bg: "#F4F4F4", icon: "productRefundOrange" },
 ];
 
-type DetailKind = "count" | "shipping" | "return" | "days" | "deliveryGuarantee" | "returnGuarantee";
+/**
+ * The amounts the file has no chip for: what the offers and the coupon take
+ * off, and what the shipping costs. They come right after the count, in the
+ * file's chip look.
+ */
+const AMOUNTS: readonly Omit<(typeof DETAILS)[number], "top">[] = [
+  { kind: "discount", minW: 43, bg: "#EFF6FF" },
+  { kind: "coupon", minW: 43, bg: "#EFF6FF" },
+  { kind: "shippingCost", minW: 43, bg: "#F4F4F4", icon: "productRocket" },
+];
+
+type DetailKind =
+  | "count"
+  | "discount"
+  | "coupon"
+  | "shippingCost"
+  | "shipping"
+  | "return"
+  | "days"
+  | "deliveryGuarantee"
+  | "returnGuarantee";
 
 /**
  * The details this bag has (S7d-8). Free shipping, free return and the days
@@ -206,13 +226,19 @@ type DetailKind = "count" | "shipping" | "return" | "days" | "deliveryGuarantee"
  * places, in order.
  */
 function detailsOf(sums: BagSums) {
-  const shown = DETAILS.filter(
+  const [count, ...rest] = DETAILS;
+  const shown = [count, ...AMOUNTS, ...rest].filter(
     (chip) =>
+      (chip.kind !== "discount" || Boolean(sums.discount)) &&
+      (chip.kind !== "coupon" || Boolean(sums.coupon)) &&
+      (chip.kind !== "shippingCost" || Boolean(sums.shipping)) &&
       (chip.kind !== "shipping" || sums.freeShipping) &&
       (chip.kind !== "return" || sums.freeReturn) &&
       (chip.kind !== "days" || sums.days !== null),
   );
-  return shown.map((chip, i) => ({ ...chip, top: DETAILS[i].top }));
+  // More chips than the file has places go on under the last one, 24 apart as in the file.
+  const last = DETAILS.length - 1;
+  return shown.map((chip, i) => ({ ...chip, top: DETAILS[Math.min(i, last)].top + 24 * Math.max(0, i - last) }));
 }
 
 /** True once the page runs in the browser, so a portal has a <body> to go to. */
@@ -264,7 +290,15 @@ export function BagPanel({
   sums: BagSums;
   /** The panel sits on the tab bar (the bag); otherwise it runs to the screen's end (the checkout). */
   tabBar: boolean;
-  button: { label: string; onClick?: () => void; fill: string; disabled?: boolean; testId?: string };
+  button: {
+    label: string;
+    onClick?: () => void;
+    fill: string;
+    disabled?: boolean;
+    /** A tap on the disabled button: say why it waits. Left out: the tap does nothing. */
+    onBlocked?: () => void;
+    testId?: string;
+  };
   testId: string;
   t: T;
 }) {
@@ -433,7 +467,7 @@ export function BagPanel({
         type="button"
         data-pw={button.testId}
         aria-disabled={button.disabled || undefined}
-        onClick={button.disabled ? undefined : button.onClick}
+        onClick={button.disabled ? button.onBlocked : button.onClick}
         className={`absolute flex items-center justify-center font-normal whitespace-nowrap [-webkit-tap-highlight-color:transparent] ${button.disabled ? "cursor-default" : "cursor-pointer active:opacity-80"}`}
         // Coming from the other screen: the old colour turns into this one, and the old words fade out as the new ones fade in.
         initial={{ backgroundColor: from?.button.fill ?? button.fill }}
@@ -488,6 +522,17 @@ function DetailWords({ kind, sums, t }: { kind: DetailKind; sums: BagSums; t: T 
   switch (kind) {
     case "count":
       return <Rich text={t("<b>{count}</b> item")} values={{ count: sums.count }} />;
+    case "discount":
+      return (
+        <Rich
+          text={t("Discount <m>-{amount}</m> {currency} <m>{percent}%</m>")}
+          values={{ amount: sums.discount?.amount ?? "", currency: sums.currency, percent: sums.discount?.percent ?? 0 }}
+        />
+      );
+    case "coupon":
+      return <Rich text={t("Coupon <m>-{amount}</m> {currency}")} values={{ amount: sums.coupon ?? "", currency: sums.currency }} />;
+    case "shippingCost":
+      return <Rich text={t("Shipping <m>{amount}</m> {currency}")} values={{ amount: sums.shipping ?? "", currency: sums.currency }} />;
     case "shipping":
       return <>{t("Free Shipping")}</>;
     case "return":

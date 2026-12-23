@@ -24,7 +24,7 @@ import type { ListingProduct } from "types/listing";
 export type MarkLogo = { src: string; w?: number; h?: number };
 
 /** A store or a brand mark: its logo, or its name where it has none. */
-export type ListingMark = { name: string; logo?: MarkLogo };
+export type ListingMark = { name: string; logo?: MarkLogo; verified?: boolean };
 
 /** One colour of a product: its name, the photo of its dot, and its photos. */
 export type CardColor = {
@@ -42,6 +42,8 @@ export type CardColor = {
  *  - `best`: the file's "! Best price last N days!" (demo only: no source).
  *  - `flash`: a flash deal. `ends` is the deal's end date (a live countdown,
  *    S7b-11); the demo gives a fixed `days` and `time` instead.
+ *  - `luck`: the luck (redeem) price is open to this shopper for `seconds`
+ *    more (useLuckCard). Not in the file: drawn as the flash label.
  *  - `text`: a backend label (`label_names`), in the blue pill.
  */
 export type CardLabel =
@@ -49,6 +51,7 @@ export type CardLabel =
   | { kind: "best"; days: number }
   | { kind: "flash"; ends: string }
   | { kind: "flash"; days: number; time: string }
+  | { kind: "luck"; seconds: number }
   | { kind: "text"; text: string };
 
 /** A product card on the store page and in its colour sheet. */
@@ -67,6 +70,18 @@ export type StoreCard = {
   labels: readonly CardLabel[];
   /** The price to pay now (S7b-2), as the page shows it. */
   price: string;
+  /** The price before the offer, when it is more: crossed out before `price`. */
+  was?: string;
+  /** The product's name in its address: what the add button reads the product by. */
+  slug?: string;
+  /** The product's video (the media file's path): it plays over the first photo. */
+  video?: string;
+  /** Search by meaning found it: the AI mark lies on the photo. */
+  meaning?: boolean;
+  /** The luck (redeem) price, when the product has one. The card shows it while its time runs (useLuckCard). */
+  luckPrice?: string;
+  /** `price` is the luck price now: drawn in the offer's orange. */
+  lucky?: boolean;
   currency: string;
   /** The photo's 0.5 px line. */
   line: string;
@@ -83,6 +98,8 @@ export type ListingTile = {
   href: string;
   /** The name's colour on the photo. */
   color: string;
+  /** This category is a filter of the page: a tap takes it off. */
+  picked?: boolean;
 };
 
 /** The currency fields the price rule reads. */
@@ -97,6 +114,16 @@ const PHOTO_PX = { width: 400, height: 580 } as const;
 
 /** The live photo line: the file's grey line on every card. */
 const LINE = "#D3D3D3";
+
+/** A running flash deal's photo line: the flash label's orange, as on the old card. */
+const FLASH_LINE = "#FF6201";
+
+/** The first video, as the backend sends it: a path, or an object with one. */
+function videoOf(product: ListingProduct): string | undefined {
+  const video: any = Array.isArray(product?.videos) ? product.videos[0] : undefined;
+  const path = video?.file_path ?? video;
+  return typeof path === "string" && path ? path : undefined;
+}
 
 const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 
@@ -148,7 +175,11 @@ function markOf(product: ListingProduct): ListingMark {
     typeof icon === "string" || icon?.file_path
       ? getBrandIconImageUrl(icon, { width: 200, height: 30 })
       : "";
-  return { name: text(brand?.name), logo: src ? { src } : undefined };
+  return {
+    name: text(brand?.name),
+    logo: src ? { src } : undefined,
+    verified: Number(brand?.is_verified) === 1,
+  };
 }
 
 /**
@@ -158,7 +189,7 @@ function markOf(product: ListingProduct): ListingMark {
  * Price (S7b-2): the price to pay now, by the live card's rule
  * (`resolveCardPrice`: the flash price while the deal runs, else the offer
  * price, else the price), rounded by the one price rule. The luck price is
- * not shown (S7b-4).
+ * on the card too; the browser shows it while its time runs (useLuckCard).
  *
  * The `bag` label and `inBag` depend on the shopper's cart, so the screen
  * adds them in the browser (`withBag`).
@@ -193,6 +224,14 @@ export function toStoreCard(
     .map((c) => text(c?.name))
     .filter(Boolean);
   const slug = product?.slug ?? "";
+  const money = (num: number) =>
+    String(
+      RoundPrice({
+        num,
+        rate: currency?.exchange_rate,
+        points: currency?.decimal_digits,
+      }),
+    );
   return {
     id: String(product?.product_id ?? slug),
     links: colors.map(
@@ -205,16 +244,21 @@ export function toStoreCard(
     colors,
     selected: 0,
     labels,
-    price: String(
-      RoundPrice({
-        num: flashPrice ?? 0,
-        rate: currency?.exchange_rate,
-        points: currency?.decimal_digits,
-      }),
-    ),
+    price: money(flashPrice ?? 0),
+    luckPrice:
+      product?.is_luck && Number(product?.luck_price) > 0
+        ? money(Number(product.luck_price))
+        : undefined,
     currency: currency?.symbol ?? "",
-    line: LINE,
+    line: timeLeft ? FLASH_LINE : LINE,
     inBag: false,
+    slug: slug || undefined,
+    was:
+      Number(product?.price) > Number(flashPrice ?? 0) && Number(flashPrice) > 0
+        ? money(Number(product.price))
+        : undefined,
+    video: videoOf(product),
+    meaning: product?.found_by_meaning === true,
   };
 }
 
@@ -247,11 +291,12 @@ export function withBag(card: StoreCard, cart: readonly CartLine[]): StoreCard {
  * The category tiles (S7b-7): the categories of the result, as the live
  * category row lists them. The photo is the category's most-viewed product,
  * else its flat photo. A category with no photo is left out: a tile is a
- * photo. `href` builds the listing with that category picked.
+ * photo. `state` gives the listing with that category
+ * picked (or taken off, when it is picked now).
  */
 export function toListingTiles(
   categories: unknown,
-  href: (slug: string) => string,
+  state: (slug: string) => { href: string; isFiltered: boolean },
 ): ListingTile[] {
   if (!Array.isArray(categories)) return [];
   return categories
@@ -267,7 +312,8 @@ export function toListingTiles(
         key: slug,
         name: text(c?.name),
         image,
-        href: href(slug),
+        href: state(slug).href,
+        picked: state(slug).isFiltered,
         color: "#FFFFFF",
       };
     })

@@ -39,6 +39,51 @@ const RETURN_STEPS: { value: string; title: string }[] = [
   { value: "rejected", title: "Return Request Rejected" },
 ];
 
+/** The steps a return goes through, one after the other, and what each one waits for (the old page's words). */
+const RETURN_PATH: Record<string, string | undefined> = {
+  pending: "Product Return Request Approve",
+  approved: "Product Collection Within 1 Day",
+  out_for_return: "Out For Return",
+  returned_to_location: undefined,
+};
+
+/** The way of a return: the done steps, the one it is at, and the next ones in grey. */
+function ReturnPath({ at, tr }: { at: string; tr: OrderWords["tr"] }) {
+  const path = RETURN_STEPS.filter((step) => step.value in RETURN_PATH);
+  const now = path.findIndex((step) => step.value === at);
+  return (
+    <ol className="flex flex-col shrink-0 list-none p-0" data-pw="app-order-return-steps" style={{ marginTop: 10 }}>
+      {path.map((step, i) => {
+        const done = i <= now;
+        const wait = i === now ? RETURN_PATH[step.value] : undefined;
+        return (
+          <li
+            key={step.value}
+            aria-current={i === now ? "step" : undefined}
+            className="relative flex"
+            style={{ gap: 8, paddingBottom: i === path.length - 1 ? 0 : 10 }}
+          >
+            {i < path.length - 1 && (
+              <span aria-hidden="true" className="absolute" style={{ insetInlineStart: 3.5, top: 10, bottom: -3, width: 1, background: i < now ? C.purple : C.line }} />
+            )}
+            <span aria-hidden="true" className="relative shrink-0 rounded-full" style={{ marginTop: 3, width: 8, height: 8, background: done ? C.purple : C.line }} />
+            <span className="flex flex-col min-w-0" style={LINE_11}>
+              <span className={i === now ? "font-medium" : "font-normal"} style={{ color: done ? C.ink : C.hint }}>
+                {tr(step.title)}
+              </span>
+              {wait && (
+                <span className="font-normal" style={{ marginTop: 2, color: C.grey }}>
+                  <span style={{ color: C.blue }}>{tr("Waiting…")}</span> {tr(wait)}
+                </span>
+              )}
+            </span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 /** The return request of a pack, from the group's return details. */
 const requestOf = (returns: returnDetails | null, pack: Pack) =>
   returns?.return_requests_data?.find((s) => s.order_id === pack.id);
@@ -177,6 +222,7 @@ export default function OrderReturnPanel({
                 {tr(step.title)}
               </Txt>
             )}
+            {step && step.value in RETURN_PATH && <ReturnPath at={step.value} tr={tr} />}
             {lines.map(({ line, merged }) => {
               const qty = Number(merged.return_request_product_quantity);
               const unit = (Number(line.offer_price) || 0) / (Number(line.qty) || 1);

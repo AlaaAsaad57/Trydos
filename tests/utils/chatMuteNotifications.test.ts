@@ -24,6 +24,7 @@ const showChatNotification = vi.fn();
 
 const showSuccessNotification = vi.fn();
 const showErrorNotification = vi.fn();
+const showCartNotice = vi.fn();
 
 vi.mock("store/notifications/reducer", async (importOriginal) => {
   const actual = await importOriginal<any>();
@@ -33,6 +34,7 @@ vi.mock("store/notifications/reducer", async (importOriginal) => {
     showSuccessNotification: (...args: any[]) =>
       showSuccessNotification(...args),
     showErrorNotification: (...args: any[]) => showErrorNotification(...args),
+    showCartNotice: (...args: any[]) => showCartNotice(...args),
   };
 });
 
@@ -588,6 +590,7 @@ describe("foreground handler — early exits and odd input", () => {
 describe("foreground handler — market pushes", () => {
   beforeEach(() => {
     showSuccessNotification.mockClear();
+    showCartNotice.mockClear();
     fetchData.mockReset();
     getCart.mockClear();
     getOldCart.mockClear();
@@ -777,15 +780,13 @@ describe("foreground handler — market pushes", () => {
   });
 
   // The cart notices (backend tickets z8n6b61kwh and z8n6b63441). The toast
-  // shows the backend text and opens the cart. The old cart ("saved items")
-  // is inside the cart panel, so "product no longer available" opens it too.
+  // shows the backend text and opens the cart.
   it.each([
     "cart reservation renewed",
     "cart reservation removal warning",
     "cart price change warning",
     "cart buy now low stock",
     "cart buy now reminder",
-    "product no longer available",
   ])("shows a '%s' push and opens the cart", async (type) => {
     seedSpyStore();
     await handle(
@@ -795,6 +796,28 @@ describe("foreground handler — market pushes", () => {
     expect(call?.[0], `the '${type}' toast does not show the backend text`).toBe("Cart text");
     expect(call?.[2], `the '${type}' toast does not open the cart`).toBe("/?cart=true");
     expect(call?.[4], `the '${type}' toast does not show the cart line image`).toBe("dress.webp");
+  });
+
+  // A seller disabled a product that is in the cart. A toast fades and can sit
+  // behind an open sheet, so this push opens the cart-notice modal instead.
+  it("shows a 'product no longer available' push in the cart-notice modal, not a toast", async () => {
+    seedSpyStore();
+    await handle(
+      marketPush({ type: "product no longer available", description: "Dress is gone", image: "dress.webp" }),
+    );
+    const call = showCartNotice.mock.calls[0];
+    expect(call?.[0], "the cart-notice modal does not show the backend text").toBe("Dress is gone");
+    expect(call?.[1], "the cart-notice modal does not show the product image").toBe("dress.webp");
+    expect(showSuccessNotification, "a toast still shows for a disabled cart product").not.toHaveBeenCalled();
+  });
+
+  it("gives the cart-notice modal its own text when the push has no description", async () => {
+    seedSpyStore();
+    await handle(marketPush({ type: "product no longer available" }));
+    expect(
+      showCartNotice.mock.calls[0]?.[0],
+      "the cart-notice modal is empty when the backend sends no description",
+    ).toBe("This item is no longer available");
   });
 
   it("reloads the cart and the old cart when a product leaves the cart", async () => {

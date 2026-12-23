@@ -13,7 +13,7 @@
 export type Side = "in" | "out";
 
 /** A message I sent: one tick, two ticks, two blue ticks. */
-export type Status = "sent" | "delivered" | "read";
+export type Status = "sending" | "sent" | "delivered" | "read";
 
 export type CallTone = "missed" | "incoming" | "outgoing";
 
@@ -21,7 +21,7 @@ export type CallTone = "missed" | "incoming" | "outgoing";
  * The delivery mark before a preview: `|` sent, `||` delivered, a blue `||`
  * read (`– 41`, the last three rows). A `sent` preview is grey.
  */
-export type DeliveryMark = "sent" | "delivered" | "read";
+export type DeliveryMark = "sending" | "sent" | "delivered" | "read";
 
 /**
  * A row of the Calls tab (`Home Page – 43`). The file draws a missed call, an
@@ -66,6 +66,8 @@ type Base = {
   pending?: boolean;
   /** The message was forwarded from another chat. */
   forwarded?: boolean;
+  /** The message this one answers (its quote is drawn above it). */
+  replyTo?: { id: string; text: string };
 };
 
 /** A tag a message can carry: the menu's Category. */
@@ -85,8 +87,6 @@ export type TextMessage = Base & {
   side: Side;
   text: string;
   status?: Status;
-  /** The message this one answers (its quote is drawn above the bubble). */
-  replyTo?: { id: string; text: string };
   /** Another message answered this one (the white reply mark before its time). */
   repliedTo?: boolean;
   edited?: boolean;
@@ -271,6 +271,12 @@ export type ChatThread = {
   typing?: boolean;
   /** The contact is typing right now. */
   typingNow?: boolean;
+  /** What the contact does right now, when it is not typing. */
+  doing?: "recording" | "sendingFile";
+  /** When the contact was last on the app; "online" for now (the real chat only). */
+  presence?: "online" | { seen: string };
+  /** The chat of an order with its delivery worker: no video call, no contact page, no Forward. */
+  orderChat?: boolean;
   /** Row 4 of `– 41`: the "Send …" list in place of a preview. */
   attachments?: boolean;
   /** The delivery mark before the preview, when the last message is mine. */
@@ -413,6 +419,19 @@ export function archivedChats(chats: ChatThread[]): ChatThread[] {
   return chats.filter((c) => c.archived).sort(byPlace);
 }
 
+/** Does the person's name hold the words, or their number the digits? Everyone matches an empty search. */
+export function matchesPerson(person: Contact, query: string): boolean {
+  const needle = query.trim().toLowerCase();
+  if (!needle || person.name.toLowerCase().includes(needle)) return true;
+  // "0944…" and "+963 944…" are one number: the zero of the country is left out.
+  const digits = /^[\d\s()+-]+$/.test(needle) ? needle.replace(/\D/g, "").replace(/^0+/, "") : "";
+  return digits !== "" && person.phone.replace(/\D/g, "").includes(digits);
+}
+
+/** The contacts with no chat yet. */
+export const freeContacts = (contacts: Contact[], chats: ChatThread[]): Contact[] =>
+  contacts.filter((c) => !c.id.startsWith("order-") && !chats.some((chat) => chat.contact === c.id));
+
 /** The words of a message that a search can find. */
 export function searchableText(m: ChatMessage): string {
   switch (m.kind) {
@@ -495,8 +514,10 @@ export function gapAbove(messages: ChatMessage[], i: number): number {
 export const clockNow = (d = new Date()) =>
   `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 
-/** The times the reminder sheet offers, from `now`: in an hour, tomorrow at 9, a week on at 9. */
-export function reminderOptions(now = new Date()): { key: "In 1 hour" | "Tomorrow" | "Next week"; at: number }[] {
+/** The times the reminder sheet offers, from `now`: in 20 minutes, 1 hour, 3 hours, tomorrow at 9, a week on at 9. */
+export function reminderOptions(
+  now = new Date(),
+): { key: "In 20 minutes" | "In 1 hour" | "In 3 hours" | "Tomorrow" | "Next week"; at: number }[] {
   const at9 = (daysOn: number) => {
     const d = new Date(now);
     d.setDate(d.getDate() + daysOn);
@@ -504,7 +525,9 @@ export function reminderOptions(now = new Date()): { key: "In 1 hour" | "Tomorro
     return d.getTime();
   };
   return [
+    { key: "In 20 minutes", at: now.getTime() + 20 * 60 * 1000 },
     { key: "In 1 hour", at: now.getTime() + 60 * 60 * 1000 },
+    { key: "In 3 hours", at: now.getTime() + 3 * 60 * 60 * 1000 },
     { key: "Tomorrow", at: at9(1) },
     { key: "Next week", at: at9(7) },
   ];

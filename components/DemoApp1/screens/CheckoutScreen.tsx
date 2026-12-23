@@ -130,7 +130,7 @@ export default function CheckoutScreen() {
             onClose={() => setChoosingPayment(false)}
             onDone={(chosen) => {
               // The terms are agreed to for one way to pay.
-              update({ paymentMethod: chosen, agreedTerms: false });
+              if (chosen === "wallet" || chosen === "invoice") update({ paymentMethod: chosen, agreedTerms: false });
               setChoosingPayment(false);
             }}
           />

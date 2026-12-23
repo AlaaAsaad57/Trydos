@@ -4,6 +4,11 @@ import type { DemoKey } from "../../DemoApp/demoKeys";
 import { AnimatePresence, animate, motion, useMotionValue, type MotionValue } from "framer-motion";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { downloadFile } from "components/Chat/downloadFile";
+import { Skeleton } from "components/Server/Skeleton";
+import AskSheet from "./AskSheet";
+import MediaViewer, { type Viewed } from "../chat/MediaViewer";
+import NewChatsSide from "../chat/NewChatsSide";
+import PhotoPreview from "../chat/PhotoPreview";
 import XdIcon from "../../DemoApp/XdIcon";
 import { CHAT } from "../chat/chatTheme";
 import {
@@ -30,7 +35,7 @@ import { ChevronDownIcon, ChevronUpIcon, CloseIcon } from "../chat/chatIcons";
 import { useChat } from "../chat/chatContext";
 import { useDemoNav } from "../screenNav";
 import { useDemoCase } from "../demoCase";
-import { C, SAFE_BOTTOM, SAFE_TOP, SF_ROUNDED, UNDER_BAR, WINDOW_COVER, sfTop, textTop } from "../demo1Layout";
+import { C, SAFE_BOTTOM, SAFE_TOP, SF_ROUNDED, UNDER_BAR, WINDOW_COVER, sfTop, textBottom, textTop } from "../demo1Layout";
 import { Icon, Layer, ScreenPage, Sheet, Stroke, Txt, useFollowTopTint } from "../ui";
 import Composer, { type ComposerContext } from "../chat/Composer";
 import ForwardSheet from "../chat/ForwardSheet";
@@ -106,6 +111,10 @@ const DRAG_CLOSE = 24;
 const WHEEL_CLOSE = 60;
 /** Only a text I sent can be edited. */
 const canEditOf = (m: Holdable) => m.kind === "text" && m.side === "out";
+/** How long the search waits after the last key before it asks the chat backend, in ms. */
+const FIND_WAIT_MS = 300;
+/** The messages in the order they were sent: their ids grow, and one still sending ("m…") is the newest. */
+const byId = (a: string, b: string) => (Number(a) || Infinity) - (Number(b) || Infinity) || 0;
 /** A call card or a note is not forwarded. */
 const canForwardOf = (m: Holdable) => isOpenable(m);
 
@@ -148,9 +157,15 @@ function WashFade({
  */
 export default function ConversationScreen() {
   const { state, gate } = useChat();
+  const id = chatOnScreen(state)?.id;
+  // Another chat (the side column, a forward) starts a fresh page. A new chat
+  // that gets its real id with its first message is still the same page.
+  const [shown, setShown] = useState({ id, page: 0 });
+  if (id && id !== shown.id)
+    setShown({ id, page: shown.id && !shown.id.startsWith("ch-") ? shown.page + 1 : shown.page });
   if (gate) return <ChatGate kind={gate.kind} onOpen={gate.open} />;
-  if (!chatOnScreen(state)) return <ChatWaiting />;
-  return <Conversation />;
+  if (!id) return <ChatWaiting />;
+  return <Conversation key={shown.page} />;
 }
 
 function Conversation() {
@@ -167,7 +182,9 @@ function Conversation() {
     sendFile,
     sendLocation,
     forward,
+    forwardToContact,
     typing,
+    recording,
     notice,
     search,
     setSearch,
@@ -181,6 +198,8 @@ function Conversation() {
   /** The real chat (the `/demo` preview starts no calls): it can delete for everyone. */
   const canDeleteForAllOf = (m: Holdable) => !!call && m.kind !== "note" && m.kind !== "call" && m.side === "out";
   /** The real chat: a held photo or video can be saved (a file saves on a tap). */
+  /** The delivery worker's chat of an order: nothing goes out of it. */
+  const forwardable = (m: Holdable) => canForwardOf(m) && !chat.orderChat;
   const canDownloadOf = (m: Holdable) => !!call && (m.kind === "photo" || m.kind === "video");
   const [menu, setMenu] = useState<string | null>(null);
   /** A picked photo, shown before it is sent (D-36b, no XD board). */
@@ -189,10 +208,14 @@ function Conversation() {
     if (photo) URL.revokeObjectURL(photo.url);
     setPhoto(null);
   };
-  const sendPicked = () => {
-    if (photo) sendPhoto(chat.id, photo.file, answering());
+  const sendPicked = (file: File) => {
+    sendPhoto(chat.id, file, answering());
     dropPhoto();
   };
+  /** The photo or video on the whole screen. */
+  const [viewed, setViewed] = useState<Viewed | null>(null);
+  /** The message the shopper is asked about before it goes. */
+  const [deleting, setDeleting] = useState<{ id: string; forAll: boolean } | null>(null);
 
   // The message above the blur: it stays up until the blur has faded out.
   const [lifted, setLifted] = useState<string | null>(null);
@@ -222,8 +245,10 @@ function Conversation() {
   // bottom. It opens on its own when the contact screen's Search sent us.
   const [searching, setSearching] = useState(search);
   const [query, setQuery] = useState("");
-  /** Which match is the current one. */
-  const [hit, setHit] = useState(0);
+  /** The current match, once the shopper stepped to one; else the search picks it. */
+  const [hit, setHit] = useState<string | null>(null);
+  /** The matches in the chat's whole history, for the words they were asked for. */
+  const [found, setFound] = useState<{ query: string; ids: string[] } | null>(null);
   const searchField = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (search) {
@@ -354,7 +379,7 @@ function Conversation() {
     const box = row.getBoundingClientRect();
     // The menu hangs MENU_GAP under the row (`top: 100%`).
     const menuBottom =
-      box.bottom + MENU_GAP + menuHeight(canEditOf(m), canForwardOf(m), canDeleteForAllOf(m), canDownloadOf(m));
+      box.bottom + MENU_GAP + menuHeight(canEditOf(m), forwardable(m), canDeleteForAllOf(m), canDownloadOf(m));
     let move = 0;
     if (menuBottom > page.bottom - 8) move = page.bottom - 8 - menuBottom;
     // The emoji bar over the message must stay in view too.
@@ -384,6 +409,11 @@ function Conversation() {
   }, [jumpTarget, messages.length]);
 
   const jumpTo = (id: string) => {
+    // Older than the loaded pages: the real chat loads up to it, then jumps.
+    if (extras && !messages.some((m) => m.id === id)) {
+      void extras.openMessage(chat.id, id);
+      return;
+    }
     const el = body.current;
     const row = el?.querySelector<HTMLElement>(`[data-pw="demo-chat-message-${id}"]`);
     if (!el || !row) return;
@@ -411,10 +441,40 @@ function Conversation() {
   };
 
   // The matches of the search, and the current one scrolled into the middle.
-  const matches = searching ? searchMessages(chat, query) : [];
-  const current = matches.length ? matches[Math.min(hit, matches.length - 1)] : null;
+  // The real chat asks its backend too, which knows the whole history; the
+  // loaded messages stay in, because the backend finds whole words only.
+  const words = query.trim();
+  const findAll = extras?.findInChat;
+  useEffect(() => {
+    if (!searching || !words || !findAll) return;
+    let gone = false;
+    const timer = setTimeout(() => {
+      void findAll(chat.id, words).then((ids) => {
+        if (!gone) setFound({ query: words, ids: ids ?? [] });
+      });
+    }, FIND_WAIT_MS);
+    return () => {
+      gone = true;
+      clearTimeout(timer);
+    };
+  }, [searching, words, chat.id]);
+  /** The chat backend has not answered for these words yet. */
+  const finding = searching && !!words && !!findAll && found?.query !== words;
+  const loadedMatches = searching ? searchMessages(chat, query) : [];
+  const farMatches = searching && words && found?.query === words ? found.ids : [];
+  const matches = farMatches.length
+    ? [...new Set([...loadedMatches, ...farMatches])].sort(byId)
+    : loadedMatches;
+  // The first match of the real chat is the newest, where the shopper is.
+  const start = extras ? matches.length - 1 : 0;
+  const at = hit !== null && matches.includes(hit) ? matches.indexOf(hit) : start;
+  const current = matches[at] ?? null;
   useEffect(() => {
     if (!current) return;
+    if (extras && !messages.some((m) => m.id === current)) {
+      void extras.openMessage(chat.id, current);
+      return;
+    }
     body.current
       ?.querySelector(`[data-pw="demo-chat-message-${current}"]`)
       ?.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -422,20 +482,15 @@ function Conversation() {
   useEffect(() => {
     if (searching) searchField.current?.focus();
   }, [searching]);
-  const openSearch = () => {
-    setQuery("");
-    setHit(0);
-    setSearching(true);
-  };
   const closeSearch = () => {
     setSearching(false);
     setQuery("");
-    setHit(0);
+    setHit(null);
   };
   /** The next match up (-1) or down (+1); a step past the end goes round. */
   const step = (by: 1 | -1) => {
     if (!matches.length) return;
-    setHit((h) => (Math.min(h, matches.length - 1) + by + matches.length) % matches.length);
+    setHit(matches[(at + by + matches.length) % matches.length]);
   };
 
   /** What a message says when it is quoted or previewed. */
@@ -469,16 +524,21 @@ function Conversation() {
         if (isOpenable(m)) setForwarding(m.id);
         return;
       case "copy":
-        void navigator.clipboard?.writeText(wordsOf(m)).catch(() => {});
+        // A product's copy is its link, so it opens where it is pasted.
+        void navigator.clipboard
+          ?.writeText(
+            m.kind === "product" && m.slug
+              ? `${window.location.origin}/${locale}/products/${encodeURIComponent(m.slug)}`
+              : wordsOf(m),
+          )
+          .catch(() => {});
         showToast(t("Copied"));
         return;
       case "Delete":
-        dispatch({ type: "deleteMessage", chat: chat.id, id: m.id });
-        showToast(t("Deleted"));
+        setDeleting({ id: m.id, forAll: false });
         return;
       case "Delete for everyone":
-        dispatch({ type: "deleteMessage", chat: chat.id, id: m.id, forAll: true });
-        showToast(t("Deleted"));
+        setDeleting({ id: m.id, forAll: true });
         return;
       case "Edit":
         if (m.kind === "text" && m.side === "out")
@@ -513,6 +573,20 @@ function Conversation() {
   const others = state.chats
     .filter((c) => c.id !== chat?.id)
     .reduce((n, c) => n + c.unread, 0);
+
+  /** What the contact does now, or when they were last here (the real chat only). */
+  const busyNow = extras && (chat.typingNow || chat.doing);
+  const presence = !extras
+    ? null
+    : chat.doing
+      ? translateFunction(chat.doing === "recording" ? "Recording..." : "Sending file...")
+      : chat.typingNow
+        ? t("Typing…")
+        : chat.presence === "online"
+          ? t("Online")
+          : chat.presence
+            ? t("Last seen {time}").replace("{time}", chat.presence.seen)
+            : null;
 
   /**
    * The head while the search is up: the purple chevron closes it, and the
@@ -555,7 +629,7 @@ function Conversation() {
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);
-            setHit(0);
+            setHit(null);
           }}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
@@ -586,7 +660,7 @@ function Conversation() {
             aria-label={t("Close")}
             onClick={() => {
               setQuery("");
-              setHit(0);
+              setHit(null);
               searchField.current?.focus();
             }}
             className="flex items-center justify-center shrink-0 cursor-pointer active:opacity-60"
@@ -638,8 +712,10 @@ function Conversation() {
       <button
         type="button"
         data-pw="demo-chat-open-contact"
+        // The delivery worker has no contact page.
+        disabled={chat.orderChat}
         onClick={() => navigate("chat/contact")}
-        className="flex items-start shrink-0 min-w-0 cursor-pointer active:opacity-60 text-start"
+        className="flex items-start grow shrink min-w-0 enabled:cursor-pointer enabled:active:opacity-60 text-start"
       >
         <span
           className="relative flex flex-col shrink-0 overflow-hidden"
@@ -664,27 +740,43 @@ function Conversation() {
           )}
           <Stroke color={C.white} width={1} radius={12} />
         </span>
-        <Txt
-          size={16}
-          weight="medium"
-          ml={12}
-          mt={textTop(81 - 50, 16)}
-          className="overflow-hidden whitespace-nowrap"
-          style={{ textOverflow: "ellipsis" }}
+        <span className="flex flex-col min-w-0" style={{ marginInlineStart: 12, marginInlineEnd: 8 }}>
+          {/* The board's baseline; with a line under it (no XD board) the name goes up to make room. */}
+          <Txt
+            size={16}
+            weight="medium"
+            mt={textTop((presence ? 73 : 81) - 50, 16)}
+            className="overflow-hidden whitespace-nowrap"
+            style={{ textOverflow: "ellipsis" }}
+          >
+            {contact.name}
+          </Txt>
+          {presence && (
+            <Txt
+              data-pw="demo-chat-presence"
+              size={11}
+              color={chat.presence === "online" || busyNow ? C.blue : C.grey}
+              mt={textTop(88 - 50, 11) - textBottom(73 - 50, 16)}
+              className="overflow-hidden whitespace-nowrap"
+              style={{ textOverflow: "ellipsis" }}
+            >
+              {presence}
+            </Txt>
+          )}
+        </span>
+      </button>
+      {!chat.orderChat && (
+        <button
+          type="button"
+          data-pw="demo-chat-video-call"
+          aria-label={t("Video")}
+          onClick={() => (call ? call(chat.id, true) : navigate("chat/call"))}
+          className="flex shrink-0 ms-auto cursor-pointer active:opacity-60"
+          style={{ marginTop: 12 }}
         >
-          {contact.name}
-        </Txt>
-      </button>
-      <button
-        type="button"
-        data-pw="demo-chat-video-call"
-        aria-label={t("Video")}
-        onClick={() => (call ? call(chat.id, true) : navigate("chat/call"))}
-        className="flex shrink-0 ms-auto cursor-pointer active:opacity-60"
-        style={{ marginTop: 12 }}
-      >
-        <XdIcon name="chatHeaderVideo" />
-      </button>
+          <XdIcon name="chatHeaderVideo" />
+        </button>
+      )}
       <button
         type="button"
         data-pw="demo-chat-voice-call"
@@ -708,7 +800,7 @@ function Conversation() {
           key="menu"
           side={m.kind === "note" ? "in" : m.side}
           canEdit={canEditOf(m)}
-          canForward={canForwardOf(m)}
+          canForward={forwardable(m)}
           canDeleteForAll={canDeleteForAllOf(m)}
           canDownload={canDownloadOf(m)}
           reaction={m.reaction}
@@ -853,6 +945,10 @@ function Conversation() {
               time={m.time}
               status={m.status}
               open={isOpen}
+              forwarded={m.forwarded}
+              stamp={!!extras}
+              onView={() => setViewed({ kind: "photo", src: m.src })}
+              t={t}
             />
           );
         case "video":
@@ -864,6 +960,9 @@ function Conversation() {
               time={m.time}
               status={m.status}
               open={isOpen}
+              forwarded={m.forwarded}
+              stamp={!!extras}
+              onView={() => setViewed({ kind: "video", src: m.src })}
               t={t}
             />
           );
@@ -872,7 +971,7 @@ function Conversation() {
         case "location":
           return <LocationMessage message={m} open={isOpen} t={t} />;
         case "product":
-          return <ProductCard message={m} open={isOpen} locale={locale} />;
+          return <ProductCard message={m} open={isOpen} locale={locale} t={t} />;
         default:
           return null;
       }
@@ -880,7 +979,7 @@ function Conversation() {
     const row = (
       <MessageRow
         key={m.id}
-        {...rowProps(m, m.kind === "text" && m.replyTo ? 0 : gap)}
+        {...rowProps(m, m.replyTo ? 0 : gap)}
         wide={m.kind === "voice"}
       >
         {m.kind === "voice"
@@ -895,6 +994,7 @@ function Conversation() {
                   time={m.time}
                   status={m.status}
                   open={isOpen}
+                  forwarded={m.forwarded}
                   t={t}
                 />
                 {!inn && <UploadCancel id={m.id} />}
@@ -921,7 +1021,7 @@ function Conversation() {
     );
     // The quote above a reply is its own row, so the list's presence
     // animation sees one motion block per entry.
-    if (m.kind === "text" && m.replyTo)
+    if (m.replyTo)
       return [
         <motion.div
           key={`${m.id}-quote`}
@@ -986,13 +1086,19 @@ function Conversation() {
         className="ms-auto"
         data-pw="demo-chat-search-count"
       >
-        {!query.trim()
-          ? ""
-          : matches.length
-            ? t("{n} of {m}")
-                .replace("{n}", String(Math.min(hit, matches.length - 1) + 1))
-                .replace("{m}", String(matches.length))
-            : t("No results")}
+        {!words ? (
+          ""
+        ) : matches.length ? (
+          t("{n} of {m}")
+            .replace("{n}", String(at + 1))
+            .replace("{m}", String(matches.length))
+        ) : finding ? (
+          <span className="block" data-pw="demo-chat-search-loading">
+            <Skeleton width={56} height={12} borderRadius={6} />
+          </span>
+        ) : (
+          t("No results")
+        )}
       </Txt>
     </div>
   );
@@ -1066,6 +1172,7 @@ function Conversation() {
           onSendFile={(file) => sendFile(chat.id, file, answering())}
           onSendLocation={(point) => sendLocation(chat.id, point)}
           onTyping={() => typing(chat.id)}
+          onRecording={(on) => recording?.(chat.id, on)}
           onToast={showToast}
           t={t}
         />
@@ -1129,38 +1236,7 @@ function Conversation() {
       {/* The picked photo before it goes: Cancel or Send. */}
       <Sheet open={photo !== null} onClose={dropPhoto} y={140} fit testId="demo-chat-photo-preview">
         {photo && (
-          <div className="flex flex-col items-center w-full" style={{ padding: "24px 20px 32px" }}>
-            <img
-              src={photo.url}
-              alt=""
-              className="block max-w-full object-contain"
-              style={{ maxHeight: 460, borderRadius: 12 }}
-            />
-            <div className="flex w-full" style={{ marginTop: 20, gap: 12 }}>
-              <button
-                type="button"
-                data-pw="demo-chat-photo-cancel"
-                onClick={dropPhoto}
-                className="grow cursor-pointer active:opacity-60"
-                style={{ height: 44, borderRadius: 12, background: C.field }}
-              >
-                <Txt center size={15} weight="medium">
-                  {t("Cancel")}
-                </Txt>
-              </button>
-              <button
-                type="button"
-                data-pw="demo-chat-photo-send"
-                onClick={sendPicked}
-                className="grow cursor-pointer active:opacity-60"
-                style={{ height: 44, borderRadius: 12, background: C.purple }}
-              >
-                <Txt center size={15} weight="medium" color={C.white}>
-                  {t("Send")}
-                </Txt>
-              </button>
-            </div>
-          </div>
+          <PhotoPreview file={photo.file} url={photo.url} onCancel={dropPhoto} onSend={sendPicked} t={t} />
         )}
       </Sheet>
       <ForwardSheet
@@ -1168,6 +1244,16 @@ function Conversation() {
         chats={state.chats}
         contacts={state.contacts}
         except={chat.id}
+        more={paging?.moreChats}
+        onMore={paging?.loadMoreChats}
+        onPickContact={
+          forwardToContact &&
+          ((contact) => {
+            const id = forwarding;
+            setForwarding(null);
+            if (id) forwardToContact(chat.id, id, contact);
+          })
+        }
         onPick={(to) => {
           if (forwarding) forward(chat.id, forwarding, to);
           setForwarding(null);
@@ -1199,6 +1285,32 @@ function Conversation() {
         onClose={() => setReminding(null)}
         t={t}
       />
+      <AskSheet
+        open={deleting !== null}
+        title={t("Do you want to delete this message?")}
+        text={t(deleting?.forAll ? "It goes away for everyone in this chat." : "It goes away for you only.")}
+        main={{
+          label: t(deleting?.forAll ? "Delete for everyone" : "Delete"),
+          onPress: () => {
+            if (deleting)
+              dispatch({ type: "deleteMessage", chat: chat.id, id: deleting.id, ...(deleting.forAll ? { forAll: true } : {}) });
+            setDeleting(null);
+            showToast(t("Deleted"));
+          },
+          testId: "demo-chat-delete-confirm",
+        }}
+        other={{ label: t("Cancel"), onPress: () => setDeleting(null), testId: "demo-chat-delete-cancel" }}
+        onClose={() => setDeleting(null)}
+        testId="demo-chat-delete-ask"
+      />
+      <MediaViewer item={viewed} onClose={() => setViewed(null)} t={t} />
+      {extras && (
+        <NewChatsSide
+          chats={state.chats.filter((c) => c.id !== chat.id && !c.archived && c.unread > 0)}
+          contacts={state.contacts}
+          onOpen={(id) => dispatch({ type: "open", chat: id })}
+        />
+      )}
       <ReactionSheet
         open={reactingMore !== null}
         currentReaction={reactingMore?.reaction}

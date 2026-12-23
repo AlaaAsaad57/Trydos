@@ -12,6 +12,7 @@ import {
   type StoreCard,
 } from "../listingData";
 import { loadingStages } from "utils/lateBlur";
+import { getVideoUrl } from "utils/server/helpers";
 import { C, lineBox, textTop } from "../demo1Layout";
 
 /**
@@ -221,6 +222,7 @@ export const BADGE = {
   // A backend label (S7b-3): the best-price pill's blue, as wide as its words.
   text: { bg: "#EFF6FF", ink: "#388CFF", textAt: 6, minW: 0, radius: 6 },
   flash: { bg: "#FFF6F0", ink: "#FF6201", textAt: 19, minW: 124, radius: 6 },
+  luck: { bg: "#FFF6F0", ink: "#FF6201", textAt: 6, minW: 0, radius: 6 },
 } as const;
 
 /**
@@ -277,10 +279,15 @@ export function ProductName({
 export function CardLogo({ mark }: { mark: ListingMark }) {
   return (
     <div
-      className="absolute"
-      style={{ insetInlineStart: 12, top: inFooter(319) }}
+      className="absolute flex items-center"
+      style={{ insetInlineStart: 12, top: inFooter(319), gap: 4 }}
     >
       <StoreMark store={mark} h={11} maxW={100} />
+      {mark.verified && (
+        <span data-pw="demo-listing-verified">
+          <XdIcon name="productVerified" size={11} />
+        </span>
+      )}
     </div>
   );
 }
@@ -304,7 +311,18 @@ export function PricePill({ product }: { product: StoreCard }) {
         lineHeight: `${lineBox(11)}px`,
       }}
     >
-      <data value={product.price} className="font-bold">
+      {product.was && (
+        <>
+          <s data-pw="demo-listing-was" style={{ color: C.grey }}>
+            {product.was}
+          </s>{" "}
+        </>
+      )}
+      <data
+        value={product.price}
+        className="font-bold"
+        style={product.lucky ? { color: BADGE.luck.ink } : undefined}
+      >
         {product.price}
       </data>{" "}
       {product.currency}
@@ -320,7 +338,7 @@ export function AddButton({
 }: {
   product: StoreCard;
   t: T;
-  /** The tap. Until D-45 the real pages show "Soon available" (S7b-1). */
+  /** The tap: the real pages open the size sheet over the list (AppCardBuy). */
   onAdd?: () => void;
 }) {
   return (
@@ -527,6 +545,70 @@ export function PhotoGlow() {
 const SLIDE_DURATION = 25;
 
 /** The photo of a colour with one photo: a plain image, with no slider. */
+/**
+ * The product's video over its first photo, muted, in a loop. It loads and
+ * plays only while the card is on the screen, so a long list never plays them
+ * all. A tap goes through it to the card.
+ */
+function CardVideo({ path }: { path: string }) {
+  const video = useRef<HTMLVideoElement>(null);
+  const seen = useRef(false);
+  const [near, setNear] = useState(false);
+  // A browser may refuse to play by itself (low power mode): the photo stays.
+  const play = () => void video.current?.play()?.catch(() => {});
+  useEffect(() => {
+    const el = video.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const watch = new IntersectionObserver(
+      ([entry]) => {
+        seen.current = entry.isIntersecting;
+        if (!entry.isIntersecting) return el.pause();
+        setNear(true);
+        if (el.src) play();
+      },
+      { threshold: 0.5 },
+    );
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
+  // The address is on the element only after the first time it is seen.
+  useEffect(() => {
+    if (near && seen.current) play();
+  }, [near]);
+  const [ready, setReady] = useState(false);
+  return (
+    <video
+      ref={video}
+      data-pw="demo-listing-video"
+      src={near ? getVideoUrl(path, { width: 400, height: 580, end: 10 }) : undefined}
+      loop
+      muted
+      playsInline
+      preload="none"
+      onPlaying={() => setReady(true)}
+      className="absolute inset-0 block w-full h-full object-cover pointer-events-none"
+      style={{ opacity: ready ? 1 : 0, transition: "opacity 0.2s" }}
+    />
+  );
+}
+
+/** The mark of a product that search by meaning found (no board): the AI words of the product's page, as a small pill. */
+export function MeaningMark({ label, className = "", style }: { label: string; className?: string; style?: React.CSSProperties }) {
+  return (
+    <span
+      role="img"
+      aria-label={label}
+      title={label}
+      data-pw="found-by-meaning"
+      className={`inline-flex items-center shrink-0 font-bold ${className}`}
+      style={{ height: 15, gap: 3, paddingInline: 5, borderRadius: 6, background: "#F0EFFF", color: C.purple, fontSize: 9, lineHeight: `${lineBox(9)}px`, ...style }}
+    >
+      <XdIcon name="productAi" size={9} />
+      {"AI"}
+    </span>
+  );
+}
+
 function OnePhoto({
   src,
   alt,
@@ -575,10 +657,17 @@ export function ColorPhotos(props: {
   /** Load the first photo at once (the cards the page opens on). */
   eager?: boolean;
   onIndex?: (index: number) => void;
+  /** The product's video, over the first photo. */
+  video?: string;
 }) {
-  const { color, alt, eager = false } = props;
+  const { color, alt, eager = false, video } = props;
   if (color.images.length < 2)
-    return <OnePhoto src={color.images[0]} alt={alt} eager={eager} />;
+    return (
+      <>
+        {color.images[0] && <OnePhoto src={color.images[0]} alt={alt} eager={eager} />}
+        {video && <CardVideo path={video} />}
+      </>
+    );
   return <SlidingPhotos {...props} eager={eager} />;
 }
 
@@ -587,11 +676,13 @@ function SlidingPhotos({
   alt,
   eager,
   onIndex,
+  video,
 }: {
   color: CardColor;
   alt: string;
   eager: boolean;
   onIndex?: (index: number) => void;
+  video?: string;
 }) {
   const [viewportRef, api] = useEmblaCarousel({
     align: "start",
@@ -624,7 +715,12 @@ function SlidingPhotos({
     >
       <div className="flex h-full">
         {color.images.map((src, i) =>
-          i === 0 || awake ? (
+          i === 0 && video ? (
+            <span key={src} className="relative block h-full min-w-0" style={{ flex: "0 0 100%" }}>
+              <OnePhoto src={src} alt={alt} eager={eager} />
+              <CardVideo path={video} />
+            </span>
+          ) : i === 0 || awake ? (
             <img
               key={src}
               src={src}
@@ -997,5 +1093,12 @@ export function LabelWords({ label, t }: { label: CardLabel; t: T }) {
     );
   }
   if (label.kind === "flash") return <FlashWords label={label} t={t} />;
+  if (label.kind === "luck")
+    return (
+      <Rich
+        text={t("<b>Luck!</b> Add to bag within <m>{seconds}</m> seconds")}
+        values={{ seconds: String(label.seconds) }}
+      />
+    );
   return <>{label.text}</>;
 }

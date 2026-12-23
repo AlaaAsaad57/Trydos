@@ -1,6 +1,7 @@
 'use client';
 
 import Image from 'next/image';
+import { useParams } from 'next/navigation';
 import XdDashedBorder from 'components/Login/Enhanced/ui/XdDashedBorder';
 import { translateFunction } from 'utils/functions';
 import { GA_EVENT_NAMES } from 'utils/GAEvents';
@@ -17,6 +18,8 @@ interface NewTermsScreenProps {
 
 export default function NewTermsScreen({ onAgree, onLater, lang = 'en' }: NewTermsScreenProps) {
     const translate = (key: string) => translateFunction(key, lang);
+    const params = useParams();
+    const locale = typeof params?.lang === 'string' ? params.lang : 'sy-en';
 
     return (
         <div className="w-full h-full bg-white font-quicksand relative">
@@ -53,12 +56,18 @@ export default function NewTermsScreen({ onAgree, onLater, lang = 'en' }: NewTer
                 }}
             />
 
-            <span
+            {/* A new customer must agree, so the text itself opens from here
+                (a new tab, so the sign-up stays as it is). */}
+            <a
+                href={`/${locale}/privacy-policy#terms-of-service`}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-pw="terms-link"
                 className="absolute w-full text-center text-xd-14 font-normal text-[#388CFF]"
                 style={{ top: fromBottom(XD.terms.linkLine), insetInlineStart: 0 }}
             >
                 {translate('Terms of services')}
-            </span>
+            </a>
 
             <button
                 onClick={() => {

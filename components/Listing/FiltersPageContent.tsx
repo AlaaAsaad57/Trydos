@@ -143,6 +143,9 @@ const LISTING_KEYS: DemoKey[] = [
   "Loading more products",
   "You have seen all products",
   "Shop {brand} collection now !",
+  "Found by meaning",
+  "Clear filters",
+  "Color",
 ];
 
 interface FiltersPageContentProps {
@@ -310,6 +313,7 @@ export default async function FiltersPageContent({
             serverSearch={effectiveSearch}
             filtersDataPromise={filtersDataPromise}
             currencyPromise={currencyPromise}
+            pricesPromise={pricesPromise}
             // A boutique that failed to load has no banners: no banner, no logo.
             boutique={boutiqueResolved?.banners ? boutiqueResolved : null}
           />
@@ -365,8 +369,10 @@ async function ListingBody({
   serverSearch,
   filtersDataPromise,
   currencyPromise,
+  pricesPromise,
   boutique,
 }: {
+  pricesPromise: Promise<any>;
   kind: ListingKind;
   lang: string;
   parsedFilters: any;
@@ -455,6 +461,23 @@ async function ListingBody({
             : null
         }
         categories={filtersData?.categories ?? []}
+        quick={{
+          brands: (filtersData?.brands ?? []).map((brand: any) => ({
+            slug: brand?.slug,
+            name: brand?.name,
+            icon: brand?.icon,
+          })),
+          colors: filtersData?.colors ?? [],
+          sizes: filtersData?.sizes ?? [],
+        }}
+        // Not awaited: the cards never wait for the price reads.
+        prices={pricesPromise.then((found) => found?.priceRanges ?? [])}
+        photos={(boutique?.banners ?? [])
+          .map((banner: any) => banner?.file_path)
+          .filter(Boolean)
+          .map((path: string) =>
+            getConfiguredImage({ src: GetImageUrl(path), width: 860, height: 344 }),
+          )}
         seed={{
           products,
           offset: filtersData?.offset ?? [],

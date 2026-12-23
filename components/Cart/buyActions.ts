@@ -443,8 +443,6 @@ export async function readStock(slug: string, product: any): Promise<any> {
   return {
     ...product,
     ...response.data,
-    // The luck price has no place in the design (A-33): it is not offered.
-    is_luck: false,
     variation: (response.data.variations ?? product?.variation ?? []).map((variant) => ({
       ...variant,
       variant_notify_for_user: product?.variation?.find(

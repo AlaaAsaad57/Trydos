@@ -8,9 +8,12 @@ import {
   GetGlobalProduct,
   GetProductGeneralData,
   GetProductPriceQtyDetails,
+  GetProductStoriesData,
   GetSocialInfoForProduct,
 } from "serverRequests/product";
 import { getCurrency, GetStarttingSetting } from "serverRequests";
+import { GetRelatedProducts } from "serverRequests/listing";
+import { toStoreCard } from "components/DemoApp1/listingData";
 import ProductStructuredData from "serverRequests/meta/StructuredData/ProductStructuredData";
 import { getColorImageGroups } from "components/Server/product/colorImageGroups";
 import AppProduct from "components/DemoApp1/screens/AppProduct";
@@ -72,9 +75,13 @@ async function optional<T>(
  * Every product's page and its `@modal` copy (Stage 7c): it reads the product
  * and the design draws it (`AppProduct`, XD `Home Page – 49`).
  *
+ * The product's stories and the products like it are slow reads under the
+ * page: they start here and stream in (`StoriesRow`, `RelatedRow`), so the
+ * product never waits for them.
+ *
  * The parts with no place in the design are not read and not drawn. Their code
- * stays (A-33): stories, related products, labels, the size chips, try-on,
- * compare and the old footer with the price and "add to cart" (S7c-1).
+ * stays (A-33): try-on, and the old footer with the price and "add to cart"
+ * (S7c-1).
  */
 export default function ProductPageContent({
   params,
@@ -125,8 +132,8 @@ function buyProduct(global: any, qty: any) {
     is_active: pick("is_active"),
     is_country_restricted: pick("is_country_restricted"),
     is_product_notify_for_user: false,
-    // The luck price has no place in the design (A-33).
-    is_luck: false,
+    is_luck: pick("is_luck"),
+    luck_price: pick("luck_price"),
   };
 }
 
@@ -186,6 +193,30 @@ async function ProductBody({
       "questions",
     ),
   ]);
+
+  // Not awaited: each row waits for its own in the browser.
+  const related = optional(
+    GetRelatedProducts({
+      language,
+      country,
+      productId: id,
+      offset: [],
+      currency: currency as any,
+    }).then((answer) => ({
+      cards: (answer?.products ?? []).map((product) =>
+        toStoreCard(product, params.lang, currency as any, new Date()),
+      ),
+      offset: answer?.offset,
+      pitId: answer?.pit_id ?? null,
+    })),
+    id,
+    "related products",
+  );
+  const stories = optional(
+    GetProductStoriesData({ page: 1, productId: id }) as Promise<any>,
+    id,
+    "stories",
+  );
 
   // The old banner's rule: the product's days plus the country's shipping days.
   const shippingDays = Number(global?.shipping_days) || 0;
@@ -269,11 +300,18 @@ async function ProductBody({
         social={{
           likes: social?.total_likes || 0,
           liked: Boolean(social?.is_liked),
-          // The buy bar's comment mark is the review count (S7d-9).
-          reviews: Number(general?.total_buyers) || 0,
+          // The buy bar's comment mark counts the reviews and the questions, as the old footer did.
+          reviews: (Number(reviews?.total) || 0) + (Number(questions?.total) || 0),
           shares: Number(social?.total_shares) || 0,
         }}
         buy={buyProduct(global, qty)}
+        related={related}
+        stories={stories}
+        currency={currency as any}
+        cardFilters={{
+          reviews: reviews?.filters_key ?? [],
+          questions: questions?.filters_key ?? [],
+        }}
         serverColor={color}
         serverSize={size}
         ownerId={qty?.owner_id}

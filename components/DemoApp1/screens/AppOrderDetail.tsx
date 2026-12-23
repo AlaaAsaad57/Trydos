@@ -2,8 +2,10 @@
 
 import React, { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useReducedMotion } from "framer-motion";
+import { rememberBaseScroll } from "components/ModalRoute/overlayScroll";
+import { slidePage } from "components/ModalRoute/pageSlide";
 import SheetSkeleton from "components/skeleton/SheetSkeleton";
 import { useAppStore } from "store";
 import { showErrorNotification } from "store/notifications/reducer";
@@ -39,13 +41,14 @@ import {
   type ReturnDraft,
   type VariantChange,
 } from "../orderActions";
-import { firstUnrated, linePhoto, orderDetail, orderMoney, ratingOf, type OrderWords } from "../orderView";
+import { firstUnrated, lineProductHref, linePhoto, orderDetail, orderMoney, ratingOf, type OrderWords } from "../orderView";
 import { C, gapTo, textBottom } from "../demo1Layout";
 import { Icon, ScreenPage, Txt } from "../ui";
 import { OrderDetailBodySkeleton } from "../ScreenSkeleton";
 import AskSheet, { MainAnswer } from "./AskSheet";
 import OrderDetailView from "./OrderDetailView";
 import { OrderHeader } from "./OrderListView";
+import { PackCards, ReturnLines, VariantPair } from "./OrderPackParts";
 import OrderReturnPanel, { returnLineNote } from "./OrderReturnPanel";
 import {
   CancelReasonsSheet,
@@ -126,6 +129,8 @@ export default function AppOrderDetail() {
   const words: OrderWords = { t, tr: (key) => translateFunction(key, language), language };
   const { tr } = words;
   const search = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
   const groupId = orderIdFromPath(shown && isIdScreen(shown) ? idOfScreen(shown) : "");
   const details = useOrderDetails({
     groupId,
@@ -185,6 +190,19 @@ export default function AppOrderDetail() {
     setLineMenu(null);
     setPackMenu(null);
   };
+  /** The product's page, in the colour and the size of the line. It is also how an item is bought again. */
+  const openProduct = (line: Line) => {
+    const href = lineProductHref(line, locale);
+    if (!href) return;
+    closeAll();
+    rememberBaseScroll(href);
+    const store = useAppStore.getState();
+    store.setLastPathname(pathname);
+    slidePage(href, () => {
+      store.setIsNavigating({ is_product: true, ...line.product_details, href });
+      router.push(href);
+    });
+  };
   /** Runs a request with its busy mark; a refusal keeps the sheet open. */
   const run = async (key: string, job: () => Promise<unknown>, done?: () => void) => {
     if (busy) return;
@@ -235,6 +253,7 @@ export default function AppOrderDetail() {
         key: "chat",
         label: `${tr("Chat")} . ${tr("Delivery Worker")}`,
         busy: details.gettingChat,
+        dotFor: chatTarget(pack, returns),
         onPress: () => {
           setPackMenu(null);
           details.openPackChat(pack);
@@ -276,6 +295,13 @@ export default function AppOrderDetail() {
   const lineItems = (pack: Pack, line: Line): ActionItem[] => {
     const can = lineActions(pack, line, returns);
     const items: ActionItem[] = [];
+    if (lineProductHref(line, locale))
+      items.push({
+        key: "product",
+        label: tr("Open product"),
+        onPress: () => openProduct(line),
+        testId: "open-product-option",
+      });
     if (can.change)
       items.push({
         key: "change",
@@ -426,6 +452,12 @@ export default function AppOrderDetail() {
         showQr={stage === "shipped" || stage === "delivered"}
         onShowMap={soon}
         onAddRecipient={soon}
+        onCopyNumber={() => {
+          navigator.clipboard
+            ?.writeText(String(data.number))
+            .then(() => showToast(tr("Order Number has been Copied")))
+            .catch(() => {});
+        }}
         onItem={(lineId) => {
           const pair = pairOf(lineId);
           if (!pair) return;
@@ -447,14 +479,25 @@ export default function AppOrderDetail() {
             ?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "center" });
         }}
         afterItems={
-          <OrderReturnPanel
-            packs={packs}
-            returns={returns}
-            shop={currency}
-            words={words}
-            onConfirm={(pack) => setReturnConfirm({ pack, draft: null })}
-            onChanged={details.reload}
-          />
+          <>
+            <OrderReturnPanel
+              packs={packs}
+              returns={returns}
+              shop={currency}
+              words={words}
+              onConfirm={(pack) => setReturnConfirm({ pack, draft: null })}
+              onChanged={details.reload}
+            />
+            <PackCards
+              packs={packs}
+              returns={returns}
+              shop={currency}
+              shippingDurationDays={settings?.["starting_setting"]?.shipping_duration_days}
+              words={words}
+              gettingChat={details.gettingChat}
+              onChat={details.openPackChat}
+            />
+          </>
         }
         footer={<Toast text={toast} bottom={110} fixed />}
       />
@@ -519,6 +562,7 @@ export default function AppOrderDetail() {
         onSubmit={(reasons) =>
           cancel && setCancelConfirm({ pack: cancel.pack, line: cancel.line, qty: cancel.line?.qty, reasons })
         }
+        closesWithNoReason={Boolean(cancel?.line)}
         onNoReason={() => {
           // A pack needs a reason; a product with none goes back to its actions, as before.
           if (cancel?.line) setCancel(null);
@@ -588,20 +632,17 @@ export default function AppOrderDetail() {
         }
         other={{ label: tr("I Disagree"), onPress: () => setReturnConfirm(null), testId: "return-disagree" }}
         testId="app-order-return-confirm"
-      />
+      >
+        {returnConfirm && (
+          <ReturnLines packs={packs} returns={returns} draft={returnConfirm.draft} shop={currency} words={words} />
+        )}
+      </OrderConfirmSheet>
 
       <OrderConfirmSheet
         open={variantConfirm !== null}
         onClose={() => setVariantConfirm(null)}
         title={
-          variantConfirm?.change.type === "Size" ? tr("Change Below Size") : tr("Change Below Color")
-        }
-        text={
-          variantConfirm
-            ? variantConfirm.change.type === "Size"
-              ? `${variantConfirm.change.currentSize ?? ""} → ${variantConfirm.change.newSize ?? ""}`
-              : `${variantConfirm.change.currentColor ?? ""} → ${variantConfirm.change.newColor ?? ""}`
-            : undefined
+          variantConfirm?.change.type === "Size" ? tr("Change Size") : tr("Change Color")
         }
         lines={[
           variantConfirm?.change.type === "Size"
@@ -630,7 +671,9 @@ export default function AppOrderDetail() {
         }}
         other={{ label: tr("Cancel"), onPress: () => setVariantConfirm(null), testId: "change-variant-cancel" }}
         testId="app-order-variant-confirm"
-      />
+      >
+        {variantConfirm && <VariantPair line={variantConfirm.line} change={variantConfirm.change} tr={tr} />}
+      </OrderConfirmSheet>
 
       <OrderConfirmSheet
         open={addressConfirm !== null}
@@ -749,7 +792,9 @@ function AddressPair({
   const { addressLists } = useAppStore();
   const from = confirm.pack.shipping_address_data;
   const to = addressLists?.find((s: { id?: number }) => s.id === confirm.addressId);
-  const block = (label: string, text: string) => (
+  const contact = to?.contact_info;
+  const who = (name?: string, phone?: string) => [name, phone].filter(Boolean).join(" . ");
+  const block = (label: string, text: string, recipient: string) => (
     <div className="flex flex-col items-center" style={{ marginTop: 12, paddingInline: 30 }}>
       <Txt center size={12} color={C.grey}>
         {label}
@@ -757,12 +802,17 @@ function AddressPair({
       <Txt center size={13} mt={4} style={{ whiteSpace: "normal" }}>
         {text}
       </Txt>
+      {recipient && (
+        <Txt center size={12} color={C.grey} mt={4} data-pw="app-order-address-recipient">
+          <bdi>{recipient}</bdi>
+        </Txt>
+      )}
     </div>
   );
   return (
     <>
-      {block(tr("Change Below Address"), `${from?.address ?? ""} ${GetAddressString(from)}`.trim())}
-      {block(tr("To New Address"), to ? `${to.address ?? ""} ${GetAddressString(to.region_details)}`.trim() : "")}
+      {block(tr("Change Below Address"), `${from?.address ?? ""} ${GetAddressString(from)}`.trim(), who(from?.contact_person_name, from?.phone))}
+      {block(tr("To New Address"), to ? `${to.address ?? ""} ${GetAddressString(to.region_details)}`.trim() : "", who(contact?.contact_person_name ?? to?.contact_person_name, contact?.phone ?? to?.phone))}
     </>
   );
 }

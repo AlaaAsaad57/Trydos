@@ -13,6 +13,7 @@ import type {
   StoreCard,
 } from "../listingData";
 import { C, lineBox, textTop } from "../demo1Layout";
+import { useLuckCard } from "../useLuckCard";
 import { usePageDir } from "../rtl";
 import { Icon, ScreenPage, Stroke } from "../ui";
 import { BrandCard, useSlider } from "./HomeSections";
@@ -25,6 +26,7 @@ import {
   FOOTER_H,
   GAP,
   LabelTurns,
+  MeaningMark,
   LabelWords,
   PHOTO,
   PhotoGlow,
@@ -660,13 +662,14 @@ function Categories({
               >
                 {c.name}
               </span>
-              <Stroke color={C.grey} width={0.3} />
+              <Stroke color={c.picked ? C.purple : C.grey} width={c.picked ? 2 : 0.3} />
             </motion.div>
           );
           return (
             <li
               key={c.key}
               data-pw={`demo-listing-category-${c.key}`}
+              data-picked={c.picked || undefined}
               className="relative shrink-0"
               style={{ width: 100, height: 140 }}
             >
@@ -774,12 +777,12 @@ export type CardActions = {
   warm?: (card: StoreCard, colorIndex: number) => void;
   /** A finger or the mouse is on the dots: start loading every colour's photo. */
   warmColors?: (card: StoreCard) => void;
-  /** The add button (S7b-1). */
-  add?: (card: StoreCard) => void;
+  /** The add button (S7b-1), with the colour on show. */
+  add?: (card: StoreCard, colorIndex: number) => void;
 };
 
-function ProductCard({
-  product,
+export function ProductCard({
+  product: plain,
   index,
   appear,
   onOpenColors,
@@ -794,6 +797,8 @@ function ProductCard({
   actions: CardActions;
   t: T;
 }) {
+  const card = useRef<HTMLElement>(null);
+  const product = useLuckCard(plain, card);
   const [colorIndex, setColorIndex] = useState(product.selected);
   const color = product.colors[colorIndex] ?? product.colors[0];
   const name = product.name.join(" . ");
@@ -822,6 +827,7 @@ function ProductCard({
   };
   return (
     <motion.article
+      ref={card}
       data-pw={`demo-listing-product-${product.id}`}
       data-color={colorIndex}
       className="relative flex flex-col min-w-0 bg-white cursor-pointer [-webkit-tap-highlight-color:transparent]"
@@ -840,24 +846,29 @@ function ProductCard({
         style={{ aspectRatio: `${PHOTO.w} / ${PHOTO.h}` }}
       >
         {/* A new colour is a new slider, on its first photo. */}
-        {color && color.images.length > 0 ? (
+        {color && (color.images.length > 0 || product.video) ? (
           <ColorPhotos
             key={colorIndex}
             color={color}
             alt={`${product.mark.name} ${name}`.trim()}
             eager={first}
+            // The video is the product's, not a colour's: on the colour the card opens on.
+            video={colorIndex === product.selected ? product.video : undefined}
           />
         ) : (
           <span aria-hidden="true" className="absolute inset-0 bg-[#F4F4F4]" />
         )}
         <PhotoGlow />
         <Stroke color={product.line} width={0.5} />
+        {product.meaning && (
+          <MeaningMark label={t("Found by meaning")} className="absolute" style={{ insetInlineStart: 8, top: 8 }} />
+        )}
         {product.colors.length > 1 && (
           <SwatchPicker
             colors={product.colors}
             selected={colorIndex}
             onSelect={setColorIndex}
-            onOpen={() => onOpenColors(product, setColorIndex)}
+            onOpen={() => onOpenColors(plain, setColorIndex)}
             onTouch={() => actions.warmColors?.(product)}
             t={t}
           />
@@ -872,7 +883,7 @@ function ProductCard({
         <AddButton
           product={product}
           t={t}
-          onAdd={actions.add ? () => actions.add?.(product) : undefined}
+          onAdd={actions.add ? () => actions.add?.(product, colorIndex) : undefined}
         />
       </div>
     </motion.article>
@@ -952,7 +963,13 @@ export function StorePage({
   empty,
   tabBar,
   contentHeight,
+  photos,
+  filters,
 }: {
+  /** The store's photos, under its card. */
+  photos?: React.ReactNode;
+  /** The filters in use and the quick filters, under the tiles. */
+  filters?: React.ReactNode;
   /** Labels in Apple's title style, messages in sentence style (demoCase). */
   t: T;
   body: T;
@@ -1014,6 +1031,7 @@ export function StorePage({
           style={{ width: "100%" }}
         />
       )}
+      {photos}
       {tiles.length > 0 && (
         <Categories
           tiles={tiles}
@@ -1022,6 +1040,7 @@ export function StorePage({
           onTile={onTile}
         />
       )}
+      {filters}
       {cards.length === 0 && !loading && empty ? (
         empty
       ) : (
@@ -1070,7 +1089,14 @@ export function StorePage({
           onClose={() => setColorsOpen(false)}
           product={colors.product}
           onPick={colors.pick}
-          onAdd={actions.add ? () => actions.add?.(colors.product) : undefined}
+          onAdd={
+            actions.add
+              ? (colorIndex) => {
+                  setColorsOpen(false);
+                  actions.add?.(colors.product, colorIndex);
+                }
+              : undefined
+          }
           t={t}
         />
       )}

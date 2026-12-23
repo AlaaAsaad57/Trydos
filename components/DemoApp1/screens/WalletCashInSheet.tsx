@@ -1531,6 +1531,7 @@ export function Safe({
   onAgree,
   onCancel,
   policies = false,
+  texts,
   testId = "demo-wallet-cash-in",
 }: {
   /** The design y where the screen ends. */
@@ -1539,6 +1540,12 @@ export function Safe({
   onCancel: () => void;
   /** The checkout's policies and terms (`– 102`), not the wallet's safety rules (`– 39`). */
   policies?: boolean;
+  /**
+   * The real app's policies: the pages to read, in place of the rules. The
+   * file reuses the wallet's cash-in rules there, and a shopper would agree
+   * to texts that are not ours.
+   */
+  texts?: readonly { label: DemoKey; href: string; icon: XdIconName }[];
   /** The start of every `data-pw` name. */
   testId?: string;
 }) {
@@ -1575,7 +1582,34 @@ export function Safe({
         testId={`${testId}-safe-under`}
         minHeight={BOARD_END - textBottom(354, 14)}
       >
-        {RULES.map((item, i) => {
+        {texts && (
+          <>
+            <p
+              className="shrink-0 text-center font-normal"
+              style={{ marginTop: 12, marginInline: 30, fontSize: 13, lineHeight: "18px", color: C.grey }}
+            >
+              {body("Please read our privacy policy and terms of service before you agree")}
+            </p>
+            {texts.map((text, i) => (
+              // The menu's row (MenuRow), as a link: the text opens in a new tab, so the checkout stays as it is.
+              <a
+                key={text.href}
+                href={text.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-pw={`${testId}-text-${i}`}
+                className="flex items-center shrink-0 active:opacity-80 [-webkit-tap-highlight-color:transparent]"
+                style={{ marginTop: i === 0 ? 20 : 6, marginInlineStart: 12, width: fill(12), height: 60, borderRadius: 15, background: C.card }}
+              >
+                <Icon name={text.icon} ml={12} />
+                <Txt size={14} ml={12}>
+                  {t(text.label)}
+                </Txt>
+              </a>
+            ))}
+          </>
+        )}
+        {!texts && RULES.map((item, i) => {
           /** Where the notes' words start; they are 351 wide in the file. */
           const x = i === 0 ? 56 : 58;
           /** The gap from the end of the notes to the right edge of the screen. */

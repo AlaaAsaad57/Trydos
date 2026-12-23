@@ -165,6 +165,11 @@ export function lineStatus(
   return pack?.order_status ?? {};
 }
 
+/** A pack with nothing left to deliver: it has no delivery date. */
+export const isCancelledPack = (pack: OrderInterface) =>
+  pack?.order_status?.value === "canceled" ||
+  ((pack?.details?.length ?? 0) > 0 && pack.details.every((line) => Number(line?.qty) === 0));
+
 /**
  * The design stage of an order, from its least advanced item (plan Step 4):
  * any Preparing item gives `split` when another item is past it, else
@@ -433,6 +438,11 @@ export function orderDetail({
       qty: String(line?.qty ?? ""),
       qtyWord: t("Item"),
       price: money.amount,
+      // The price before the offer: crossed out before the paid one.
+      was:
+        Number(line?.price) > Number(line?.offer_price ?? line?.price)
+          ? orderMoney(pack, line.price, shop, language).amount
+          : undefined,
       currency: money.symbol,
       statusLabel: view.word,
       statusIcon: view.icon,
@@ -460,6 +470,7 @@ export function orderDetail({
   const onWay = pairs.some(({ pack, line }) => lineStatus(pack, line, words).value === "out_for_delivery");
   const photos = pairs.map(({ line }) => linePhoto(line, 20, 28));
   const address = first?.shipping_address_data;
+  const cancelled = packs.length > 0 && packs.every(isCancelledPack);
 
   return {
     stage,
@@ -478,19 +489,24 @@ export function orderDetail({
         subs: [
           date.timeText.slice(0, 5),
           onWay ? t("On Way") : "",
-          shortDate(expectedDate, language),
+          cancelled ? "" : shortDate(expectedDate, language),
         ],
-        remaining: remainingText(expectedDate, now, words),
+        remaining: cancelled ? "" : remainingText(expectedDate, now, words),
         packing: preparingLine,
         shipping: onWay ? t("On Way") : t("Shipping Operations"),
       },
       shipping: {
         banner: t("Pick Up Your Shipment Yourself"),
         packages: `${packs.length} ${t("Packages")} . ${pairs.length} ${t("Item")}`,
-        expectedDay: expectedDate.toLocaleDateString(language || "en", { weekday: "long" }),
-        expectedDate: shortDate(expectedDate, language),
-        expectedDays: `${expectedWorkDays} ${t("Work Days")}`,
-        note: t("Will Send To You Notification When The Shipment Ready To Collect"),
+        // A cancelled order is not delivered: its status word, and no date.
+        ...(cancelled
+          ? { expectedDay: words.tr("Canceled"), expectedDate: "", expectedDays: "", note: "" }
+          : {
+              expectedDay: expectedDate.toLocaleDateString(language || "en", { weekday: "long" }),
+              expectedDate: shortDate(expectedDate, language),
+              expectedDays: `${expectedWorkDays} ${t("Work Days")}`,
+              note: t("Will Send To You Notification When The Shipment Ready To Collect"),
+            }),
         address: GetAddressString(address) || address?.address || "",
         recipient: address?.contact_person_name ?? "",
         phone: address?.phone ?? "",
@@ -516,4 +532,18 @@ export function lineWithReturn(
     ?.find((s) => s.order_id === pack.id)
     ?.order_details?.find((s) => s.detail_id === line.id);
   return { ...line, already_return: false, ...returnLine };
+}
+
+/** The product's page in the colour and the size of an order's line. Null when the line has no slug. */
+export function lineProductHref(line: any, locale: string): string | null {
+  const slug = line?.product_slug || line?.product_details?.slug;
+  if (!slug) return null;
+  const variant = (Array.isArray(line.variation) ? line.variation : []).find(
+    (s: any) => s.id === line.product_variation_id,
+  );
+  const query = new URLSearchParams();
+  if (variant?.color?.name) query.set("color", variant.color.name);
+  if (variant?.size) query.set("size", variant.size);
+  const text = query.toString();
+  return `/${locale}/products/${slug}${text ? `?${text}` : ""}`;
 }

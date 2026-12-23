@@ -40,7 +40,7 @@ export default function ArchivedSheet({
     <PickSheet open={open} title={t("Archived")} testId="demo-archived-sheet" y={300} onClose={onClose}>
       {rows.length === 0 && (
         <Txt center size={14} color={C.grey} mt={24}>
-          {t("Empty")}
+          {t("No archived chats")}
         </Txt>
       )}
       {rows.map((chat, i) => {

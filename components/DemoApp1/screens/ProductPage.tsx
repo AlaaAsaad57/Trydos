@@ -21,7 +21,7 @@ import type {
 import { mirrorFor, usePageDir } from "../rtl";
 import { ScreenPage, Stroke } from "../ui";
 import type { RowMore } from "../useCardPages";
-import { PhotoGlow, StoreMark, Weighted, type T } from "./ListingParts";
+import { BADGE, LabelWords, PhotoGlow, StoreMark, Weighted, type T } from "./ListingParts";
 import { useSettled } from "./useSettled";
 import { ROW_HINT_CLASS, useRowHint } from "./useRowHint";
 import { useSlider } from "./HomeSections";
@@ -197,9 +197,11 @@ function Header({
   backHref,
   onBell,
   onMore,
+  bag,
   t,
 }: {
   mark: ProductView["mark"];
+  bag?: { count: number; open: () => void };
   onBack: () => void;
   backHref?: string;
   onBell?: () => void;
@@ -243,6 +245,21 @@ function Header({
         <StoreMark store={mark} h={15} maxW={100} eager />
       </div>
       <div className="absolute flex items-center" style={{ insetInlineEnd: 12, top: 65 - 50, gap: 20 }}>
+        {bag && (
+          // No board: this page has no tab bar, so the bag is here, in the marks' row.
+          <span className="relative block">
+            <HeaderMark icon="cartCardBag" label={t("Shopping bag")} testId="demo-product-bag" onClick={bag.open} />
+            {bag.count > 0 && (
+              <span
+                data-pw="demo-product-bag-count"
+                className="absolute flex items-center justify-center font-medium pointer-events-none"
+                style={{ insetInlineEnd: -7, top: -6, minWidth: 14, height: 14, paddingInline: 3, borderRadius: 7, background: C.purple, color: C.white, fontSize: 9, lineHeight: "14px" }}
+              >
+                {bag.count}
+              </span>
+            )}
+          </span>
+        )}
         <HeaderMark icon="productBellPurple" label={t("Price alert")} testId="demo-product-price-alert" onClick={onBell} />
         <HeaderMark icon="productBellYellow" label={t("Stock alert")} testId="demo-product-stock-alert" onClick={onBell} />
         <HeaderMark icon="productMore" label={t("More options")} testId="demo-product-more" onClick={onMore} />
@@ -331,9 +348,11 @@ function Gallery({
   alt,
   video,
   onVideo,
+  photoMark,
   t,
 }: {
   photos: readonly ProductPhoto[];
+  photoMark?: (index: number) => React.ReactNode;
   alt: string;
   video?: React.ReactNode;
   onVideo?: () => void;
@@ -392,6 +411,7 @@ function Gallery({
                   />
                   <PhotoGlow />
                   {last ? <LastPhotoLine /> : <Stroke color={C.line} width={0.3} />}
+                  {photoMark?.(i)}
                 </motion.div>
               </li>
             );
@@ -408,7 +428,7 @@ function Gallery({
  * words at x 26. The file's width is the minimum, and the end padding is 3,
  * not 6, for the reason given at Pill.
  */
-function Chip({
+export function Chip({
   icon,
   bg,
   ink,
@@ -678,8 +698,11 @@ function RatingRow({
   stats,
   origin,
   filePicture,
+  onOpen,
   t,
 }: {
+  /** Opens how many buyers gave each star. */
+  onOpen?: () => void;
   stats: ProductView["stats"];
   origin?: { mark: React.ReactNode; text: string } | null;
   filePicture: boolean;
@@ -688,7 +711,11 @@ function RatingRow({
   return (
     <div
       data-pw="demo-product-rating"
-      className={`${ROW_SCROLL} shrink-0 items-start`}
+      role={onOpen ? "button" : undefined}
+      tabIndex={onOpen ? 0 : undefined}
+      onClick={onOpen}
+      onKeyDown={onOpen && ((e) => e.key === "Enter" && onOpen())}
+      className={`${ROW_SCROLL} shrink-0 items-start ${onOpen ? "cursor-pointer" : ""}`}
       style={{ marginTop: 671 - 659, height: 14, paddingInline: 14, overscrollBehaviorX: "contain" }}
     >
       {/* The stars take 86 x 14 from x 14. Their picture is 1 px bigger on each side, for their 0.5 px line. */}
@@ -746,8 +773,11 @@ function Colors({
   colors,
   picked,
   onPick,
+  notes,
   t,
 }: {
+  /** A short word on a colour's tile: few left, or a lower price. */
+  notes?: readonly ColorNote[];
   colors: ProductView["colors"];
   picked: number;
   onPick: (index: number) => void;
@@ -792,6 +822,23 @@ function Colors({
                   className="block w-full h-full object-cover select-none"
                 />
                 {on && <PhotoGlow />}
+                {notes?.[i] && (
+                  <span
+                    data-pw={`demo-product-color-note-${i}`}
+                    className="absolute inset-x-0 bottom-0 font-medium text-center whitespace-nowrap overflow-hidden"
+                    style={{
+                      height: 15,
+                      paddingTop: 2,
+                      background: notes[i].kind === "last" ? "#FFF9EF" : "#F0EFFF",
+                      color: notes[i].kind === "last" ? "#FF631A" : C.purple,
+                      ...LINE_9,
+                    }}
+                  >
+                    {notes[i].kind === "last"
+                      ? t("Last {n}").replace("{n}", String(notes[i].n))
+                      : t("Sale {n}%").replace("{n}", String(notes[i].n))}
+                  </span>
+                )}
                 <Stroke color={on ? C.purple : C.line} width={on ? 0.5 : 0.3} />
               </button>
             </li>
@@ -799,6 +846,46 @@ function Colors({
         })}
       </ul>
     </>
+  );
+}
+
+/** What a colour's tile says over its photo. */
+export type ColorNote = { kind: "last" | "sale"; n: number } | null;
+
+export type PageSize = { code: string; on: boolean; sold: boolean };
+
+/**
+ * The sizes under the colours (no board): the page's 22 px chips. A tap picks
+ * the size for the buy sheet; a sold-out one is grey with a line through it.
+ */
+function SizeChips({ sizes, onPick, t }: { sizes: readonly PageSize[]; onPick: (code: string) => void; t: T }) {
+  return (
+    <SideRow left={14} gap={6} mt={12} h={22} label={t("Sizes")} testId="demo-product-sizes">
+      {sizes.map((size) => (
+        <li key={size.code} className="shrink-0">
+          <button
+            type="button"
+            aria-pressed={size.on}
+            data-pw={`demo-product-size-${size.code}`}
+            onClick={() => onPick(size.code)}
+            className="relative block font-normal whitespace-nowrap uppercase cursor-pointer [-webkit-tap-highlight-color:transparent]"
+            style={{
+              height: 22,
+              minWidth: 36,
+              paddingInline: 8,
+              borderRadius: 6,
+              background: size.on ? "#F0EFFF" : "#F8F8F8",
+              color: size.sold ? DATE_GREY : size.on ? C.purple : INK,
+              textDecoration: size.sold ? "line-through" : undefined,
+              ...LINE_11,
+            }}
+          >
+            {size.code}
+            <Stroke color={C.purple} width={0.5} radius={6} visible={size.on} />
+          </button>
+        </li>
+      ))}
+    </SideRow>
   );
 }
 
@@ -873,9 +960,12 @@ function Shipping({
   returnDays,
   delivery,
   returnText,
+  onOpenDelivery,
   t,
   body,
 }: {
+  /** Opens in how many days the last orders arrived. */
+  onOpenDelivery?: () => void;
   freeShipping: boolean;
   returnDays: number;
   delivery: RichLine;
@@ -897,7 +987,11 @@ function Shipping({
       {/* The date pill: (40, 1067), 311 x 18, a 0.3 px purple line; the map pin 6 px from its end. */}
       <p
         data-pw="demo-product-delivery-date"
-        className="relative flex items-start shrink-0 font-normal whitespace-nowrap self-start"
+        role={onOpenDelivery ? "button" : undefined}
+        tabIndex={onOpenDelivery ? 0 : undefined}
+        onClick={onOpenDelivery}
+        onKeyDown={onOpenDelivery && ((e) => e.key === "Enter" && onOpenDelivery())}
+        className={`relative flex items-start shrink-0 font-normal whitespace-nowrap self-start ${onOpenDelivery ? "cursor-pointer active:opacity-60" : ""}`}
         style={{
           marginTop: 1067 - 1059,
           marginInlineStart: 40,
@@ -1151,10 +1245,53 @@ function CardFacts({
   );
 }
 
-/** A review card's box: 386 x 111, round 15, #FCFCFC, a 0.3 px purple line. */
-function ReviewBox({ children, testId }: { children: React.ReactNode; testId: string }) {
+/** A tap on a card opens every card; its heart and its dots keep their own taps. */
+const tapped = (e: React.MouseEvent, open: () => void) => {
+  if (!(e.target as Element).closest("button")) open();
+};
+
+/** What the real page does with a card (the sheets of ProductSheets.tsx). `/demo` has none. */
+export type CardTaps<Card> = {
+  /** Every card, in a sheet. */
+  all: () => void;
+  menu: (card: Card) => void;
+};
+
+/** The dots on a card's second line, at its end. */
+function DotsMark({ onClick, t }: { onClick: () => void; t: T }) {
   return (
-    <li data-pw={testId} className="relative shrink-0" style={{ width: 386, height: 111, borderRadius: 15, background: "#FCFCFC" }}>
+    <button
+      type="button"
+      aria-label={t("More options")}
+      data-pw="demo-product-card-menu"
+      onClick={onClick}
+      className="absolute cursor-pointer active:opacity-60 [-webkit-tap-highlight-color:transparent]"
+      style={{ insetInlineEnd: 0, top: 20, width: 32, height: 30, padding: "8px 9px" }}
+    >
+      <XdIcon name="productMore" size={14} />
+    </button>
+  );
+}
+
+/** "See all", at the end of a block's title row. */
+function SeeAll({ onClick, testId, t }: { onClick: () => void; testId: string; t: T }) {
+  return (
+    <button
+      type="button"
+      data-pw={testId}
+      onClick={onClick}
+      className="shrink-0 ms-auto font-medium cursor-pointer active:opacity-60 [-webkit-tap-highlight-color:transparent]"
+      style={{ padding: "4px 14px 4px", color: C.blue, ...LINE_11 }}
+    >
+      {t("See all")}
+    </button>
+  );
+}
+
+/** A review card's box: 386 x 111, round 15, #FCFCFC, a 0.3 px purple line. */
+function ReviewBox({ children, testId, onOpen }: { children: React.ReactNode; testId: string; onOpen?: () => void }) {
+  return (
+    <li data-pw={testId} onClick={onOpen && ((e) => tapped(e, onOpen))} className={`relative shrink-0 ${onOpen ? "cursor-pointer" : ""}`} style={{ width: 386, height: 111, borderRadius: 15, background: "#FCFCFC" }}>
       {children}
       <Stroke color={C.purple} width={0.3} radius={15} />
     </li>
@@ -1186,15 +1323,17 @@ function ReviewCard({
   review,
   Likes,
   filePicture,
+  taps,
   t,
 }: {
+  taps?: CardTaps<ReviewCardData>;
   review: ReviewCardData;
   Likes: React.ComponentType<CardLikesProps>;
   filePicture: boolean;
   t: T;
 }) {
   return (
-    <ReviewBox testId="demo-product-review-card">
+    <ReviewBox testId="demo-product-review-card" onOpen={taps?.all}>
       <Avatar top={8} src={review.avatar} />
       <CardText
         top={8}
@@ -1203,6 +1342,7 @@ function ReviewCard({
         line={review.variant}
         text={review.text}
       />
+      {taps && <DotsMark onClick={() => taps.menu(review)} t={t} />}
       <Likes top={92} like={review.like} t={t} />
       <CardFacts
         rating={review.rating}
@@ -1219,18 +1359,23 @@ function ReviewCard({
 function QuestionCard({
   question,
   Likes,
+  taps,
   t,
 }: {
+  taps?: CardTaps<QuestionCardData>;
   question: QuestionCardData;
   Likes: React.ComponentType<CardLikesProps>;
   t: T;
 }) {
   const answer: AnswerData | null = question.answer;
+  /** The real page says that the seller has not answered yet; the file has no such card. */
+  const waiting = !answer && !!taps;
   return (
     <li
       data-pw="demo-product-question-card"
-      className="relative shrink-0"
-      style={{ width: 386, height: answer ? 222 : 111, borderRadius: 15, background: "#FCFCFC" }}
+      onClick={taps && ((e) => tapped(e, taps.all))}
+      className={`relative shrink-0 ${taps ? "cursor-pointer" : ""}`}
+      style={{ width: 386, height: answer ? 222 : waiting ? 141 : 111, borderRadius: 15, background: "#FCFCFC" }}
     >
       <Avatar top={8} src={question.avatar} />
       <CardText
@@ -1240,14 +1385,26 @@ function QuestionCard({
         line={question.variant}
         text={question.text}
       />
+      {taps && <DotsMark onClick={() => taps.menu(question)} t={t} />}
       <Likes top={92} like={question.like} t={t} />
+      {(answer || waiting) && (
+        <span
+          aria-hidden="true"
+          className="absolute"
+          style={{ insetInlineStart: 8.5, top: 111 - 0.25, width: 372, height: 0.5, background: C.line }}
+        />
+      )}
+      {waiting && (
+        <span
+          data-pw="demo-product-question-waiting"
+          className="absolute font-normal whitespace-nowrap"
+          style={{ insetInlineStart: 8, top: 119, color: DATE_GREY, ...LINE_11 }}
+        >
+          {t("Waiting Seller Reply...")}
+        </span>
+      )}
       {answer && (
         <>
-          <span
-            aria-hidden="true"
-            className="absolute"
-            style={{ insetInlineStart: 8.5, top: 111 - 0.25, width: 372, height: 0.5, background: C.line }}
-          />
           <Avatar top={119} src={answer.avatar} />
           <CardText
             top={119}
@@ -1281,9 +1438,11 @@ function Reviews({
   Likes,
   filePicture,
   onSeen,
+  taps,
   t,
   body,
 }: {
+  taps?: CardTaps<ReviewCardData>;
   reviews: ProductView["reviews"];
   more?: RowMore;
   Likes: React.ComponentType<CardLikesProps>;
@@ -1314,6 +1473,7 @@ function Reviews({
           {t("by Buyers")}
         </Chip>
         <HelpMark left={104 - 98} t={t} />
+        {taps && reviews.length > 0 && <SeeAll onClick={taps.all} testId="demo-product-reviews-all" t={t} />}
       </div>
       <p className="font-normal whitespace-nowrap" style={{ marginTop: 1393 - 1387, paddingInlineStart: 25, ...LINE_11, color: INK }}>
         {t("comment . Video . Photo . May help you !")}
@@ -1355,7 +1515,7 @@ function Reviews({
       <CardRow left={14} gap={4} mt={1461 - 1447} h={111} testId="demo-product-reviews" more={more} t={t}>
         <AiCard filePicture={filePicture} t={t} body={body} />
         {reviews.map((review) => (
-          <ReviewCard key={review.id} review={review} Likes={Likes} filePicture={filePicture} t={t} />
+          <ReviewCard key={review.id} review={review} Likes={Likes} filePicture={filePicture} taps={taps} t={t} />
         ))}
       </CardRow>
     </section>
@@ -1446,8 +1606,10 @@ function Questions({
   questions,
   more,
   Likes,
+  taps,
   t,
 }: {
+  taps?: CardTaps<QuestionCardData>;
   questions: ProductView["questions"];
   more?: RowMore;
   Likes: React.ComponentType<CardLikesProps>;
@@ -1461,10 +1623,11 @@ function Questions({
           {t("Product FAQ Buyer & Seller")}
         </Chip>
         <HelpMark left={190 - 185} t={t} />
+        {taps && <SeeAll onClick={taps.all} testId="demo-product-questions-all" t={t} />}
       </div>
-      <CardRow left={14} gap={4} mt={1771 - 1763} h={answered ? 222 : 111} testId="demo-product-questions" more={more} t={t}>
+      <CardRow left={14} gap={4} mt={1771 - 1763} h={answered ? 222 : taps ? 141 : 111} testId="demo-product-questions" more={more} t={t}>
         {questions.map((question) => (
-          <QuestionCard key={question.id} question={question} Likes={Likes} t={t} />
+          <QuestionCard key={question.id} question={question} Likes={Likes} taps={taps} t={t} />
         ))}
       </CardRow>
     </section>
@@ -1709,6 +1872,21 @@ export type ProductPageProps = {
   questionsMore?: RowMore;
   /** The design's picture of 3 stars, not the rating (`/demo` only). */
   filePicture?: boolean;
+  /** The shopper's bag, in the header. */
+  bag?: { count: number; open: () => void };
+  /** The mark on photo `index` ("touch to inspect"). */
+  photoMark?: (index: number) => React.ReactNode;
+  colorNotes?: readonly ColorNote[];
+  /** The sizes under the colours. */
+  sizes?: { list: readonly PageSize[]; onPick: (code: string) => void };
+  onRating?: () => void;
+  onDelivery?: () => void;
+  reviewTaps?: CardTaps<ReviewCardData>;
+  questionTaps?: CardTaps<QuestionCardData>;
+  /** The product's stories, over the reviews. Each row brings its own title. */
+  stories?: React.ReactNode;
+  /** The products like this one, at the page's end. */
+  related?: React.ReactNode;
   /** The board's height. The real page is only as tall as its blocks. */
   boardHeight?: boolean;
 };
@@ -1737,17 +1915,28 @@ export function ProductPage({
   questionsMore,
   filePicture = false,
   boardHeight = false,
+  bag,
+  photoMark,
+  colorNotes,
+  sizes,
+  onRating,
+  onDelivery,
+  reviewTaps,
+  questionTaps,
+  stories,
+  related,
 }: ProductPageProps) {
   const settled = useSettled();
   const color = view.colors[picked] ?? view.colors[0];
   const name = [...view.words, color?.name].filter(Boolean);
   const details = view.details;
+  const labels = view.labels ?? [];
 
   return (
     <ScreenPage
       testId="demo-product"
       bg={C.white}
-      header={<Header mark={view.mark} onBack={onBack} backHref={backHref} onBell={onBell} onMore={onMore} t={t} />}
+      header={<Header mark={view.mark} onBack={onBack} backHref={backHref} onBell={onBell} onMore={onMore} bag={bag} t={t} />}
       scrollTop={HEADER_BOTTOM}
       contentHeight={boardHeight ? BOARD_H : HEADER_BOTTOM}
       // A long page: the header leaves on a scroll down and comes back on a
@@ -1760,6 +1949,7 @@ export function ProductPage({
           alt={`${view.mark.name} ${name.join(" . ")}`}
           video={video}
           onVideo={onVideo}
+          photoMark={photoMark}
           t={t}
         />
 
@@ -1799,25 +1989,45 @@ export function ProductPage({
           />
         )}
 
-        <RatingRow stats={view.stats} origin={origin} filePicture={filePicture} t={t} />
+        <RatingRow stats={view.stats} origin={origin} filePicture={filePicture} onOpen={onRating} t={t} />
 
         <SideRow left={14} gap={6} mt={699 - 685} h={18} testId="demo-product-badges">
-          <Pill icon="productTrendDown" bg="#EFF6FF" ink="#388CFF" minW={151}>
-            {/* The file draws the space after "price" in Bold too, as on the store page. */}
-            <span className="font-bold">{t("! Best price")} </span>
-            <Weighted text={t("last {days} days!")} values={{ days: "3" }} medium={["days"]} />
-          </Pill>
+          {view.flashEnds && (
+            <Pill icon="listFlash" bg={BADGE.flash.bg} ink={BADGE.flash.ink} minW={0} testId="demo-product-flash">
+              <LabelWords label={{ kind: "flash", ends: view.flashEnds }} t={t} />
+            </Pill>
+          )}
+          {/* The product's own labels, in the store card's blue; with none, the file's fixed ones (S7c-4). */}
+          {labels.map((label) => (
+            <Pill key={label} icon="productBadge" bg={BADGE.text.bg} ink={BADGE.text.ink} minW={0} testId="demo-product-label">
+              {label}
+            </Pill>
+          ))}
+          {labels.length === 0 && (
+            <Pill icon="productTrendDown" bg="#EFF6FF" ink="#388CFF" minW={151}>
+              {/* The file draws the space after "price" in Bold too, as on the store page. */}
+              <span className="font-bold">{t("! Best price")} </span>
+              <Weighted text={t("last {days} days!")} values={{ days: "3" }} medium={["days"]} />
+            </Pill>
+          )}
           {color?.trend && (
             <Pill icon="productTrendFire" bg="#FFF9EF" ink="#FF631A" minW={97}>
               <Rich text={t("<b>Trend </b>color<b> !</b>")} />
             </Pill>
           )}
-          <Pill icon="productTrendUp" bg="#F0EFFF" ink={C.purple} minW={133}>
-            <Rich text={t("<b>Best sell </b>last week<b> !</b>")} />
-          </Pill>
+          {labels.length === 0 && (
+            <Pill icon="productTrendUp" bg="#F0EFFF" ink={C.purple} minW={133}>
+              <Rich text={t("<b>Best sell </b>last week<b> !</b>")} />
+            </Pill>
+          )}
         </SideRow>
 
         <SideRow left={14} gap={6} mt={731 - 717} h={18} testId="demo-product-shipping-pills">
+          {view.pack && (
+            <Pill icon="productBox" bg="#F8F8F8" ink={INK} minW={0} testId="demo-product-pack">
+              {view.pack.label} <span className="font-medium">{view.pack.value}</span>
+            </Pill>
+          )}
           <Pill icon="productWork" bg="#EFFEFF" ink="#1A84FF" minW={323}>
             <Rich text={t("<b>Fast Packing </b>& today shipping If buy before <m>{time}</m> today")} values={{ time: "13:00" }} />
           </Pill>
@@ -1832,7 +2042,8 @@ export function ProductPage({
           </Pill>
         </SideRow>
 
-        {view.colors.length > 1 && <Colors colors={view.colors} picked={picked} onPick={onPick} t={t} />}
+        {view.colors.length > 1 && <Colors colors={view.colors} picked={picked} onPick={onPick} notes={colorNotes} t={t} />}
+        {sizes && sizes.list.length > 0 && <SizeChips sizes={sizes.list} onPick={sizes.onPick} t={t} />}
 
         {/* The rest is under the first view: on a tap it comes just after the page opens. */}
         {settled && (
@@ -1858,14 +2069,17 @@ export function ProductPage({
               returnDays={view.returnDays}
               delivery={lines.delivery}
               returnText={lines.returnText}
+              onOpenDelivery={onDelivery}
               t={t}
               body={body}
             />
-            <Reviews reviews={view.reviews} more={reviewsMore} Likes={Likes} filePicture={filePicture} onSeen={onReviewsSeen} t={t} body={body} />
+            {stories}
+            <Reviews taps={reviewTaps} reviews={view.reviews} more={reviewsMore} Likes={Likes} filePicture={filePicture} onSeen={onReviewsSeen} t={t} body={body} />
             {view.votes && <RecommendVotes votes={view.votes} t={t} />}
             {view.sizeVotes && <SizeVotes votes={view.sizeVotes} t={t} />}
-            {view.questions.length > 0 && <Questions questions={view.questions} more={questionsMore} Likes={Likes} t={t} />}
+            {view.questions.length > 0 && <Questions taps={questionTaps} questions={view.questions} more={questionsMore} Likes={Likes} t={t} />}
             {ask ? <AskField ask={ask} t={t} /> : <ChatButton onClick={onChat} t={t} />}
+            {related}
           </>
         )}
       </article>

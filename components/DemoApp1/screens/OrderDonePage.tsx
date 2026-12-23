@@ -8,7 +8,7 @@ import { Box, ScreenPage, Txt, fromCentre } from "../ui";
 import type { BagSums } from "../bagView";
 import {
   AddressCard,
-  BagPhotos,
+  BagPhotos, CashCard,
   InvoiceCard,
   PickupCard,
   WalletPayCard,
@@ -108,6 +108,8 @@ export function OrderDonePage({
       {pickup && <PickupCard mt={477 - (393 + 80)} line={false} pickup={pickup} t={t} />}
       {!pickup && address && <AddressCard mt={477 - (393 + 80)} line={false} address={address} />}
       {payment === "invoice" && <InvoiceCard mt={4} line={false} t={t} />}
+      {payment === "app" && <InvoiceCard mt={4} line={false} t={t} line2="paid" />}
+      {payment === "cod" && <CashCard mt={4} line={false} t={t} body={body} />}
       {payment === "wallet" && (
         <WalletPayCard mt={4} line={false} t={t} body={body} wallet={wallet} onTopUp={() => {}} onOther={() => {}} />
       )}

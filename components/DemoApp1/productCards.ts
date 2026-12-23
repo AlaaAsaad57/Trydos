@@ -35,6 +35,12 @@ export function toReviewCard(comment: any, words: CardWords): ReviewCardData {
     rating: Number(comment?.star_rating) || 0,
     facts: facts.join(" | "),
     recommends: Boolean(comment?.recommendation),
+    own: Boolean(comment?.isOwner),
+    owner: {
+      id: comment?.ownerId,
+      type: comment?.ownerType,
+      images: comment?.comments_images_customer ?? [],
+    },
     like: {
       commentId: String(comment.id),
       targetType: "comment",
@@ -63,6 +69,12 @@ export function toQuestionCard(comment: any, words: CardWords): QuestionCardData
     date: words.date(comment?.created_at),
     variant: comment?.variant ?? "",
     text: comment?.comment ?? "",
+    own: Boolean(comment?.isOwner),
+    owner: {
+      id: comment?.ownerId,
+      type: comment?.ownerType,
+      images: comment?.comments_images_customer ?? [],
+    },
     like: {
       commentId: String(comment.id),
       targetType: "comment",

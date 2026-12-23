@@ -19,6 +19,9 @@ vi.mock("serverRequests/product", () => ({
   GetGlobalProduct: (...args: any[]) => GetGlobalProduct(...args),
   GetProductPriceQtyDetails: (...args: any[]) => GetProductPriceQtyDetails(...args),
 }));
+vi.mock("serverRequests/listing", () => ({
+  GetRelatedProducts: vi.fn(async () => ({ products: [], offset: [] })),
+}));
 vi.mock("serverRequests", () => ({
   GetStarttingSetting: (...args: any[]) => GetStarttingSetting(...args),
   getCurrency: (...args: any[]) => getCurrency(...args),

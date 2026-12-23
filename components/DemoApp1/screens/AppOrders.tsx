@@ -81,6 +81,10 @@ export default function AppOrders() {
         after={
           !body && list.hasMore ? (
             <NextPage onReach={list.loadMore} loading={list.loadingMore} />
+          ) : !body ? (
+            <Txt center size={11} color={C.hint} mt={16} data-pw="app-orders-end">
+              {tr("No more orders")}
+            </Txt>
           ) : undefined
         }
       />

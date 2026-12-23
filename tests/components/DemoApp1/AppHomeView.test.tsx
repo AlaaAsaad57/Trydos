@@ -10,6 +10,16 @@ vi.mock("next/root-params", () => ({ lang: async () => spies.lang }));
 vi.mock("serverRequests/cached/home", () => ({
   getCachedCategories: (...a: unknown[]) => spies.getCachedCategories(...a),
   getCachedBoutiques: (...a: unknown[]) => spies.getCachedBoutiques(...a),
+  getCachedFeatured: vi.fn(async () => []),
+  getCachedFlashDeals: vi.fn(async () => []),
+}));
+vi.mock("serverRequests/cached/currency", () => ({ getCachedCurrency: vi.fn(async () => null) }));
+vi.mock("utils/serverErrorReporter", () => ({ LogServerError: vi.fn() }));
+// The rows under the stores are client parts with their own reads.
+vi.mock("components/DemoApp1/screens/HomeRows", () => ({
+  HomeProductRow: () => null,
+  RecommendedRow: () => null,
+  StoreOffers: () => null,
 }));
 // A stand-in table: the word with the language in front.
 vi.mock("utils/server", () => ({

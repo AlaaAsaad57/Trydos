@@ -1,7 +1,7 @@
 "use client";
 
 import type { DemoKey } from "../../DemoApp/demoKeys";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import XdIcon from "../../DemoApp/XdIcon";
 import type { XdIconName } from "../../DemoApp/xdIcons";
@@ -14,7 +14,10 @@ import { useChat } from "../chat/chatContext";
 import { useDemoNav } from "../screenNav";
 import { useDemoCase } from "../demoCase";
 import { MediaSheet } from "../chat/ExtraSheets";
+import MediaViewer, { type Viewed } from "../chat/MediaViewer";
+import type { MediaCounts } from "../chat/chatContext";
 import Toast, { useToast } from "../chat/Toast";
+import AskSheet from "./AskSheet";
 import { translateFunction } from "utils/functions";
 import {
   C,
@@ -82,6 +85,31 @@ function Contact() {
   // ContactScreen draws this only when there is a chat.
   const chat = chatOnScreen(state)!;
   const contact = contactOf(state, chat);
+  /** How many photos, videos and files the whole chat holds (the real chat only). */
+  const [counts, setCounts] = useState<MediaCounts | null>(null);
+  const chatId = chat.id;
+  const countsOf = extras?.mediaCounts;
+  useEffect(() => {
+    if (!countsOf) return;
+    let gone = false;
+    void countsOf(chatId).then((answer) => {
+      if (!gone) setCounts(answer);
+    });
+    return () => {
+      gone = true;
+    };
+  }, [chatId]);
+  /** The newest loaded photos, newest first. */
+  const photos = extras ? chat.messages.flatMap((m) => (m.kind === "photo" && m.src ? [m] : [])).slice(-8).reverse() : [];
+  const [viewed, setViewed] = useState<Viewed | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const copyPhone = () => {
+    if (!contact.phone) return;
+    navigator.clipboard?.writeText(contact.phone).then(
+      () => showToast(t("Copied")),
+      () => showToast(translateFunction("Number copy failed")),
+    );
+  };
   const callsOff = !!chat?.callsDisabled;
   const blocked = !!chat?.blocked;
   const actionsTop = 358;
@@ -135,7 +163,15 @@ function Contact() {
       </Txt>
       <Txt center size={16} mt={textTop(304, 16) - textBottom(280, 16)}>
         {/* A phone number reads left to right on every page. */}
-        <bdi dir="ltr">{contact.phone}</bdi>
+        <button
+          type="button"
+          data-pw="demo-contact-copy-phone"
+          onClick={copyPhone}
+          className="cursor-pointer active:opacity-60"
+          style={{ font: "inherit", color: "inherit" }}
+        >
+          <bdi dir="ltr">{contact.phone}</bdi>
+        </button>
       </Txt>
 
       <div
@@ -147,7 +183,7 @@ function Contact() {
         }}
       >
         <Action icon="chatHeaderCall" label="Call" onClick={() => (call ? call(chat.id, false) : navigate("chat/call"))} labelTop={labelTop - actionsTop} t={t} />
-        <Action icon="chatHeaderVideo" label="Video" onClick={() => (call ? call(chat.id, true) : navigate("chat/call"))} labelTop={labelTop - actionsTop} t={t} />
+        {!chat.orderChat && <Action icon="chatHeaderVideo" label="Video" onClick={() => (call ? call(chat.id, true) : navigate("chat/call"))} labelTop={labelTop - actionsTop} t={t} />}
         <Action
           icon="contactSearch"
           label="Search"
@@ -161,7 +197,28 @@ function Contact() {
         />
       </div>
 
-      <Row icon="rowMedia" label="Media & Files" mt={458 - (labelTop + lineBox(13))} onClick={() => setMedia(true)} t={t} />
+      <Row icon="rowMedia" label="Media & Files" mt={458 - (labelTop + lineBox(13))} counts={counts} onClick={() => setMedia(true)} t={t} />
+      {photos.length > 0 && (
+        <div
+          data-pw="demo-contact-photos"
+          className="flex shrink-0 overflow-x-auto [&::-webkit-scrollbar]:hidden"
+          style={{ marginTop: 2, gap: 4, paddingInline: ROW.x, scrollbarWidth: "none" }}
+        >
+          {photos.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              data-pw={`demo-contact-photo-${m.id}`}
+              aria-label={t("Photo")}
+              onClick={() => setViewed({ kind: "photo", src: m.src })}
+              className="relative block shrink-0 overflow-hidden cursor-pointer active:opacity-80"
+              style={{ width: 76, height: 76, borderRadius: ROW.radius, background: C.field }}
+            >
+              <img src={m.src} alt="" loading="lazy" className="absolute inset-0 w-full h-full object-cover" />
+            </button>
+          ))}
+        </div>
+      )}
       <Row
         icon="rowGallery"
         label="Save To Gallery"
@@ -203,9 +260,7 @@ function Contact() {
           width={125 - 61}
           iconLeft={79 - 61}
           onClick={() => {
-            if (!chat) return;
-            dispatch({ type: "deleteChat", chat: chat.id });
-            navigate("chat", -1);
+            setDeleting(true);
           }}
           t={t}
         />
@@ -256,6 +311,24 @@ function Contact() {
         onClose={() => setMedia(false)}
         t={t}
       />
+      <AskSheet
+        open={deleting}
+        title={t("Delete Chat")}
+        text={t("Are you sure you want to delete this chat?")}
+        main={{
+          label: t("Delete"),
+          onPress: () => {
+            setDeleting(false);
+            dispatch({ type: "deleteChat", chat: chat.id });
+            navigate("chat", -1);
+          },
+          testId: "demo-chat-delete-confirm",
+        }}
+        other={{ label: t("Cancel"), onPress: () => setDeleting(false), testId: "demo-chat-delete-cancel" }}
+        onClose={() => setDeleting(false)}
+        testId="demo-chat-delete-ask"
+      />
+      <MediaViewer item={viewed} onClose={() => setViewed(null)} t={t} />
       <Toast text={toast} bottom={40} fixed />
       <div className="shrink-0" style={{ height: 60 }} />
     </ScreenPage>
@@ -303,6 +376,7 @@ function Row({
   icon,
   label,
   value,
+  counts,
   mt,
   onClick,
   t,
@@ -310,6 +384,8 @@ function Row({
   icon: XdIconName;
   label: DemoKey;
   value?: DemoKey;
+  /** The numbers of the "Media & Files" row, each after its own mark. */
+  counts?: MediaCounts | null;
   mt: number;
   onClick?: () => void;
   t: (key: DemoKey) => string;
@@ -338,6 +414,24 @@ function Row({
         <Txt size={14} className="ms-auto" mt={textTop(35, 14)} style={{ marginInlineEnd: 6 }}>
           {t(value)}
         </Txt>
+      )}
+      {counts && (
+        <span data-pw="demo-contact-counts" className="flex items-center ms-auto" style={{ height: 60, marginInlineEnd: 12, gap: 12 }}>
+          {(
+            [
+              ["chatSendPhoto", counts.photos],
+              ["chatSendVideo", counts.videos],
+              ["chatSendFile", counts.files],
+            ] as const
+          ).map(([mark, n]) => (
+            <span key={mark} className="flex items-center" style={{ gap: 4 }}>
+              <XdIcon name={mark} />
+              <Txt size={12} color={C.grey}>
+                {String(n)}
+              </Txt>
+            </span>
+          ))}
+        </span>
       )}
     </motion.button>
   );

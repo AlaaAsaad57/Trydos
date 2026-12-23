@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useNotificationStore } from "@/store/notifications/reducer";
@@ -12,11 +13,22 @@ import { getTwoLetters } from "components/Chat/chatsFunctions";
 import { openChatFromList } from "components/Chat/openChatFromList";
 import { chatHref } from "components/DemoApp1/chat/chatPaths";
 import CallComponent from "components/Chat/components/CallComponent";
+import SheetSkeleton from "components/skeleton/SheetSkeleton";
+
+// Loads only when a seller switched off a product of this cart.
+const CartNoticeSheet = dynamic(() => import("components/global/CartNoticeSheet"), {
+  ssr: false,
+  loading: () => <SheetSkeleton />,
+});
+
 const NotificationsContainer = () => {
   const router = useRouter();
   const params = useParams();
   const locale = typeof params?.lang === "string" ? params.lang : "sy-en";
   const { notifications, removeNotification } = useNotificationStore();
+  const hasCartNotice = useNotificationStore((s) => s.cartNotices.length > 0);
+  const [hadCartNotice, setHadCartNotice] = useState(hasCartNotice);
+  if (hasCartNotice && !hadCartNotice) setHadCartNotice(true);
   const [dismissingIds, setDismissingIds] = useState<Set<string>>(new Set());
   // Only these two need to be reactive; the chat fields/actions are read
   // inside the click handler via getState() (fresher at click time, and no
@@ -596,6 +608,8 @@ const NotificationsContainer = () => {
       {isCallIncoming && (
         <CallComponent reply={() => {}} isCallIncoming={isCallIncoming} />
       )}
+      {/* On <body> by itself. It stays mounted after the first notice, so it can slide out. */}
+      {hadCartNotice && <CartNoticeSheet />}
     </>,
     host,
   );

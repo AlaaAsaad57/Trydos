@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
+import SheetSkeleton from "components/skeleton/SheetSkeleton";
 import { MotionConfig } from "framer-motion";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useAppStore } from "store";
@@ -20,7 +22,6 @@ import { DisableScroll, EnableScroll } from "utils/tinyUtils";
 import { getFilterStateForItem } from "utils/listing/filterItemState";
 import type { ListingProduct } from "types/listing";
 import type { DemoDictionary, DemoKey } from "../../DemoApp/demoKeys";
-import Toast, { useToast } from "../chat/Toast";
 import { PAGE_MAX } from "../demo1Layout";
 import { sentenceStyle, titleStyle } from "../demoCase";
 import {
@@ -34,7 +35,11 @@ import {
 } from "../listingData";
 import { usePageDir } from "../rtl";
 import { useListingPages, type ListingSeed } from "../useListingPages";
+import { ListingFilters, StorePhotos, type QuickFilters } from "./ListingFilters";
 import { StorePage, type MarkSlot, type StoreBanner } from "./StorePage";
+
+// Opens with the add button only: its own chunk.
+const AppCardBuy = dynamic(() => import("./AppCardBuy"), { ssr: false, loading: () => <SheetSkeleton /> });
 
 /** Which listing this is: its address starts with `/filters`, `/flashDeals` or `/featured`. */
 export type ListingKind = "filters" | "flashDeals" | "featured";
@@ -54,7 +59,10 @@ export type ListingKind = "filters" | "flashDeals" | "featured";
  *  - the cards: Elasticsearch products, the next pages read as the shopper
  *    scrolls (useListingPages). A new order or search starts the list again
  *    in the browser, as the old grid did (`SortableGrid`);
- *  - the add button says "Soon available" until D-45 (S7b-1).
+ *  - the filters in use, with "clear all", and the quick filters lie under the
+ *    tiles (ListingFilters);
+ *  - the add button opens the product page's size sheet over the list
+ *    (AppCardBuy, S7b-1).
  *
  * English is in Apple's capital rules (D-4): title style for labels,
  * sentence style for messages; other languages use the server's dictionary.
@@ -74,7 +82,16 @@ export default function AppListing({
   listName,
   dictionary,
   empty,
+  quick,
+  prices,
+  photos,
 }: {
+  /** The result's brands, colours and sizes: one tap filters by one. */
+  quick: QuickFilters;
+  /** The price ranges, on their way (the filter sheet reads the same ones). */
+  prices: Promise<{ min_price: number; max_price: number }[]>;
+  /** The boutique's photos. */
+  photos: readonly string[];
   lang: string;
   kind: ListingKind;
   title: ListingMark;
@@ -104,7 +121,6 @@ export default function AppListing({
     english ? titleStyle(key) : (dictionary[key] ?? key);
   const body = (key: DemoKey) =>
     english ? sentenceStyle(key) : (dictionary[key] ?? key);
-  const [toast, showToast] = useToast();
 
   // The order and the search on show. Both change in the browser with no
   // server render (the sort sheet and the search write the address).
@@ -146,11 +162,17 @@ export default function AppListing({
   }, [fromServer, seed.products.length]);
   const hasResults = useAppStore((s) => s.searchHasResults);
   const hasMany = useAppStore((s) => s.searchHasMultipleResults);
+  const filtered = ["categories", "brands", "colors", "sizes", "prices"].some(
+    (key) => filters?.[key]?.length > 0,
+  );
   const filterOpen = useAppStore((s) => s.filterEnabled);
   const filterPending = useAppStore((s) => !!s.isNavigating?.is_filter);
   const cart = useAppStore((s) => s.localCart) as any[];
 
-  const tiles = useTiles({
+  /** The product whose size sheet is open. */
+  const [buying, setBuying] = useState<{ card: StoreCard; colorIndex: number } | null>(null);
+
+  const { tiles, fresh } = useTiles({
     lang,
     kind,
     categories,
@@ -291,8 +313,10 @@ export default function AppListing({
                   trigger={slot}
                 />
               ) : null,
+            // With a filter on, the mark stays for one product too: the sheet is
+            // where the filters are cleared.
             filter: (slot) =>
-              hasMany ? (
+              hasMany || filtered ? (
                 <button
                   key="filter"
                   type="button"
@@ -317,6 +341,25 @@ export default function AppListing({
               ) : null,
           }}
           banner={banner}
+          photos={photos.length > 0 ? <StorePhotos photos={photos} name={title.name} /> : undefined}
+          filters={
+            <ListingFilters
+              lang={lang}
+              kind={kind}
+              active={filters}
+              search={search}
+              query={params.toString()}
+              quick={fresh ?? quick}
+              categories={fresh?.categories ?? categories}
+              // A search in the browser has its own prices in the same read.
+              prices={fresh ? null : prices}
+              currency={currency}
+              busy={filterPending}
+              show={hasMany}
+              onOpen={(href) => goTo(href, { is_filter: true })}
+              t={t}
+            />
+          }
           tiles={tiles}
           onTile={(tile, e) => {
             e.preventDefault();
@@ -347,12 +390,20 @@ export default function AppListing({
                 is_product: true,
               });
             },
-            add: () => showToast(t("Soon available")),
+            add: (card, colorIndex) => setBuying({ card, colorIndex }),
           }}
           empty={noResults}
           tabBar={false}
         />
-        <Toast text={toast} bottom={110} fixed />
+        {buying && (
+          <AppCardBuy
+            key={buying.card.id}
+            lang={lang}
+            card={buying.card}
+            colorIndex={buying.colorIndex}
+            onClosed={() => setBuying(null)}
+          />
+        )}
       </div>
     </MotionConfig>
   );
@@ -381,9 +432,9 @@ function useTiles({
   search: string;
   searching: boolean;
   query: string;
-}): ListingTile[] {
+}): { tiles: ListingTile[]; fresh: (QuickFilters & { categories?: unknown }) | null } {
   const [country, language] = lang.split("-");
-  const [fresh, setFresh] = useState<unknown>(null);
+  const [fresh, setFresh] = useState<(QuickFilters & { categories?: unknown }) | null>(null);
   const latest = useRef(0);
   useEffect(() => {
     if (!searching) {
@@ -399,7 +450,8 @@ function useTiles({
           filter_offset: 1,
           filters: { ...filters, search_text: search || undefined },
         });
-        if (id === latest.current && res) setFresh(res.categories ?? []);
+        if (id === latest.current && res)
+          setFresh({ ...res, prices: (res.prices as any)?.priceRanges ?? [] });
       } catch (error) {
         if (id === latest.current)
           LogError({ error, scenario: "AppListing GetFilters" });
@@ -408,8 +460,9 @@ function useTiles({
     return () => clearTimeout(wait);
   }, [searching, search, country, language, filters]);
   const base = `/${kind}`;
-  return toListingTiles(
-    searching && fresh ? fresh : categories,
+  const now = searching ? fresh : null;
+  const tiles = toListingTiles(
+    now ? now.categories : categories,
     (slug) =>
       getFilterStateForItem(
         filters as any,
@@ -419,6 +472,7 @@ function useTiles({
         lang,
         base,
         query,
-      ).href,
+      ),
   );
+  return { tiles, fresh: now };
 }

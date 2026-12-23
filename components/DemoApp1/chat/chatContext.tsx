@@ -27,6 +27,8 @@ export type ChatApi = {
   sendFile: (chat: string, file: File, replyTo?: { id: string }) => void;
   sendLocation: (chat: string, point: { lat: number; lng: number; accuracy?: number }) => void;
   forward: (from: string, id: string, to: string) => void;
+  /** Forwards to a contact with no chat yet, and opens that chat (the real chat only). */
+  forwardToContact?: (from: string, id: string, contact: string) => void;
   /** Opens the chat with a contact (a new one when there is none) and says which. */
   newChat: (contact: string) => string;
   /**
@@ -37,6 +39,8 @@ export type ChatApi = {
   addContact: (name: string, phone: string) => Promise<string | null>;
   /** I am typing in this chat: the other person sees "Typing…". */
   typing: (chat: string) => void;
+  /** I record a voice note in this chat, or I stopped (the real chat only). */
+  recording?: (chat: string, on: boolean) => void;
   /** A word for the shopper from the chat itself (a reminder that came due), shown by whatever screen is up. */
   notice: string | null;
   /** The conversation opens with its message search up (the contact screen's Search). */
@@ -75,10 +79,20 @@ export type TaggedLine = { id: string; text: string; time: string };
 /** One kind of media in "Media & Files", by the chat backend's name for it. */
 export type MediaType = "ImageMessage" | "VideoMessage" | "FileMessage";
 
+/** What a chat holds: how many photos, videos and files. */
+export type MediaCounts = { photos: number; videos: number; files: number };
+
 /** One page of a kind of media, newest first. `more`: an older page may follow. */
 export type MediaPage = { messages: ChatMessage[]; more: boolean };
 
 export type ChatExtras = {
+  /**
+   * The ids of this chat's messages that hold the words, in its whole
+   * history, asked of the chat backend; null when that failed.
+   */
+  findInChat: (chat: string, query: string) => Promise<string[] | null>;
+  /** The numbers and the newest photos of a chat's media, for the contact page; null when that failed. */
+  mediaCounts: (chat: string) => Promise<MediaCounts | null>;
   /** My reminders that have not come yet, soonest first. */
   reminders: readonly ChatReminder[];
   /** Opens the chat at a message (loading both first); false when the chat is nowhere. */
@@ -105,6 +119,8 @@ export type ChatExtras = {
 };
 
 export type ChatPaging = {
+  /** The first page of chats is on its way, and none is held yet. */
+  loadingChats?: boolean;
   /** The chat backend may hold more chats than the list has loaded. */
   moreChats: boolean;
   /** Loads the list's next page of chats. */

@@ -4,16 +4,19 @@ import React, { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { AnimatePresence, motion } from "framer-motion";
 import { useAppStore } from "store";
+import auth from "services/auth";
 import order from "services/order";
 import { fetchData } from "utils/fetchData";
 import { REQUESTS_DATA } from "utils/Requests";
-import { LogError } from "utils/functions";
+import { LogError, translateFunction } from "utils/functions";
+import { GetCountries } from "serverRequests/product";
+import { showErrorNotification } from "store/notifications/reducer";
 import { getLocalizedCountryName } from "utils/countryData";
 import XdIcon from "../../DemoApp/XdIcon";
 import { useDemoNav } from "../screenNav";
 import { useProfileData } from "../useProfileData";
+import { pollinateInput, sanitizePhone } from "utils/tinyUtils";
 import { PlaceParts } from "../placeParts";
-import Toast, { useToast } from "../chat/Toast";
 import { C, ROW, fill, gapTo, lineBox, textBottom } from "../demo1Layout";
 import { countryFlag } from "../countryFlag";
 import {
@@ -109,8 +112,10 @@ const partsOf = (place: PlaceRow | null | undefined): string[] =>
   [place?.province, place?.city, place?.town, place?.street].filter(known) as string[];
 
 /** The country's border from the live index, so the map takes only points inside it. */
-function useCountryBorder(iso: string) {
+function useCountryBorder(iso: string, language: string) {
   const [border, setBorder] = useState<{ lat: number; lon: number }[] | null>(null);
+  /** The country's own middle, read only when it has no border. */
+  const [middle, setMiddle] = useState<{ lat: number; lng: number } | null>(null);
   useEffect(() => {
     let gone = false;
     fetchData({
@@ -118,8 +123,21 @@ function useCountryBorder(iso: string) {
       reqTitle: REQUESTS_DATA.COUNTRY_MAP_BORDERS,
       server: "elastic",
       method: "GET",
+      noMessage: true,
     })
-      .then((res: any) => {
+      .then(async (res: any) => {
+        // 404: the data has no border for this country. That is not a fault:
+        // the map takes any point, and it opens on the shopper's country.
+        if (res?.httpStatus === 404) {
+          if (gone) return;
+          showErrorNotification(translateFunction("Map borders are not available for this country"), 5000);
+          const rows: any[] = await GetCountries({ language, country: iso });
+          const row = rows?.find((c) => String(c?.iso).toLowerCase() === iso.toLowerCase());
+          const lat = parseFloat(row?.latitude);
+          const lng = parseFloat(row?.longitude);
+          if (!gone && Number.isFinite(lat) && Number.isFinite(lng)) setMiddle({ lat, lng });
+          return;
+        }
         if (!res?.success) throw new Error(res?.message);
         if (!gone) setBorder(res.country.boundary.coordinates);
       })
@@ -130,7 +148,7 @@ function useCountryBorder(iso: string) {
       gone = true;
     };
   }, [iso]);
-  return border;
+  return { border, middle };
 }
 
 export default function AddressFormScreen() {
@@ -159,7 +177,6 @@ export default function AddressFormScreen() {
             onClick={() => void form.save()}
           />
           {form.sheets}
-          {form.toast}
         </>
       }
     >
@@ -183,21 +200,17 @@ export default function AddressFormScreen() {
 export function useAddressForm({
   onSaved,
   sheetZ,
-  toastBottom = 140,
 }: {
   onSaved: (id?: number) => void;
   sheetZ?: number;
-  /** Where the form's message sits above the window's end. */
-  toastBottom?: number;
 }) {
   const { t, locale } = useDemoNav();
   const [countryIso, language] = locale.split("-");
   const profile = useProfileData();
-  const [toastText, showToast] = useToast();
   const details = useAppStore((s) => s.addressDetails);
   const setDetails = useAppStore((s) => s.setAddressDetails);
   const center = useAppStore((s) => s.center);
-  const border = useCountryBorder(countryIso);
+  const { border, middle } = useCountryBorder(countryIso, language);
 
   const location = details?.location;
   const hasPoint =
@@ -210,7 +223,21 @@ export function useAddressForm({
   const detail = details?.address_detail ?? "";
   const title = details?.address ?? "";
   const placeDone = picked.length > 0;
-  const complete = placeDone && detail.trim() !== "" && title.trim() !== "";
+  // Who takes the package: the address's own contact, else the shopper (a new address starts with them).
+  const contact: Record<string, string | undefined> = details?.contact_info ?? {};
+  const [named, setNamed] = useState(false);
+  const [phoned, setPhoned] = useState(false);
+  const recipient = contact.contact_person_name || contact.name || (named ? "" : profile.name);
+  const phone = contact.phone || (phoned ? "" : profile.phoneRaw);
+  const setContact = (part: Record<string, string>) =>
+    setDetails({ contact_info: { ...contact, ...part } });
+  const complete =
+    placeDone &&
+    detail.trim() !== "" &&
+    title.trim() !== "" &&
+    recipient.trim() !== "" &&
+    // The old form's rule: at least 5 digits.
+    phone.length >= 5;
   // The map card's line goes the moment the form is complete, even with a
   // field still focused. An open sheet keeps it, as on 95 and 97.
   const done = complete && sheet === null;
@@ -233,27 +260,23 @@ export function useAddressForm({
             lat: border.reduce((sum, p) => sum + Number(p.lat), 0) / border.length,
             lng: border.reduce((sum, p) => sum + Number(p.lon), 0) / border.length,
           }
-        : undefined;
+        : (middle ?? undefined);
+
+  /** A shopper with no name yet takes the recipient's, as the old form did. */
+  const nameShopper = () => {
+    if (!profile.name) void auth.UpdateName(recipient.trim());
+  };
 
   const save = async () => {
     if (saving) return;
-    const contact: Record<string, string | undefined> =
-      details?.contact_info ?? {};
-    const contactName =
-      contact.contact_person_name || contact.name || profile.name;
-    if (!contactName) {
-      // The contact name comes from the profile (D-29), and it has none yet.
-      showToast(t("Enter Your Name !"));
-      return;
-    }
     const address = {
       ...details,
       address: title.trim(),
       address_detail: detail.trim(),
       contact_info: {
         ...contact,
-        contact_person_name: contactName,
-        phone: contact.phone || profile.phoneRaw,
+        contact_person_name: recipient.trim(),
+        phone,
       },
     };
     setSaving(true);
@@ -273,7 +296,10 @@ export function useAddressForm({
             id = newId;
           },
         });
-        if (added) onSaved(id);
+        if (added) {
+          nameShopper();
+          onSaved(id);
+        }
       }
     } finally {
       setSaving(false);
@@ -327,6 +353,19 @@ export function useAddressForm({
               setLocation={(point) => setDetails({ location: point })}
             />
           </div>
+
+          {located && hasPoint && (
+            <button
+              type="button"
+              data-pw="demo-address-clear-point"
+              aria-label={translateFunction("Clear the point on the map", language)}
+              onClick={() => setDetails({ location: { latitude: null, longitude: null } })}
+              className="absolute flex items-center justify-center bg-white cursor-pointer active:opacity-60 [-webkit-tap-highlight-color:transparent]"
+              style={{ insetInlineEnd: 8, top: 8, width: 30, height: 30, borderRadius: 15 }}
+            >
+              <XdIcon name="productClose" />
+            </button>
+          )}
 
           {/* The file's 382 px map, kept centred on the real map. The pill
               is laid out on it, from its top-left corner, so it keeps the
@@ -514,6 +553,46 @@ export function useAddressForm({
           placeholder={t("Ex: Home, my office, 2 home ect.")}
         />
       </Field>
+
+      {/* The recipient: not in the file (the old form's Contact Info), drawn as its fields. */}
+      <Field mt={4} label={t("Recipient Name")} editing={!complete}>
+        <FieldInput
+          testId="demo-address-recipient"
+          value={recipient}
+          onChange={(value) => {
+            setNamed(true);
+            const name = pollinateInput(value);
+            setContact({ contact_person_name: name, name });
+          }}
+          editing
+          placeholder={t("Enter Full Recipient Name")}
+        />
+      </Field>
+
+      <Field mt={4} label={t("Contact Phone")} editing={!complete}>
+        <FieldInput
+          testId="demo-address-phone"
+          value={phone}
+          onChange={(value) => {
+            setPhoned(true);
+            setContact({ phone: sanitizePhone(value) });
+          }}
+          editing
+          inputMode="tel"
+          placeholder={t("Enter Recipient Phone")}
+        />
+      </Field>
+
+      <Field mt={4} label={`${t("Alternative Phone")} ${t("(Optional)")}`} editing={!complete}>
+        <FieldInput
+          testId="demo-address-phone-2"
+          value={contact.alternative_phone ?? ""}
+          onChange={(value) => setContact({ alternative_phone: sanitizePhone(value) })}
+          editing
+          inputMode="tel"
+          placeholder={t("Enter Alternative Recipient Phone")}
+        />
+      </Field>
     </>
   );
 
@@ -553,9 +632,7 @@ export function useAddressForm({
     </>
   );
 
-  const toast = <Toast text={toastText} bottom={toastBottom} fixed />;
-
-  return { complete, saving, save, fields, sheets, toast };
+  return { complete, saving, save, fields, sheets };
 }
 
 /** The map card and the map grow together. */

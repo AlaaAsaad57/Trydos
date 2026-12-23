@@ -42,6 +42,8 @@ import { PlusIcon } from "./chatIcons";
 
 /** The old form's default code: Syria. */
 const DEFAULT_DIAL = "+963";
+/** A shorter number is not a phone number (the old form's rule). */
+const MIN_DIGITS = 6;
 export default function NewChatSheet({
   open,
   contacts,
@@ -92,7 +94,12 @@ export default function NewChatSheet({
 
   const fullPhone = phoneWithDialCode(dial, phone);
   const isOwn = !!ownPhone && fullPhone === ownPhone;
-  const canSave = name.trim() !== "" && fullPhone !== "" && !isOwn;
+  // The last 9 digits: a phone book keeps local numbers, with no country code.
+  const tail = (value: string) => value.replace(/\D/g, "").slice(-9);
+  const localDigits = phone.replace(/\D/g, "").length;
+  const saved =
+    localDigits >= MIN_DIGITS ? [...contacts, ...invites].find((c) => c.phone && tail(c.phone) === tail(fullPhone)) : undefined;
+  const canSave = name.trim() !== "" && fullPhone !== "" && localDigits >= MIN_DIGITS && !isOwn && !saved;
   const save = () => {
     if (!canSave) return;
     onAdd(name, fullPhone);
@@ -195,6 +202,13 @@ export default function NewChatSheet({
                   </Txt>
                 </div>
               )}
+              {!isOwn && saved && (
+                <div data-pw="demo-new-contact-saved" className="shrink-0" style={{ marginTop: 6, marginInlineStart: CTA.x }}>
+                  <Txt size={12} color={C.red}>
+                    {`${translateFunction("Already saved as")} ${saved.name}`}
+                  </Txt>
+                </div>
+              )}
               {/* The forms' wide button, in the flow of the sheet. */}
               <motion.button
                 type="button"
@@ -264,6 +278,13 @@ export default function NewChatSheet({
                   </Txt>
                 </Row>
               )}
+              {contacts.length === 0 && invites.length === 0 && (
+                <div data-pw="demo-new-chat-empty" className="flex flex-col shrink-0">
+                  <Txt center size={14} color={C.grey} mt={24}>
+                    {translateFunction("No Contacts")}
+                  </Txt>
+                </div>
+              )}
               {contacts.map((contact) => (
                 <Row
                   key={contact.id}
@@ -294,7 +315,7 @@ export default function NewChatSheet({
 }
 
 /** A contact's photo (or initials), name and number, in a row of the sheet. */
-function ContactFace({ contact }: { contact: Contact }) {
+export function ContactFace({ contact }: { contact: Contact }) {
   return (
     <>
       <span

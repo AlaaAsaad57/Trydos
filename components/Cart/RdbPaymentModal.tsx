@@ -1,10 +1,12 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { useAppStore } from "store";
 import { translateFunction } from "utils/functions";
-import Spinner from "components/global/Spinner";
+import XdIcon from "components/DemoApp/XdIcon";
+import { C, SHEET, lineBox } from "components/DemoApp1/demo1Layout";
+import { MainAnswer } from "components/DemoApp1/screens/AskSheet";
+import { Sheet, Stroke } from "components/DemoApp1/ui";
 import CustomQRCode from "components/Login/Enhanced/ui/CustomQRCode";
 import {
   showErrorNotification,
@@ -67,7 +69,6 @@ export default function RdbPaymentModal({
   const {
     addressLists,
     cart,
-    language,
     setOrderData,
     setRdbLock,
     setRdbPaymentScreenOpen,
@@ -91,7 +92,6 @@ export default function RdbPaymentModal({
   const activeRef = useRef<string | null>(reference);
   const isOnlineRef = useRef(isOnline);
   isOnlineRef.current = isOnline;
-  const isRtl = language === "ar" || language === "ku";
 
   /** Load the orders the payment created. The poll answer carries `order_ids`,
    *  but the success screen needs the order rows and their group id, and the
@@ -419,204 +419,210 @@ export default function RdbPaymentModal({
 
   const isOpen = request?.status === "awaiting_payment";
 
-  return createPortal(
-    <React.Fragment>
+  const close = () => {
+    if (!cancelling) onClose();
+  };
+
+  return (
+    <Sheet open onClose={close} y={SHEET_TOP} keepHeight radius={SHEET.radiusWallet} z={PAY_Z} testId="rdb-payment-modal">
       <div
-        className="fixed inset-0 z-[9999999998] bg-black/60"
-        onClick={() => {
-          if (!cancelling) onClose();
-        }}
-      />
-      <div className="fixed inset-0 z-[9999999999] flex items-center justify-center px-[16px]">
-        <div
-          className={`flex-col w-full max-w-[400px] bg-white rounded-[20px] px-[20px] py-[24px] gap-[12px] ${
-            isRtl ? "items-end" : "items-start"
-          }`}
-          style={{ boxShadow: "0px 4px 30px rgba(0,0,0,0.15)" }}
-          data-pw="rdb-payment-modal"
-          onClick={(e) => e.stopPropagation()}
-        >
-          {starting && <Spinner />}
+        role="dialog"
+        aria-modal="true"
+        aria-label={translateFunction("Payment Method")}
+        className="flex flex-col items-center w-full min-h-0 overflow-y-auto overscroll-contain font-quicksand"
+        style={{ paddingInline: 20, paddingBottom: 30, scrollbarWidth: "none" }}
+      >
+        {starting && <PaymentSkeleton />}
 
-          {startError && (
-            <React.Fragment>
-              <span className="regular text-[12px] text-[#f85555]" data-pw="rdb-start-error">
-                {startError}
-              </span>
-              <div
-                className="flex items-center justify-center h-[40px] w-full rounded-[15px] bg-[#F8F8F8] text-[#1D1D1D] regular text-[12px] cursor-pointer mt-[8px]"
-                data-pw="rdb-start-error-close"
-                onClick={onClose}
-              >
-                {translateFunction("Close")}
-              </div>
-            </React.Fragment>
-          )}
+        {startError && (
+          <>
+            <p className="m-0 text-center font-normal" style={{ marginTop: 40, ...LINE_14, color: C.red }} data-pw="rdb-start-error">
+              {startError}
+            </p>
+            <MainAnswer
+              mt={28}
+              answer={{ label: translateFunction("Close"), onPress: onClose, testId: "rdb-start-error-close" }}
+            />
+          </>
+        )}
 
-          {request && (
-            <React.Fragment>
-              <span className="semibold text-[14px] text-[#1D1D1D]" data-pw="rdb-status">
-                {statusLabel()}
-              </span>
+        {request && (
+          <>
+            <h2 className="m-0 text-center font-bold" style={{ marginTop: 24, fontSize: 18, lineHeight: `${lineBox(18)}px`, color: C.ink }} data-pw="rdb-status">
+              {statusLabel()}
+            </h2>
+            <p className="m-0 font-normal" style={{ marginTop: 10, ...LINE_13, color: C.grey }}>
+              {translateFunction("Amount to pay")}
+            </p>
+            <p className="m-0 font-bold" style={{ marginTop: 4, fontSize: 24, lineHeight: `${lineBox(24)}px`, color: C.ink }} data-pw="rdb-amount">
+              {`${request.amount} ${request.currency}`}
+            </p>
 
-              <span className="regular text-[12px] text-[#8D8D8D]">
-                {translateFunction("Amount to pay")}
-              </span>
-              <span className="semibold text-[16px] text-[#1D1D1D]" data-pw="rdb-amount">
-                {`${request.amount} ${request.currency}`}
-              </span>
-
-              {isOpen && request.qr_payload && (
-                <React.Fragment>
-                  <span className="regular text-[12px] text-[#8D8D8D]">
-                    {translateFunction("Scan this code in the RDB app")}
-                  </span>
-                  <div
-                    className="relative w-full flex items-center justify-center min-h-[200px]"
-                    data-pw="rdb-qr-container"
-                  >
-                    <div
-                      className={`flex items-center justify-center transition-opacity duration-200 ${
-                        !isOnline
-                          ? "opacity-20 blur-[2px] pointer-events-none select-none"
-                          : ""
-                      }`}
-                    >
-                      <CustomQRCode
-                        value={request.qr_payload}
-                        size={200}
-                        errorCorrectionLevel="Q"
-                      />
-                    </div>
-                    {!isOnline && (
-                      <div
-                        className="absolute inset-0 flex flex-col items-center justify-center bg-white/85 rounded-[12px] p-[16px] text-center gap-[8px] z-10"
-                        data-pw="rdb-offline-overlay"
-                      >
-                        <svg
-                          width="32"
-                          height="32"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="#8D8D8D"
-                          strokeWidth="2"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        >
-                          <line x1="1" y1="1" x2="23" y2="23" />
-                          <path d="M16.72 11.06A10.94 10.94 0 0 1 19 12.55" />
-                          <path d="M5 12.55a10.94 10.94 0 0 1 5.17-2.39" />
-                          <path d="M10.71 5.05A16 16 0 0 1 22.58 9" />
-                          <path d="M1.42 9a15.91 15.91 0 0 1 4.7-2.88" />
-                          <path d="M8.53 16.11a6 6 0 0 1 6.95 0" />
-                          <line x1="12" y1="20" x2="12.01" y2="20" />
-                        </svg>
-                        <span
-                          className="semibold text-[13px] text-[#1D1D1D]"
-                          data-pw="rdb-offline-message"
-                        >
-                          {translateFunction("No internet connection")}
-                        </span>
-                        <span className="regular text-[11px] text-[#8D8D8D]">
-                          {translateFunction(
-                            "Please check your connection to scan and pay",
-                          )}
-                        </span>
-                      </div>
-                    )}
+            {isOpen && request.qr_payload && (
+              <>
+                <div
+                  className="relative flex items-center justify-center shrink-0"
+                  style={{ marginTop: 16, width: QR + 32, height: QR + 32, borderRadius: 15, background: C.card }}
+                  data-pw="rdb-qr-container"
+                >
+                  <Stroke color={C.line} radius={15} />
+                  <div className="transition-opacity duration-200" style={isOnline ? undefined : { opacity: 0.15, pointerEvents: "none" }}>
+                    <CustomQRCode value={request.qr_payload} size={QR} errorCorrectionLevel="Q" />
                   </div>
-                </React.Fragment>
-              )}
+                  {!isOnline && (
+                    <div className="absolute inset-0 flex flex-col items-center justify-center text-center" style={{ padding: 16, gap: 6 }} data-pw="rdb-offline-overlay">
+                      <span className="font-bold" style={{ ...LINE_14, color: C.ink }} data-pw="rdb-offline-message">
+                        {translateFunction("No internet connection")}
+                      </span>
+                      <span className="font-medium" style={{ ...LINE_13, color: C.label }}>
+                        {translateFunction("Please check your connection to scan and pay")}
+                      </span>
+                    </div>
+                  )}
+                </div>
+                <p className="m-0 text-center font-normal" style={{ marginTop: 10, ...LINE_13, color: C.grey }}>
+                  {translateFunction("Scan this code in the RDB app")}
+                </p>
+              </>
+            )}
 
-              {isOpen && request.short_code && (
-                <React.Fragment>
-                  <span className="regular text-[12px] text-[#8D8D8D]">
+            {isOpen && request.short_code && (
+              <div className="relative flex items-center w-full shrink-0" style={{ marginTop: 14, height: 60, paddingInline: 16, borderRadius: 15, background: C.card }}>
+                <span className="flex flex-col min-w-0">
+                  <span className="font-normal" style={{ fontSize: 11, lineHeight: `${lineBox(11)}px`, color: C.grey }}>
                     {translateFunction("Payment code")}
                   </span>
-                  <div className="flex-row items-center gap-[8px]">
-                    <span className="semibold text-[18px] tracking-[4px] text-[#1D1D1D]" data-pw="rdb-short-code">
-                      {request.short_code}
-                    </span>
-                    <button
-                      type="button"
-                      className="flex items-center justify-center w-[24px] h-[24px] cursor-pointer"
-                      aria-label={translateFunction("Copy payment code")}
-                      title={translateFunction("Copy payment code")}
-                      data-pw="rdb-copy-code"
-                      onClick={() => copyCode(request.short_code)}
-                    >
-                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8D8D8D" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                        <rect x="9" y="9" width="13" height="13" rx="2" />
-                        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-                      </svg>
-                    </button>
-                  </div>
-                </React.Fragment>
-              )}
-
-              {isOpen && secondsLeft !== null && (
-                <span className="regular text-[12px] text-[#8D8D8D]" data-pw="rdb-time-left">
-                  {`${translateFunction("Time left")} ${formatLeft(secondsLeft)}`}
+                  {/* A code reads from left to right in every language. */}
+                  <span dir="ltr" className="font-medium" style={{ marginTop: 4, fontSize: 16, lineHeight: `${lineBox(16)}px`, letterSpacing: "0.12em", color: C.ink }} data-pw="rdb-short-code">
+                    {request.short_code}
+                  </span>
                 </span>
-              )}
-
-              {request.status === "failed" && request.failure_reason && (
-                <span className="regular text-[12px] text-[#f85555]" data-pw="rdb-failure-reason">
-                  {request.failure_reason}
-                </span>
-              )}
-
-              <div className="flex flex-col sm:flex-row w-full gap-[8px] mt-[8px]">
-                {isOpen && request.deep_link && isMobileBrowser() && (
-                  <a
-                    className={`flex items-center justify-center h-[40px] flex-1 rounded-[15px] bg-[#388CFF] text-white regular text-[12px] ${
-                      !isOnline ? "opacity-50 pointer-events-none" : ""
-                    }`}
-                    href={request.deep_link}
-                    data-pw="rdb-deep-link"
-                  >
-                    {translateFunction("Open the RDB app")}
-                  </a>
-                )}
-                {isOpen && request.deep_link && (
-                  <a
-                    className={`flex p-[10px] items-center justify-center h-[40px] flex-1 rounded-[15px] bg-[#388CFF] text-white regular text-[12px] ${
-                      !isOnline ? "opacity-50 pointer-events-none" : ""
-                    }`}
-                    href={request.deep_link}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    data-pw="rdb-web-link"
-                  >
-                    {translateFunction("Pay with web RDB")}
-                  </a>
-                )}
-                {isOpen && (
-                  <div
-                    className={`flex p-[10px] items-center justify-center h-[40px] flex-1 rounded-[15px] bg-[#F8F8F8] text-[#f85555] regular text-[12px] ${
-                      !isOnline ? "opacity-50 pointer-events-none" : "cursor-pointer"
-                    }`}
-                    data-pw="rdb-cancel"
-                    onClick={cancel}
-                  >
-                    {cancelling ? <Spinner /> : translateFunction("Cancel payment")}
-                  </div>
-                )}
-                {!isOpen && (
-                  <div
-                    className="flex items-center justify-center h-[40px] flex-1 rounded-[15px] bg-[#F8F8F8] text-[#1D1D1D] regular text-[12px] cursor-pointer"
-                    data-pw="rdb-end-close"
-                    onClick={onClose}
-                  >
-                    {translateFunction("Close")}
-                  </div>
-                )}
+                <button
+                  type="button"
+                  className="ms-auto shrink-0 cursor-pointer active:opacity-60 [-webkit-tap-highlight-color:transparent]"
+                  style={{ padding: 8, marginInlineEnd: -8 }}
+                  aria-label={translateFunction("Copy payment code")}
+                  title={translateFunction("Copy payment code")}
+                  data-pw="rdb-copy-code"
+                  onClick={() => copyCode(request.short_code)}
+                >
+                  <XdIcon name="infoCopy" />
+                </button>
+                <Stroke color={C.line} radius={15} />
               </div>
-            </React.Fragment>
-          )}
-        </div>
+            )}
+
+            {isOpen && secondsLeft !== null && (
+              <p className="flex items-center m-0 font-medium" style={{ marginTop: 12, gap: 6, ...LINE_13, color: C.expiry }} data-pw="rdb-time-left">
+                <XdIcon name="expiryClock" />
+                {`${translateFunction("Time left")} ${formatLeft(secondsLeft)}`}
+              </p>
+            )}
+
+            {request.status === "failed" && request.failure_reason && (
+              <p className="m-0 text-center font-normal" style={{ marginTop: 12, ...LINE_13, color: C.red }} data-pw="rdb-failure-reason">
+                {request.failure_reason}
+              </p>
+            )}
+
+            {isOpen && request.deep_link && (
+              <div className="flex w-full shrink-0" style={{ marginTop: 18, gap: 8 }}>
+                {isMobileBrowser() && (
+                  <PayLink href={request.deep_link} off={!isOnline} testId="rdb-deep-link" main>
+                    {translateFunction("Open the RDB app")}
+                  </PayLink>
+                )}
+                <PayLink href={request.deep_link} off={!isOnline} testId="rdb-web-link" newTab main={!isMobileBrowser()}>
+                  {translateFunction("Pay with web RDB")}
+                </PayLink>
+              </div>
+            )}
+            {isOpen && (
+              <button
+                type="button"
+                disabled={!isOnline || cancelling}
+                aria-busy={cancelling || undefined}
+                onClick={() => void cancel()}
+                className="shrink-0 bg-transparent font-normal whitespace-nowrap enabled:cursor-pointer enabled:active:opacity-60 [-webkit-tap-highlight-color:transparent]"
+                style={{ marginTop: 14, padding: "6px 20px", ...LINE_13, color: C.red, opacity: !isOnline || cancelling ? 0.5 : 1 }}
+                data-pw="rdb-cancel"
+              >
+                {translateFunction("Cancel payment")}
+              </button>
+            )}
+            {!isOpen && (
+              <MainAnswer mt={28} answer={{ label: translateFunction("Close"), onPress: onClose, testId: "rdb-end-close" }} />
+            )}
+          </>
+        )}
       </div>
-    </React.Fragment>,
-    document.body,
+    </Sheet>
+  );
+}
+
+/** The QR's side: the size the old screen drew, easy to scan from a second phone. */
+const QR = 200;
+
+/** Over the checkout's sheets (50) and the cart lock's question (ASK_Z, 60). */
+const PAY_Z = 65;
+
+/** The highest the sheet's top goes; it is as tall as its content (`keepHeight`). */
+const SHEET_TOP = 90;
+
+const LINE_13 = { fontSize: 13, lineHeight: `${lineBox(13)}px` } as const;
+const LINE_14 = { fontSize: 14, lineHeight: `${lineBox(14)}px` } as const;
+
+/** While the payment request is made: the title, the amount, the QR and the code, as grey boxes. */
+function PaymentSkeleton() {
+  const bar = (width: number | string, height: number, mt: number, radius = 6) => (
+    <div className="shrink-0 animate-pulse" style={{ marginTop: mt, width, height, borderRadius: radius, background: "#F0F0F0" }} />
+  );
+  return (
+    <div className="flex flex-col items-center w-full" data-pw="rdb-skeleton">
+      {bar(190, 18, 26)}
+      {bar(90, 13, 13)}
+      {bar(130, 24, 8)}
+      {bar(QR + 32, QR + 32, 18, 15)}
+      {bar("100%", 60, 38, 15)}
+    </div>
+  );
+}
+
+/** A way out to rdb: 45 tall, the sheets' button shape; the main one dark, the other one light. */
+function PayLink({
+  href,
+  off,
+  main = false,
+  newTab = false,
+  testId,
+  children,
+}: {
+  href: string;
+  off: boolean;
+  main?: boolean;
+  newTab?: boolean;
+  testId: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <a
+      href={href}
+      target={newTab ? "_blank" : undefined}
+      rel={newTab ? "noopener noreferrer" : undefined}
+      aria-disabled={off || undefined}
+      data-pw={testId}
+      className="flex flex-1 items-center justify-center text-center font-normal active:opacity-80 [-webkit-tap-highlight-color:transparent]"
+      style={{
+        minHeight: 45,
+        paddingInline: 10,
+        borderRadius: "22.5px 22.5px 14px 14px",
+        background: main ? C.ink : C.field,
+        color: main ? C.white : C.ink,
+        ...(off ? { opacity: 0.5, pointerEvents: "none" as const } : undefined),
+        ...LINE_13,
+      }}
+    >
+      {children}
+    </a>
   );
 }

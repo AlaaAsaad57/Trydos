@@ -317,7 +317,8 @@ export function AddressLines({
     >
       <span
         className="flex items-center shrink-0"
-        style={{ marginTop: 12, height: 15 }}
+        // The card's marks lie over the row's end (70 px).
+        style={{ marginTop: 12, height: 15, paddingInlineEnd: 70 }}
       >
         <span
           className="font-medium whitespace-nowrap"
@@ -326,6 +327,16 @@ export function AddressLines({
           {address.title}
         </span>
         {mark && <Icon name="mapTiny" ml={12} />}
+        {/* Who takes the package. The file has no place for it: on the title's row, in grey. */}
+        {(address.recipient || address.phone) && (
+          <span
+            data-pw="demo-address-contact"
+            className="font-normal truncate"
+            style={{ marginInlineStart: 12, fontSize: 11, color: color === C.ink ? C.grey : color }}
+          >
+            <bdi>{address.recipient}</bdi> <bdi>{address.phone && `+${address.phone.replace(/^\+/, "")}`}</bdi>
+          </span>
+        )}
       </span>
       <Txt
         mt={gapTo(12 + 15, 45, 12)}

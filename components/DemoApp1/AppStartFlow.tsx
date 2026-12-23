@@ -10,6 +10,7 @@ import { isCrawlerAgent } from "utils/botAgent";
 import type { DemoDictionary, DemoKey } from "../DemoApp/demoKeys";
 import { appBarShrink } from "./appBarShrink";
 import { countryFlag } from "./countryFlag";
+import { Rich } from "./screens/ListingParts";
 import { NavCtx, type DemoNav } from "./screenNav";
 import StartCover from "./StartCover";
 import { restorePage } from "./restorePage";
@@ -239,6 +240,7 @@ export default function AppStartFlow({
   const listed = orderedCodes(countries);
   const pair = readChanged(changed, listed);
   // The two countries of a change keep the design's order, as all rows do.
+  const nameOf = (iso: string) => rows.find((row) => row.id === iso)?.name ?? iso.toUpperCase();
   const shownCodes = pair ? listed.filter((iso) => pair.includes(iso)) : listed;
   const rows: RowCountry[] = shownCodes.map((iso) => ({
     id: iso,
@@ -296,6 +298,14 @@ export default function AppStartFlow({
             countries={rows}
             initial={initial}
             only={pair}
+            note={
+              pair && (
+                <Rich
+                  text={t("You previously visited from <m>{from}</m> but now accessing from <m>{to}</m>")}
+                  values={{ from: nameOf(pair[1]), to: nameOf(pair[0]) }}
+                />
+              )
+            }
             failed={loadFailed}
             onRetry={onRetry}
             onDone={(iso) => {

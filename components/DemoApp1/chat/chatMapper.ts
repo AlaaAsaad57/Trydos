@@ -60,7 +60,22 @@ export type MapContext = {
   chatName?: (chat: Channel) => string;
   /** The call message that rings or runs now, if any: it is not missed. */
   liveCallId?: string | number | null;
+  /** The chat backend's clock, for "Online" and "Last seen". */
+  serverTime?: string | number | Date | null;
 };
+
+/** The other person is "Online" when they were on the app in the last 5 minutes (the old header's rule). */
+const ONLINE_MS = 5 * 60 * 1000;
+
+/**
+ * The words a chat writes to Firebase while someone is busy in it. They stay
+ * English there: every client, the mobile app too, reads the same value.
+ */
+export const BUSY_WORDS = { typing: "Typing...", recording: "Recording...", sendingFile: "Sending file..." } as const;
+
+/** Is this the chat of an order with its delivery worker? */
+export const isOrderChat = (chat: Channel) =>
+  !!chat.order_chat_participant_id || !!(chat as Channel & { isPrivate?: unknown }).isPrivate;
 
 /** The call card widths of the design (`– 44`), by tone. */
 const CALL_CARD_WIDTH = { missed: 195, incoming: 213, outgoing: 217 } as const;
@@ -119,8 +134,9 @@ export function unreadOf(chat: Channel, myId: string | number): number {
   return Math.max(unwatched.length, chat.marked_unread ? 1 : 0);
 }
 
-/** The ticks of a message I sent, from the other member's status. */
+/** The ticks of a message I sent, from the other member's status. A clock until the chat backend has it. */
 export function statusOf(m: Message, myId: string | number): Status {
+  if (m.mid) return "sending";
   const theirs = m.message_status?.find((s) => !sameId(s.user_id, myId));
   if (theirs?.is_watched === true && theirs.watched_at) return "read";
   if (theirs?.is_received === 1 && theirs.received_at) return "delivered";
@@ -173,6 +189,7 @@ export function toMessage(
       tag.user_ids?.some((u) => sameId(u, ctx.myId)) &&
       CHAT_LABELS.some((label) => label.id === tag.tag),
   )?.tag;
+  const parent = m.parent_message;
   const remindAt = m.reminder?.remind_at ? timeOf(m.reminder.remind_at) : NaN;
   const base = {
     id,
@@ -181,6 +198,7 @@ export function toMessage(
     ...(Number.isNaN(remindAt) ? {} : { reminderAt: remindAt }),
     ...(pending ? { pending: true } : {}),
     ...(m.is_forward === 1 ? { forwarded: true } : {}),
+    ...(parent ? { replyTo: { id: String(parent.id), text: wordsOf(parent, ctx.words) } } : {}),
   };
   const status = own ? statusOf(m, ctx.myId) : undefined;
   const file = fileOf(m);
@@ -211,14 +229,12 @@ export function toMessage(
 
   switch (m.message_type?.name) {
     case "TextMessage": {
-      const parent = m.parent_message;
       return {
         ...base,
         kind: "text",
         side,
         text: contentOf(m),
         status,
-        ...(parent ? { replyTo: { id: String(parent.id), text: wordsOf(parent, ctx.words) } } : {}),
         ...(answered.has(id) ? { repliedTo: true } : {}),
         ...(m.is_edited === 1 ? { edited: true } : {}),
       };
@@ -300,10 +316,13 @@ export function toContact(chat: Channel, ctx: MapContext): Contact {
   const name = (ctx.chatName ?? getChatName)(chat) ?? "";
   // The other member's photo only, as the old row (`getChatPhoto`).
   const photo = peer?.user?.photo_path;
+  // A delivery worker's number is never shown, and the worker is a contact of
+  // their own: the same person may also be in a normal chat, with a number.
+  const worker = isOrderChat(chat);
   return {
-    id: String(peer?.user_id ?? `chat-${chat.id}`),
+    id: worker ? `order-${chat.id}` : String(peer?.user_id ?? `chat-${chat.id}`),
     name,
-    phone: peer?.user?.mobile_phone ?? chat.mobile_phone ?? "",
+    phone: worker ? "" : (peer?.user?.mobile_phone ?? chat.mobile_phone ?? ""),
     ...(photo ? { photo: GetImageUrl(photo) } : {}),
     initials: initialsOf(name),
   };
@@ -316,8 +335,12 @@ export function toThread(chat: Channel, ctx: MapContext): ChatThread {
   const peer = peerOf(chat, ctx.myId);
   // Pin and mute live on my own member row, not on the chat (store/chat/reducer.ts).
   const mine = chat.channel_members?.find((m) => sameId(m.user_id, ctx.myId));
-  // The typing words the old chat writes to Firebase; "null" is none.
-  const typing = (chat as Channel & { status?: unknown }).status;
+  // The busy words the chat writes to Firebase; "null" is none. An older
+  // client keeps a date in the same place, which is no busy word.
+  const busy = (chat as Channel & { status?: unknown }).status;
+  const seenAt = chat.activeDate ? timeOf(chat.activeDate) : NaN;
+  const serverNow = ctx.serverTime ? timeOf(ctx.serverTime) : Date.now();
+  const blocked = !!chat.channel_members?.some((m) => m.is_blocked === 1);
   const mark: DeliveryMark | undefined =
     last && !isDeleted(last) && !isCall(last) && sameId(last.sender_user_id, ctx.myId)
       ? statusOf(last, ctx.myId)
@@ -326,13 +349,22 @@ export function toThread(chat: Channel, ctx: MapContext): ChatThread {
     id: String(chat.id),
     contact: toContact(chat, ctx).id,
     unread: unreadOf(chat, ctx.myId),
-    ...(typeof typing === "string" && typing && typing !== "null" ? { typingNow: true } : {}),
+    ...(busy === BUSY_WORDS.typing ? { typingNow: true } : {}),
+    ...(busy === BUSY_WORDS.recording ? { doing: "recording" as const } : {}),
+    ...(busy === BUSY_WORDS.sendingFile ? { doing: "sendingFile" as const } : {}),
+    ...(Number.isNaN(seenAt) || blocked
+      ? {}
+      : {
+          presence:
+            serverNow - seenAt <= ONLINE_MS ? ("online" as const) : { seen: (ctx.rowTime ?? showDate)(chat.activeDate) },
+        }),
+    ...(isOrderChat(chat) ? { orderChat: true } : {}),
     ...(mark ? { mark } : {}),
     ...(Number(mine?.pin) === 1 ? { pinned: true } : {}),
     ...(Number(mine?.mute) === 1 ? { muted: true } : {}),
     ...(chat.is_archived === 1 ? { archived: true } : {}),
     ...(peer?.is_blocked === 1 ? { blocked: true } : {}),
-    ...(chat.channel_members?.some((m) => m.is_blocked === 1) ? { blockedEitherWay: true } : {}),
+    ...(blocked ? { blockedEitherWay: true } : {}),
     preview: last ? wordsOf(last, ctx.words) : "",
     time: last ? (ctx.rowTime ?? showDate)(last.created_at) : "",
     lastAt: last ? timeOf(last.created_at) : timeOf(chat.updated_at) || 0,

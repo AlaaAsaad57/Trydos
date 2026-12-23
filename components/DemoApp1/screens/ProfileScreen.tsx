@@ -1,5 +1,6 @@
 "use client";
 
+import DeliveryDot from "../DeliveryDot";
 import type { DemoKey } from "../../DemoApp/demoKeys";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { animate, motion, useMotionValue } from "framer-motion";
@@ -128,9 +129,10 @@ export default function ProfileScreen() {
   const address = profile.defaultAddress;
   const [toast, showToast] = useToast();
   const [sellerFormOpen, setSellerFormOpen] = useState(false);
-  // A verified shopper does not see "Unverified account" (S4-6).
+  // A verified shopper does not see "Unverified account" (S4-6), unless the
+  // chat or the stories account is missing: a new verify brings it back.
   const promos = PROMOS.filter(
-    (promo) => !(promo.icon === "verifiedDark" && profile.phoneVerified),
+    (promo) => !(promo.icon === "verifiedDark" && profile.phoneVerified && !profile.sessionMissing),
   );
 
   const shareApp = () => {
@@ -387,7 +389,7 @@ export default function ProfileScreen() {
             data-pw={`demo-profile-${card.icon}`}
             onClick={card.open}
             whileTap={{ scale: 0.98 }}
-            className="flex flex-col cursor-pointer text-start"
+            className="relative flex flex-col cursor-pointer text-start"
             style={{
               flex: "1 1 0",
               minWidth: 0,
@@ -398,6 +400,7 @@ export default function ProfileScreen() {
             }}
           >
             <Icon name={card.icon} />
+            {card.icon === "orders" && <DeliveryDot style={{ top: 10, insetInlineEnd: 10 }} />}
             {/* Baselines 61 and 81 in the card. */}
             <Txt mt={gapTo(12 + 30, 61, 13)} size={13} weight="medium">
               {t(card.title)}

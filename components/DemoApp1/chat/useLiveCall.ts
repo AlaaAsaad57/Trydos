@@ -12,7 +12,8 @@ import { useAppStore } from "store";
 import { RefuseCall } from "store/chat/callActions";
 import { AGORA_APP_ID } from "utils/agoraConfig";
 import { fetchData } from "utils/fetchData";
-import { getUserChat, LogError } from "utils/functions";
+import { getUserChat, LogError, translateFunction } from "utils/functions";
+import { showErrorNotification } from "store/notifications/reducer";
 import { REQUESTS_DATA } from "utils/Requests";
 import { CALL_END_DURATION_MINUTES } from "components/callDurationConstants";
 import type { CallPhase } from "./CallFace";
@@ -131,6 +132,9 @@ export function useLiveCall({ token, video, channel }: { token: string; video: b
         setPhase((p) => (p === "calling" ? "ringing" : p));
       } catch (error) {
         fail("joining the call failed", error);
+        // The page closes with the call, so the words go over the next one.
+        if (!gone && !r.ended)
+          showErrorNotification(translateFunction("The call could not start. Check your microphone and camera, then try again."));
         void endRef.current();
       }
     })();

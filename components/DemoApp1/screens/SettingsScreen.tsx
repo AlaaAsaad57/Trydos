@@ -37,8 +37,8 @@ export default function SettingsScreen() {
   const router = useRouter();
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [country, language] = locale.split("-");
-  const openPage = (name: string) => {
-    const href = `/${locale}/settings/${name}`;
+  const openPage = (name: string) => openHref(`/${locale}/settings/${name}`);
+  const openHref = (href: string) => {
     slideToPage(href, () => router.push(href));
   };
 
@@ -65,6 +65,12 @@ export default function SettingsScreen() {
       icon: "/icons/Heart.svg",
       label: t("My Checklist"),
       onClick: () => openPage("checklist"),
+    },
+    {
+      id: "compare",
+      icon: "/icons/CompareIcon.svg",
+      label: t("Compare"),
+      onClick: () => openHref(`/${locale}/compare`),
     },
     {
       id: "country",

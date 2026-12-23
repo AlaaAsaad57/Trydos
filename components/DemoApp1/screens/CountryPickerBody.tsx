@@ -84,6 +84,7 @@ export default function CountryPickerBody({
   only = null,
   failed = false,
   onRetry,
+  note,
   onDone,
 }: {
   /** The rows, in their order. An empty list draws skeleton rows. */
@@ -95,6 +96,8 @@ export default function CountryPickerBody({
   /** The list could not be read: the rows give way to the message and a retry. */
   failed?: boolean;
   onRetry?: () => void;
+  /** A line above the rows (the country changed since the last visit). Not in the file. */
+  note?: React.ReactNode;
   /** Called once, HOLD_MS after a country is chosen. */
   onDone: (country: string) => void;
 }) {
@@ -122,7 +125,8 @@ export default function CountryPickerBody({
   };
 
   const chosen = picked ?? initial;
-  const rowsTop = 594 - (MAP.y + MAP.h);
+  // The note sits in the room above the rows, and pushes them down by its own height.
+  const rowsTop = note ? 12 : 594 - (MAP.y + MAP.h);
 
   return (
     <div
@@ -139,6 +143,15 @@ export default function CountryPickerBody({
         mt={MAP.y - LOGO_END}
       />
 
+      {note && (
+        <p
+          data-pw="country-changed-note"
+          className="m-0 text-center font-normal"
+          style={{ marginTop: 8, paddingInline: 30, fontSize: 13, lineHeight: "18px", color: C.grey }}
+        >
+          {note}
+        </p>
+      )}
       <div
         role="group"
         aria-label={t("Select Your Region")}

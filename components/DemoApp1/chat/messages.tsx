@@ -55,6 +55,26 @@ export const SPACED = { letterSpacing: "0.012em" } as const;
  * white tick (sent) and then two (delivered), as the chat rows do.
  */
 export function Mark({ status = "read" }: { status?: Status }) {
+  // Not on the chat backend yet: a small clock, never a tick (no XD board).
+  if (status === "sending")
+    return (
+      <span data-pw="demo-chat-mark" data-status={status}>
+        <svg
+          viewBox="0 0 10 10"
+          width={8}
+          height={8}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={1.2}
+          strokeLinecap="round"
+          aria-hidden="true"
+          className="inline-block align-baseline"
+        >
+          <circle cx="5" cy="5" r="4.2" />
+          <path d="M5 2.8V5l1.5 1" />
+        </svg>{" "}
+      </span>
+    );
   return (
     <span
       data-pw="demo-chat-mark"
@@ -272,20 +292,34 @@ export function PhotoMessage({
   time,
   status,
   open = false,
+  forwarded = false,
+  stamp = false,
+  onView,
+  t,
 }: {
   side: Side;
   src: string;
   time: string;
   status?: Status;
   open?: boolean;
+  /** The forwarded mark, at the picture's top. */
+  forwarded?: boolean;
+  /** The time also on a photo that came in (the real chat; the board draws none). */
+  stamp?: boolean;
+  /** A tap shows the photo on the whole screen. */
+  onView?: () => void;
+  t: (key: DemoKey) => string;
 }) {
   const inn = side === "in";
   const lift = liftOf(open, inn);
+  const tap = useTap(() => onView?.());
   return (
     <motion.div
       animate={lift.animate}
       transition={lift.transition}
-      className="relative shrink min-w-0 overflow-hidden select-none"
+      data-pw={`demo-chat-photo-${side}`}
+      className={`relative shrink min-w-0 overflow-hidden select-none ${onView ? "cursor-pointer" : ""}`}
+      {...(onView ? tap : {})}
       style={{
         ...lift.style,
         marginInlineStart: inn ? 3 : undefined,
@@ -303,23 +337,8 @@ export function PhotoMessage({
         className="absolute inset-0 w-full h-full object-cover"
       />
       <Edge color={inn ? C.purple : CHAT.sent} radius={inn ? BUBBLE_RADIUS.in : BUBBLE_RADIUS.out} />
-      {!inn && (
-        <span
-          className="absolute flex items-start"
-          style={{
-            insetInlineEnd: 14,
-            bottom: 8,
-            padding: "1px 6px",
-            borderRadius: 8,
-            background: "rgba(0,0,0,0.35)",
-          }}
-        >
-          <Txt size={9} color={C.white}>
-            <Mark status={status} />
-            {time}
-          </Txt>
-        </span>
-      )}
+      {forwarded && <ForwardedPill t={t} />}
+      {(!inn || stamp) && <PictureTime time={time} status={status} mine={!inn} />}
     </motion.div>
   );
 }
@@ -334,8 +353,24 @@ export const clock = (sec: number) =>
 /** The voice or video message playing now, so starting one stops the other. */
 let playingNow: HTMLMediaElement | null = null;
 
+/** "Forwarded" in the time's dark pill, at a picture's top (no XD board). */
+export function ForwardedPill({ t }: { t: (key: DemoKey) => string }) {
+  return (
+    <span
+      data-pw="demo-chat-forwarded"
+      className="absolute flex items-center pointer-events-none"
+      style={{ insetInlineStart: 14, top: 8, padding: "1px 6px", gap: 4, borderRadius: 8, background: "rgba(0,0,0,0.35)" }}
+    >
+      <XdIcon name="forwardMark" size={9} />
+      <Txt size={9} color={C.white}>
+        {t("Forwarded")}
+      </Txt>
+    </span>
+  );
+}
+
 /** My ticks and the time in the dark pill at a picture's bottom right, as the sent photo has it. */
-function PictureTime({ time, status }: { time: string; status?: Status }) {
+function PictureTime({ time, status, mine }: { time: string; status?: Status; mine: boolean }) {
   return (
     <span
       className="absolute flex items-start pointer-events-none"
@@ -348,7 +383,7 @@ function PictureTime({ time, status }: { time: string; status?: Status }) {
       }}
     >
       <Txt size={9} color={C.white}>
-        <Mark status={status} />
+        {mine && <Mark status={status} />}
         {time}
       </Txt>
     </span>
@@ -395,6 +430,9 @@ export function VideoMessage({
   time,
   status,
   open = false,
+  forwarded = false,
+  stamp = false,
+  onView,
   t,
 }: {
   side: Side;
@@ -403,6 +441,11 @@ export function VideoMessage({
   time: string;
   status?: Status;
   open?: boolean;
+  forwarded?: boolean;
+  /** The time also on a video that came in (the real chat; the board draws none). */
+  stamp?: boolean;
+  /** The mark at the top end shows the video on the whole screen. */
+  onView?: () => void;
   t: (key: DemoKey) => string;
 }) {
   const inn = side === "in";
@@ -410,6 +453,9 @@ export function VideoMessage({
   const video = useRef<HTMLVideoElement>(null);
   const [playing, setPlaying] = useState(false);
   const [length, setLength] = useState(seconds);
+  // Only the decoder can say: an H.264 .mov plays and an HEVC .mov may not,
+  // and both have the same name. A video it refuses is offered as a download.
+  const [cannotPlay, setCannotPlay] = useState(false);
 
   useEffect(() => {
     const v = video.current;
@@ -437,6 +483,7 @@ export function VideoMessage({
 
   const toggle = () => {
     const v = video.current;
+    if (cannotPlay) return void downloadFile(src);
     if (!v) return;
     if (!v.paused) {
       v.pause();
@@ -473,15 +520,45 @@ export function VideoMessage({
         src={src}
         playsInline
         preload="metadata"
+        onError={() => setCannotPlay(true)}
         className="absolute inset-0 w-full h-full object-cover"
       />
       <Edge color={inn ? C.purple : CHAT.sent} radius={inn ? BUBBLE_RADIUS.in : BUBBLE_RADIUS.out} />
+      {forwarded && <ForwardedPill t={t} />}
+      {onView && !cannotPlay && (
+        <button
+          type="button"
+          data-pw={`demo-chat-video-view-${side}`}
+          aria-label={t("Full screen")}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            video.current?.pause();
+            onView();
+          }}
+          className="absolute flex items-center justify-center cursor-pointer active:opacity-60"
+          style={{ insetInlineEnd: 4, top: 0, width: 40, height: 40 }}
+        >
+          <svg viewBox="0 0 16 16" width={14} height={14} fill="none" stroke={C.white} strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M10 2h4v4M14 2 9.5 6.5M6 14H2v-4M2 14l4.5-4.5" />
+          </svg>
+        </button>
+      )}
+      {cannotPlay && (
+        <span
+          data-pw={`demo-chat-video-cannot-play-${side}`}
+          className="absolute text-center pointer-events-none"
+          style={{ insetInline: 20, top: "calc(50% + 36px)", fontSize: 11, lineHeight: "15px", color: C.white }}
+        >
+          {t("This video cannot play here. Tap to download it.")}
+        </span>
+      )}
       <AnimatePresence initial={false}>
         {!playing && (
           <motion.span
             key="play"
             data-pw={`demo-chat-video-play-${side}`}
-            aria-label={t("Play")}
+            aria-label={t(cannotPlay ? "Download" : "Play")}
             role="img"
             className="absolute flex items-center justify-center"
             initial={{ opacity: 0, scale: 0.6 }}
@@ -500,7 +577,13 @@ export function VideoMessage({
               boxShadow: "0 2px 8px rgba(0,0,0,0.25)",
             }}
           >
-            <XdIcon name={inn ? "playPurple" : "playMagenta"} style={{ marginLeft: 3 }} />
+            {cannotPlay ? (
+              <svg viewBox="0 0 24 24" width={24} height={24} fill="none" stroke={inn ? C.purple : CHAT.sent} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14" />
+              </svg>
+            ) : (
+              <XdIcon name={inn ? "playPurple" : "playMagenta"} style={{ marginLeft: 3 }} />
+            )}
           </motion.span>
         )}
       </AnimatePresence>
@@ -519,7 +602,7 @@ export function VideoMessage({
           {clock(length)}
         </Txt>
       </span>
-      {!inn && <PictureTime time={time} status={status} />}
+      {(!inn || stamp) && <PictureTime time={time} status={status} mine={!inn} />}
     </motion.div>
   );
 }
@@ -589,7 +672,7 @@ export function FileMessage({
       >
         <Txt size={11} color={C.inkSoft} className="grow whitespace-nowrap" style={SPACED}>
           {/* The chat backend sends no size (A-8: the size is left out). */}
-          {[m.bytes === undefined ? null : fileSize(m.bytes), kind].filter(Boolean).join(" · ")}
+          {[m.bytes === undefined ? null : fileSize(m.bytes), kind, m.forwarded ? t("Forwarded") : null].filter(Boolean).join(" · ")}
         </Txt>
         <Txt size={9} ml={10} mt={textTop(40, 9) - textTop(39, 11)} className="whitespace-nowrap">
           {!inn && <Mark status={m.status} />}
@@ -771,8 +854,10 @@ export function ProductCard({
   message: m,
   open = false,
   locale,
+  t,
 }: {
   message: ProductMessageData;
+  t: (key: DemoKey) => string;
   open?: boolean;
   /** The page's locale segment ("sy-en"), for the product page's path. */
   locale: string;
@@ -813,6 +898,7 @@ export function ProductCard({
             className="absolute inset-0 w-full h-full object-cover pointer-events-none"
           />
         )}
+        {m.forwarded && <ForwardedPill t={t} />}
       </span>
       <span className="flex items-start w-full" style={{ padding: `${textTop(21, 13) - 4}px 12px 8px 12px` }}>
         <span className="flex flex-col grow min-w-0">
@@ -937,22 +1023,27 @@ function PauseMark({ color }: { color: string }) {
 export function VoiceMessage({
   side,
   src,
-  seconds: total,
+  seconds: given,
   time,
   status,
   open = false,
+  forwarded = false,
   t,
 }: {
   side: Side;
   /** Where the sound is. */
   src?: string;
+  /** How long it is; 0 when the chat backend did not say, and the sound's own length is read. */
   seconds: number;
   time: string;
   status?: Status;
   open?: boolean;
+  forwarded?: boolean;
   t: (key: DemoKey) => string;
 }) {
   const inn = side === "in";
+  const [read, setRead] = useState(0);
+  const total = given > 0 ? given : read;
   const tint = inn ? C.purple : CHAT.sent;
   const label = inn ? C.purple : "#8C01E5";
   const restHead = inn ? 48.5 : 52.2;
@@ -963,12 +1054,37 @@ export function VoiceMessage({
   /** Where the finger holds the playhead, in px from the waves' left edge. */
   const [drag, setDrag] = useState<number | null>(null);
 
+  // The sound's own length, when the message came with none. A recording the
+  // browser made has no length in its head (`Infinity`) until it is read to
+  // its end, so the playhead goes there once and comes back.
+  useEffect(() => {
+    const a = audio.current;
+    if (!a || given > 0) return;
+    const known = () => {
+      if (!Number.isFinite(a.duration) || a.duration <= 0) return;
+      a.removeEventListener("durationchange", known);
+      if (a.currentTime > 0 && a.paused) a.currentTime = 0;
+      setRead(a.duration);
+    };
+    const onMeta = () => {
+      if (a.duration !== Infinity) return known();
+      a.addEventListener("durationchange", known);
+      a.currentTime = 1e101;
+    };
+    a.addEventListener("loadedmetadata", onMeta);
+    if (a.readyState >= 1) onMeta();
+    return () => {
+      a.removeEventListener("loadedmetadata", onMeta);
+      a.removeEventListener("durationchange", known);
+    };
+  }, [given]);
+
   useEffect(() => {
     const a = audio.current;
     if (!a) return;
     // While it plays, the frame loop below keeps the time.
     const onTime = () => {
-      if (a.paused) setSeconds(Math.min(total, a.currentTime));
+      if (a.paused && total > 0) setSeconds(Math.min(total, a.currentTime));
     };
     // The audio says when it stops, also when another message stops it.
     const onStop = () => {
@@ -1008,11 +1124,11 @@ export function VoiceMessage({
     if (!playing || dragging || !a) return;
     let frame = 0;
     const tick = () => {
-      if (a.currentTime >= total) {
+      if (total > 0 && a.currentTime >= total) {
         a.pause();
         return;
       }
-      const x = Math.min(WAVES_W, (a.currentTime / total) * WAVES_W);
+      const x = total > 0 ? Math.min(WAVES_W, (a.currentTime / total) * WAVES_W) : 0;
       headX.set(x);
       fillX.set(x);
       setSeconds((s) =>
@@ -1046,7 +1162,7 @@ export function VoiceMessage({
     whenReady(() => {
       // A finished message starts over; a paused or moved one goes on from
       // its playhead (the start, on the first play).
-      if (a.ended || a.currentTime >= total - 0.05) a.currentTime = 0;
+      if (a.ended || (total > 0 && a.currentTime >= total - 0.05)) a.currentTime = 0;
       setStarted(true);
       void a.play().catch(() => setPlaying(false));
     });
@@ -1059,6 +1175,7 @@ export function VoiceMessage({
     return Math.min(WAVES_W, Math.max(0, x));
   };
   const seek = (x: number) => {
+    if (!(total > 0)) return;
     setStarted(true);
     setSeconds((x / WAVES_W) * total);
     whenReady(() => {
@@ -1093,7 +1210,7 @@ export function VoiceMessage({
   // Where the sound stands, in px from the waves' left edge.
   const head =
     drag ??
-    (started ? Math.min(WAVES_W, (seconds / total) * WAVES_W) : restHead);
+    (started && total > 0 ? Math.min(WAVES_W, (seconds / total) * WAVES_W) : restHead);
   // At rest the whole first wave is coloured, as the file draws it.
   const coloured = started || drag !== null ? head : 51.72;
   // Out of the frame loop (at rest, paused, a finger on it), the playhead
@@ -1109,6 +1226,7 @@ export function VoiceMessage({
       : started
         ? clock(seconds)
         : clock(total);
+  const title = forwarded ? `${t("voice message")} · ${t("Forwarded")}` : t("voice message");
   const waves = (name: XdIconName) =>
     [0, 1, 2, 3, 4].map((i) => <XdIcon key={i} name={name} />);
   const lift = liftOf(open, inn);
@@ -1129,13 +1247,13 @@ export function VoiceMessage({
             <Dot color={C.purple} ml={5} />
             <XdIcon name="voiceMarkPurple" style={{ marginInlineStart: 3 }} />
             <Txt size={13} color={label} ml={4} style={SPACED}>
-              {t("voice message")}
+              {title}
             </Txt>
           </>
         ) : (
           <>
             <Txt size={13} color={label} style={SPACED}>
-              {t("voice message")}
+              {title}
             </Txt>
             <XdIcon name="voiceMarkMagenta" style={{ marginInlineStart: 4 }} />
             <Dot color={CHAT.sentDot} ml={3} mr={5} />
@@ -1149,7 +1267,7 @@ export function VoiceMessage({
         className={`flex items-start w-full shrink-0 ${inn ? "" : "justify-end"}`}
         style={{ marginTop: 18, height: 57 }}
       >
-        <audio ref={audio} src={src || undefined} preload="none" />
+        <audio ref={audio} src={src || undefined} preload={given > 0 ? "none" : "metadata"} />
         <button
           type="button"
           data-pw={`demo-chat-voice-play-${side}`}

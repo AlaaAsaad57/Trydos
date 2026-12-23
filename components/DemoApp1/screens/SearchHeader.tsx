@@ -4,6 +4,7 @@ import React from "react";
 import { motion } from "framer-motion";
 import { C, fill } from "../demo1Layout";
 import { Icon, Stroke } from "../ui";
+import XdIcon from "../../DemoApp/XdIcon";
 import { XD_ICON_SIZE } from "../../DemoApp/xdIcons";
 import { TRAVEL } from "../barMotion";
 
@@ -41,6 +42,7 @@ export function SearchHeader({
   chips,
   picked,
   onPick,
+  onClear,
 }: {
   placeholder: string;
   value: string;
@@ -52,6 +54,8 @@ export function SearchHeader({
   chips: string[];
   picked: number;
   onPick?: (index: number) => void;
+  /** Empties the field. With it, an X shows after the text while there is some. Not in the file. */
+  onClear?: { label: string; press: () => void };
 }) {
   return (
     <header
@@ -84,6 +88,7 @@ export function SearchHeader({
             flex: "1 1 0",
             minWidth: 0,
             height: 24,
+            paddingInlineEnd: onClear && value !== "" ? 34 : undefined,
           }}
         >
           {ghost && (
@@ -109,7 +114,7 @@ export function SearchHeader({
             onKeyDown={onKeyDown}
             placeholder={placeholder}
             aria-label={placeholder}
-            className="relative block w-full bg-transparent outline-none font-normal placeholder:text-[#8D8D8D]"
+            className="relative block w-full bg-transparent outline-none [&::-webkit-search-cancel-button]:hidden font-normal placeholder:text-[#8D8D8D]"
             style={{
               height: 24,
               fontSize: 14,
@@ -120,6 +125,19 @@ export function SearchHeader({
             }}
           />
         </div>
+        {onClear && value !== "" && (
+          <button
+            type="button"
+            aria-label={onClear.label}
+            data-pw="demo-search-clear"
+            onClick={onClear.press}
+            className="flex items-center justify-center shrink-0 cursor-pointer active:opacity-60 [-webkit-tap-highlight-color:transparent]"
+            // 34 wide, laid over the text box's end, so voice and scan keep their places.
+            style={{ width: 34, height: 38, marginInlineStart: -34, zIndex: 1, background: C.field }}
+          >
+            <XdIcon name="productClose" />
+          </button>
+        )}
         {/* Voice at x 349.5 and scan at 387.5 on the artboard, 9.5 down. Scan
             keeps the file's 11.5 px to the field's right edge. */}
         <div

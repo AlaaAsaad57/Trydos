@@ -6,6 +6,7 @@ import RdbPinInputs from 'components/Login/Enhanced/ui/RdbPinInputs';
 import { getNumberLockRemaining } from 'utils/otpLocks';
 import { translateFunction } from 'utils/functions';
 import { authHeadingKey } from 'components/Login/Enhanced/authHeadings';
+import InfoTooltip from 'components/global/InfoTooltip';
 import AuthLogoSlot from './AuthLogoSlot';
 import { formatPhoneDigits } from 'components/Login/Enhanced/ui/RdbPhoneInput';
 import { XD, XD_LINE3_ICON_GAP, controlTop } from './authLayout';
@@ -234,7 +235,11 @@ export default function NewEnterPinScreen({
                         ? translate("Didn’t you receive a code?")
                         : `${translate('resend after -')} ${formatTime(timeLeft)}`}
                 </span>
-                <div className="w-xd-15 h-xd-15 shrink-0">
+                <InfoTooltip
+                    className="w-xd-15 h-xd-15 shrink-0"
+                    dataPw="sms-wait-help"
+                    message={translate('SMS delivery can take up to a minute. Check your network or request a new code.')}
+                >
                     <Image
                         src="/assets/icons/auth/info.svg"
                         alt=""
@@ -242,7 +247,7 @@ export default function NewEnterPinScreen({
                         height={15}
                         className="object-contain"
                     />
-                </div>
+                </InfoTooltip>
             </div>
 
             {canAskAgain && (

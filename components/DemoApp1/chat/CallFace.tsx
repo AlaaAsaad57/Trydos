@@ -1,7 +1,7 @@
 "use client";
 
 import type { DemoKey } from "../../DemoApp/demoKeys";
-import React from "react";
+import React, { useState } from "react";
 import XdIcon from "../../DemoApp/XdIcon";
 import type { XdIconName } from "../../DemoApp/xdIcons";
 import { CHAT } from "./chatTheme";
@@ -97,6 +97,12 @@ export default function CallFace({
     live: { icon: "callPhoneGreen", text: clock(seconds) },
   };
 
+  // A tap on the small picture swaps the two (both must be on).
+  const [swapped, setSwapped] = useState(false);
+  const canSwap = Boolean(remoteVideo && localVideo);
+  const big = swapped && canSwap ? localVideo : remoteVideo;
+  const small = swapped && canSwap ? remoteVideo : localVideo;
+
   const nameTop = sfTop(427, 20, 24);
   const phoneTop = sfTop(450, 14, 17);
   const stateTop = sfTop(559, 14, 17);
@@ -147,7 +153,7 @@ export default function CallFace({
     <ScreenPage testId="demo-call" bg={CHAT.callPage} scrollTop={STATUS_BAR} footer={footer}>
       {remoteVideo && (
         <div data-pw="demo-call-remote-video" className="fixed inset-0" style={{ zIndex: 0 }}>
-          {remoteVideo}
+          {big}
         </div>
       )}
       <div className="relative flex items-start w-full shrink-0" style={{ zIndex: 1 }}>
@@ -179,10 +185,18 @@ export default function CallFace({
       {localVideo && (
         <div
           data-pw="demo-call-local-video"
-          className="absolute overflow-hidden"
+          data-swapped={swapped && canSwap ? "true" : undefined}
+          role={canSwap ? "button" : undefined}
+          tabIndex={canSwap ? 0 : undefined}
+          aria-label={canSwap ? t("Swap the pictures") : undefined}
+          onClick={canSwap ? () => setSwapped((v) => !v) : undefined}
+          onKeyDown={(e) => {
+            if (canSwap && e.key === "Enter") setSwapped((v) => !v);
+          }}
+          className={`absolute overflow-hidden ${canSwap ? "cursor-pointer" : ""}`}
           style={{ top: 100, insetInlineEnd: 20, width: 100, height: 150, borderRadius: 12, zIndex: 1 }}
         >
-          {localVideo}
+          {small}
         </div>
       )}
 

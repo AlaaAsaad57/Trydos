@@ -54,8 +54,8 @@ export default function LiveCall({
         camera={video && call.camera}
         added={false}
         warning={warning}
-        remoteVideo={call.remoteVideo && <AgoraVideoPlayer videoTrack={call.remoteVideo} style={FILL} />}
-        localVideo={call.localVideo && <AgoraVideoPlayer videoTrack={call.localVideo} style={FILL} />}
+        remoteVideo={call.remoteVideo && <AgoraVideoPlayer key="theirs" videoTrack={call.remoteVideo} style={FILL} />}
+        localVideo={call.localVideo && <AgoraVideoPlayer key="mine" videoTrack={call.localVideo} style={FILL} />}
         onBack={() => void call.end()}
         onEnd={() => void call.end()}
         onMic={call.toggleMic}

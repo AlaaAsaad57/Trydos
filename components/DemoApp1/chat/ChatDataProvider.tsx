@@ -12,10 +12,12 @@ import { useAppStore } from "store";
 import {
   CancelMessageReminder,
   GetArchivedChats,
+  GetChatDetails,
   GetMyReminders,
   GetTaggedMessages,
   MEDIA_PAGE_SIZE,
   getMedia,
+  setLastSeen,
 } from "store/chat/actions";
 import { openMessageInChat } from "components/Chat/openMessageInChat";
 import { canPickContacts, syncPhoneContacts } from "components/Chat/contactsSync";
@@ -28,7 +30,9 @@ import { findChannel, runChatAction } from "./chatActions";
 import { CHAT_ID_PARAM, chatIdFrom, isChatScreen, isOneChatScreen } from "./chatPaths";
 import {
   forwardTo,
+  forwardToContact,
   openChatWith,
+  sayBusy,
   saveContact,
   sendAnyFile,
   sendMediaMessage,
@@ -38,11 +42,14 @@ import {
   sendVoiceNote,
 } from "./chatSend";
 import { toChatState, toInviteContact, toMessages, wordsOf, type MapWords } from "./chatMapper";
-import { loadMoreChats, loadOlderCalls, loadOlderMessages, type PageResult } from "./chatPaging";
+import { findInChat, loadMoreChats, loadOlderCalls, loadOlderMessages, type PageResult } from "./chatPaging";
 import { startCall } from "./chatCalls";
 import type { ChatAction } from "./chatModel";
 import { appScreenFromPath } from "../appScreenPaths";
 import { SCREEN_TRANSITION } from "../demo1Layout";
+
+/** How often my own "last seen" is saved while the chat is on, in ms (the old chat window's 5 minutes). */
+const LAST_SEEN_MS = 300_000;
 import { NavCtx } from "../screenNav";
 
 /**
@@ -101,6 +108,7 @@ export function ChatDataProvider({
   const accountPhone = useAppStore((s) => (s as { user?: { phone?: string } | null }).user?.phone);
   const country = useAppStore((s) => (s as { country?: string }).country);
   const chatsLoading = useAppStore((s) => s.chat_loading);
+  const serverTime = useAppStore((s) => s.Server_time);
   const liveCallId = useAppStore((s) => s.MessageActiveCall);
   const calling = useAppStore((s) => s.isCallIncoming || !!s.callInProgress);
   // Read so a language change draws the words again.
@@ -195,6 +203,15 @@ export function ChatDataProvider({
       params: { screen_name: GA_GLOBAL_SCREEN.CHAT_SCREEN, screen_path: window.location.pathname },
     });
     trackPosthog(CHAT_EVENTS.CHAT_OPENED);
+  }, [enabled, myId]);
+
+  // I am here: the other people see "Online", or when I was last seen.
+  useEffect(() => {
+    if (!enabled || !myId) return;
+    const save = () => void setLastSeen(myId);
+    save();
+    const timer = setInterval(save, LAST_SEEN_MS);
+    return () => clearInterval(timer);
   }, [enabled, myId]);
 
   /**
@@ -327,7 +344,7 @@ export function ChatDataProvider({
     videoCall: t("Video Call"),
   };
 
-  const ctx = { myId: myId ?? "", words, locale, liveCallId: calling ? liveCallId : null };
+  const ctx = { myId: myId ?? "", words, locale, liveCallId: calling ? liveCallId : null, serverTime };
   // Off a chat screen the chat is not mapped at all.
   const state = toChatState(
     enabled
@@ -378,6 +395,7 @@ export function ChatDataProvider({
   // A page at a time (step 4). The list asks for its next page near its end,
   // the conversation for older messages near its top.
   const paging: ChatPaging = {
+    loadingChats: enabled && !!chatsLoading && !(data?.length ?? 0),
     // The first page holds 10 chats; fewer means there is no other page.
     moreChats: enabled && !chatsDone && (data?.length ?? 0) >= 10,
     loadMoreChats: () => {
@@ -462,6 +480,18 @@ export function ChatDataProvider({
       });
     },
     ownPhone,
+    findInChat,
+    mediaCounts: async (chat) => {
+      await GetChatDetails(chat);
+      const held = findChannel(chat)?.message_counts;
+      return held
+        ? {
+            photos: Number(held.image_messages_count) || 0,
+            videos: Number(held.video_messages_count) || 0,
+            files: Number(held.file_messages_count) || 0,
+          }
+        : null;
+    },
     invites: enabled ? (book ?? []).flatMap((c) => toInviteContact(c, region, ownPhone) ?? []) : [],
     autoDownload: { read: getAutoDownloadMode, write: setAutoDownloadMode },
     media: async (chat, type, before) => {
@@ -486,6 +516,11 @@ export function ChatDataProvider({
     // No chat backend for a location message yet (CH-2, A-8).
     sendLocation: () => say(t("Soon available")),
     forward: forwardTo,
+    forwardToContact: (from, id, to) => {
+      const contact = freshContact(to);
+      const opened = contact ? forwardToContact(from, id, contact) : null;
+      if (opened) show(opened);
+    },
     newChat: (id) => {
       const contact = freshContact(id);
       if (!contact) return "";
@@ -495,6 +530,7 @@ export function ChatDataProvider({
     },
     addContact: saveContact,
     typing: (chat) => void sendTyping(chat),
+    recording: (chat, on) => void sayBusy(chat, on ? "recording" : null),
     notice,
     search,
     setSearch,

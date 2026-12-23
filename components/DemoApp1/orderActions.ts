@@ -272,6 +272,33 @@ export type ReturnDraft = {
   returnRequestProductId?: number;
 };
 
+/**
+ * The products a return confirmation sends (the old window's ReturnedItems):
+ * the line being returned now, then the lines already in a request that is
+ * still a draft, on every pack of the order.
+ */
+export function draftReturnLines(
+  packs: readonly Pack[],
+  returns: returnDetails | null,
+  draft: ReturnDraft | null,
+): { pack: Pack | undefined; line: Line; qty: number }[] {
+  const packOf = (lineId: number) =>
+    packs.find((pack) => pack.details?.some((line) => line.id === lineId));
+  const found: { pack: Pack | undefined; line: Line; qty: number }[] = [];
+  if (draft) found.push({ pack: packOf(draft.line.id), line: draft.line, qty: draft.qty });
+  returns?.return_requests_data?.forEach((request) => {
+    if (!isDraftReturnStatus(request?.status)) return;
+    request.order_details?.forEach((item) => {
+      if (!item.already_return || found.some((f) => f.line.id === item.detail_id)) return;
+      const pack = packOf(item.detail_id);
+      const line = pack?.details?.find((l) => l.id === item.detail_id);
+      if (line)
+        found.push({ pack, line, qty: Number(item.return_request_product_quantity || item.quantity) || 0 });
+    });
+  });
+  return found;
+}
+
 /** The request ids a confirmation sends (the old window's isThereAReturnedProduct). */
 export function returnIdsToConfirm(
   returns: returnDetails | null,

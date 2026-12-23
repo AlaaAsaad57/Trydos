@@ -102,6 +102,8 @@ export type OrderItemView = {
   qtyWord: string;
   /** The price, already in the order's currency. */
   price: string;
+  /** The price before the offer, crossed out before the price. */
+  was?: string;
   /** The currency's word after the price ("usd"). */
   currency: string;
   statusLabel: string;

@@ -10,6 +10,8 @@ const address = (countryIso: string): ProfileAddress => ({
   area: ["Main", "West", "Mazzeh", "Damascus"],
   countryIso,
   country: "",
+  recipient: "",
+  phone: "",
   detail: "",
   isDefault: true,
   raw: {},

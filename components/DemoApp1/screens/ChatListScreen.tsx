@@ -10,6 +10,8 @@ import { CHAT } from "../chat/chatTheme";
 import {
   archivedChats,
   contactOf,
+  freeContacts,
+  matchesPerson,
   orderedChats,
   searchableText,
   type CallKind,
@@ -41,9 +43,12 @@ import {
 } from "../demo1Layout";
 import { Icon, ScreenPage, Stroke, Txt } from "../ui";
 import { PlusIcon } from "../chat/chatIcons";
+import { Skeleton } from "components/Server/Skeleton";
+import AskSheet from "./AskSheet";
+import { PickRow } from "../chat/PickSheet";
 import { shareInvite } from "../chat/chatInvite";
 import InviteSheet from "../chat/InviteSheet";
-import NewChatSheet from "../chat/NewChatSheet";
+import NewChatSheet, { ContactFace } from "../chat/NewChatSheet";
 import Toast, { useToast } from "../chat/Toast";
 import { useHorizontalSwipe } from "../chat/useHorizontalSwipe";
 
@@ -107,6 +112,8 @@ function ChatList() {
   const [inviting, setInviting] = useState<InviteContact | null>(null);
   /** The "Archived" sheet is up. */
   const [showArchived, setShowArchived] = useState(false);
+  /** What the shopper is asked about before it goes: a chat, or a call of the log. */
+  const [deleting, setDeleting] = useState<{ chat: string; call?: string } | null>(null);
   const archived = archivedChats(state.chats);
   /** The row whose action cells show, if any. */
   const [openRow, setOpenRow] = useState<string | null>(null);
@@ -135,13 +142,17 @@ function ChatList() {
   const needle = query.trim().toLowerCase();
   // The field finds a chat by the contact's name, by what the row shows, or
   // by the words of any message in it.
-  const rows = orderedChats(state.chats).filter(
+  // In a search the archived chats come too.
+  const rows = (needle ? [...orderedChats(state.chats), ...archived] : orderedChats(state.chats)).filter(
     (chat) =>
-      !needle ||
-      contactOf(state, chat).name.toLowerCase().includes(needle) ||
+      matchesPerson(contactOf(state, chat), needle) ||
       (chat.preview ?? "").toLowerCase().includes(needle) ||
       chat.messages.some((m) => searchableText(m).toLowerCase().includes(needle)),
   );
+
+  // Then the people with no chat yet, and the phone-book people to invite.
+  const people = needle ? freeContacts(state.contacts, state.chats).filter((c) => matchesPerson(c, needle)) : [];
+  const strangers = needle ? (extras?.invites ?? []).filter((c) => matchesPerson(c, needle)) : [];
 
   /** Opens the chat with a contact — the one there is, or a new one — and goes to it. */
   const startChat = (contact: string) => {
@@ -172,12 +183,11 @@ function ChatList() {
         showToast(t(chat.muted ? "Unmuted" : "Muted"));
         return;
       case "Archive":
-        dispatch({ type: "archive", chat: chat.id });
-        showToast(t("Archived"));
+        dispatch({ type: chat.archived ? "unarchive" : "archive", chat: chat.id });
+        showToast(t(chat.archived ? "Unarchived" : "Archived"));
         return;
       case "Delete":
-        dispatch({ type: "deleteChat", chat: chat.id });
-        showToast(t("Deleted"));
+        setDeleting({ chat: chat.id });
         return;
     }
   };
@@ -350,6 +360,13 @@ function ChatList() {
                 onRest={() => setOpenRow((now) => (now === chat.id ? null : now))}
                 onOpen={() => openChat(chat)}
                 onAct={(label) => act(chat, label)}
+                // A cell says what its tap does now.
+                words={{
+                  ...(chat.unread > 0 ? { Unread: "Read" as const } : {}),
+                  ...(chat.pinned ? { Pin: "Unpin" as const } : {}),
+                  ...(chat.muted ? { Mute: "Unmute" as const } : {}),
+                  ...(chat.archived ? { Archive: "Unarchive" as const } : {}),
+                }}
                 t={t}
               >
                 <ChatRowFace
@@ -362,6 +379,25 @@ function ChatList() {
             </motion.div>
           ))}
         </AnimatePresence>
+        {people.map((contact) => (
+          <PickRow key={contact.id} testId={`demo-chat-found-contact-${contact.id}`} onClick={() => startChat(contact.id)}>
+            <ContactFace contact={contact} />
+          </PickRow>
+        ))}
+        {strangers.map((contact) => (
+          <PickRow key={contact.id} testId={`demo-chat-found-invite-${contact.id}`} onClick={() => invite(contact)}>
+            <ContactFace contact={contact} />
+            <Txt size={14} weight="medium" color={CHAT.callBlue} style={{ marginInlineEnd: 16 }}>
+              {translateFunction("Invite")}
+            </Txt>
+          </PickRow>
+        ))}
+        {needle && rows.length + people.length + strangers.length === 0 && (
+          <Txt center size={14} color={C.grey} mt={24} data-pw="demo-chat-no-results">
+            {t("No results")}
+          </Txt>
+        )}
+        {paging?.loadingChats && <ChatRowsSkeleton />}
         {/* The next page of chats, near the end of the list (the real chat only). */}
         {paging?.moreChats && !needle && (
           <PageEdge onReach={paging.loadMoreChats} count={rows.length} testId="demo-chat-more" />
@@ -373,8 +409,24 @@ function ChatList() {
             row.deleted ? (
               <DeletedCallRow key={row.id} id={row.id} />
             ) : (
-              <CallRowFace
+              <CallSwipe
                 key={row.id}
+                id={row.id}
+                // The `/demo` rows have no chat behind them, and nothing to delete.
+                on={!!row.chat}
+                active={openRow === `call-${row.id}`}
+                onActivate={() => {
+                  drag.current.on = true;
+                  setOpenRow(`call-${row.id}`);
+                }}
+                onRelease={() => {
+                  drag.current = { on: false, endedAt: Date.now() };
+                }}
+                onRest={() => setOpenRow((now) => (now === `call-${row.id}` ? null : now))}
+                onDelete={() => row.chat && setDeleting({ chat: row.chat, call: row.id })}
+                t={t}
+              >
+              <CallRowFace
                 row={row}
                 contact={state.contacts.find((c) => c.id === row.contact) ?? { id: row.contact, name: "", phone: "", initials: "" }}
                 // A real call opens its chat; the `/demo` rows open the mock call.
@@ -385,6 +437,7 @@ function ChatList() {
                 }}
                 t={t}
               />
+              </CallSwipe>
             ),
           )}
           {/* The older calls, near the end of the log (the real chat only). */}
@@ -456,6 +509,24 @@ function ChatList() {
         onInvite={invite}
         onClose={() => setStarting(false)}
         t={t}
+      />
+      <AskSheet
+        open={deleting !== null}
+        title={t(deleting?.call ? "Delete this call?" : "Delete Chat")}
+        text={t(deleting?.call ? "It goes away from your calls." : "Are you sure you want to delete this chat?")}
+        main={{
+          label: t("Delete"),
+          onPress: () => {
+            if (deleting?.call) dispatch({ type: "deleteMessage", chat: deleting.chat, id: deleting.call });
+            else if (deleting) dispatch({ type: "deleteChat", chat: deleting.chat });
+            setDeleting(null);
+            showToast(t("Deleted"));
+          },
+          testId: "demo-chat-delete-confirm",
+        }}
+        other={{ label: t("Cancel"), onPress: () => setDeleting(null), testId: "demo-chat-delete-cancel" }}
+        onClose={() => setDeleting(null)}
+        testId="demo-chat-delete-ask"
       />
       {extras && (
         <InviteSheet
@@ -575,6 +646,9 @@ const LEFT_ACTIONS: { icon: XdIconName; label: DemoKey }[] = [
   { icon: "swipePin", label: "Pin" },
 ];
 
+/** The one action of a call's row. */
+const CALL_ACTIONS: typeof RIGHT_ACTIONS = [{ icon: "swipeDelete", label: "Delete" }];
+
 const CELL_W = 71;
 const CELL_GAP = 2;
 /** How far the row moves to show all of its right actions (3 cells) or left actions (2 cells). */
@@ -599,10 +673,16 @@ function SwipeRow({
   onRest,
   onOpen,
   onAct,
+  words = {},
+  call = false,
   t,
   children,
 }: {
   id: string;
+  /** The word of a cell when it does the opposite now ("Unpin"). */
+  words?: Partial<Record<string, DemoKey>>;
+  /** A call's row: 90 tall, with Delete alone at its end. */
+  call?: boolean;
   active: boolean;
   /** The row started to move under a finger. */
   onActivate: () => void;
@@ -615,6 +695,11 @@ function SwipeRow({
   t: (key: DemoKey) => string;
   children: React.ReactNode;
 }) {
+  const height = call ? 90 : 100;
+  const right = call ? CALL_ACTIONS : RIGHT_ACTIONS;
+  const left = call ? [] : LEFT_ACTIONS;
+  const openLeft = call ? -(CELL_W + CELL_GAP) : OPEN_LEFT;
+  const openRight = call ? 0 : OPEN_RIGHT;
   const x = useMotionValue(0);
   // Right to left (A-15): the row slides the other way. `open` and the snap
   // points are read along the line of text ("left" = towards its start).
@@ -650,11 +735,11 @@ function SwipeRow({
 
   return (
     <div
-      data-pw={`demo-chat-row-${id}`}
+      data-pw={call ? `demo-call-swipe-${id}` : `demo-chat-row-${id}`}
       data-open={open ?? undefined}
       data-active={active ? "true" : undefined}
       className="relative w-full shrink-0 overflow-hidden"
-      style={{ height: 100, marginTop: 2 }}
+      style={{ height, marginTop: 2 }}
       onClick={(e) => {
         // A click on an open row is the row's own business (it closes itself).
         if (open) e.stopPropagation();
@@ -662,20 +747,20 @@ function SwipeRow({
     >
       <div
         className="absolute top-0 end-0 flex"
-        style={{ height: 100, gap: CELL_GAP }}
+        style={{ height, gap: CELL_GAP }}
         aria-hidden={open !== "left"}
       >
-        {RIGHT_ACTIONS.map((a) => (
-          <ActionCell key={a.label} {...a} onClick={act(a.label)} t={t} />
+        {right.map((a) => (
+          <ActionCell key={a.label} {...a} word={words[a.label]} height={height} onClick={act(a.label)} t={t} />
         ))}
       </div>
       <div
         className="absolute top-0 start-0 flex"
-        style={{ height: 100, marginInlineStart: CELL_GAP, gap: CELL_GAP }}
+        style={{ height, marginInlineStart: CELL_GAP, gap: CELL_GAP }}
         aria-hidden={open !== "right"}
       >
-        {LEFT_ACTIONS.map((a) => (
-          <ActionCell key={a.label} {...a} onClick={act(a.label)} t={t} />
+        {left.map((a) => (
+          <ActionCell key={a.label} {...a} word={words[a.label]} height={height} onClick={act(a.label)} t={t} />
         ))}
       </div>
       <motion.div
@@ -685,7 +770,7 @@ function SwipeRow({
         drag="x"
         dragListener={false}
         dragControls={swipe.controls}
-        dragConstraints={sign > 0 ? { left: OPEN_LEFT, right: OPEN_RIGHT } : { left: -OPEN_RIGHT, right: -OPEN_LEFT }}
+        dragConstraints={sign > 0 ? { left: openLeft, right: openRight } : { left: -openRight, right: -openLeft }}
         dragElastic={0.08}
         dragMomentum={false}
         style={{ x, touchAction: "pan-y" }}
@@ -700,8 +785,8 @@ function SwipeRow({
         onDragEnd={() => {
           onRelease();
           const at = sign * x.get();
-          if (at < OPEN_LEFT / 2) snapTo(OPEN_LEFT);
-          else if (at > OPEN_RIGHT / 2) snapTo(OPEN_RIGHT);
+          if (at < openLeft / 2) snapTo(openLeft);
+          else if (openRight && at > openRight / 2) snapTo(openRight);
           else snapTo(0);
         }}
         // A tap, not the end of a drag: framer can fire onTap after a drag
@@ -711,6 +796,13 @@ function SwipeRow({
           if (open) snapTo(0);
           else onOpen();
         }}
+        // A call's face is a button: the click after a drag, or on an open row, is not a tap on it.
+        onClickCapture={(e) => {
+          if (call && (dragged.current || open)) {
+            e.preventDefault();
+            e.stopPropagation();
+          }
+        }}
         className="relative w-full h-full cursor-pointer"
       >
         {children}
@@ -719,15 +811,64 @@ function SwipeRow({
   );
 }
 
+/** A call's row with its Delete cell behind it; only the row itself when it is not `on`. */
+function CallSwipe({
+  on,
+  onDelete,
+  children,
+  ...swipe
+}: {
+  id: string;
+  on: boolean;
+  active: boolean;
+  onActivate: () => void;
+  onRelease: () => void;
+  onRest: () => void;
+  onDelete: () => void;
+  t: (key: DemoKey) => string;
+  children: React.ReactNode;
+}) {
+  if (!on) return <>{children}</>;
+  return (
+    <SwipeRow {...swipe} call onOpen={() => {}} onAct={onDelete}>
+      {/* The row's own 2 px gap is on the swipe box. */}
+      <div style={{ marginTop: -2 }}>{children}</div>
+    </SwipeRow>
+  );
+}
+
+/** Rows of the chat list while the first chats load. */
+function ChatRowsSkeleton() {
+  return (
+    <div data-pw="demo-chat-rows-skeleton" aria-busy="true" className="flex flex-col w-full">
+      {Array.from({ length: 6 }, (_, i) => (
+        <div key={i} className="flex items-start shrink-0" style={{ height: 100, marginTop: 2, padding: 12, gap: 12, background: C.white }}>
+          <Skeleton width={66} height={76} borderRadius={15} />
+          <div className="flex flex-col grow" style={{ gap: 10, paddingTop: 4 }}>
+            <Skeleton width="40%" height={14} borderRadius={7} />
+            <Skeleton width="80%" height={12} borderRadius={6} />
+            <Skeleton width="55%" height={12} borderRadius={6} />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** One action cell: 71 x 100, white, a 0.3 line, the icon 20 down and the word on baseline 77. */
 function ActionCell({
   icon,
   label,
+  word = label,
+  height,
   onClick,
   t,
 }: {
   icon: XdIconName;
   label: DemoKey;
+  /** What the cell says, when it is not its name. */
+  word?: DemoKey;
+  height: number;
   onClick: (e: React.MouseEvent) => void;
   t: (key: DemoKey) => string;
 }) {
@@ -737,7 +878,7 @@ function ActionCell({
       data-pw={`demo-chat-action-${label.toLowerCase()}`}
       onClick={onClick}
       className="relative flex flex-col items-center shrink-0 cursor-pointer active:opacity-60"
-      style={{ width: CELL_W, height: 100, background: C.white }}
+      style={{ width: CELL_W, height, background: C.white }}
     >
       <XdIcon name={icon} style={{ marginTop: 20 }} />
       <Txt
@@ -745,7 +886,7 @@ function ActionCell({
         mt={textTop(77, 12) - 45}
         style={{ letterSpacing: "0.01em" }}
       >
-        {t(label)}
+        {t(word)}
       </Txt>
       <Stroke color={C.line} width={0.3} />
     </button>
@@ -884,7 +1025,11 @@ function ChatRowFace({
   // 2 px above and below, so the box starts 1 px above a plain 12 px line.
   const previewTop = paraTop(46, 12, 17);
   const previewBottom = previewTop + 2 * 17;
-  const typing = row.typing || row.typingNow;
+  const typing = row.typing || row.typingNow || row.doing;
+  // The row's own way of a busy word: the word, then bold dots.
+  const typingWord = row.doing
+    ? translateFunction(row.doing === "recording" ? "Recording..." : "Sending file...").replace(/(\.\.\.|…)$/, "")
+    : t("Typing…").replace(/…$/, "");
   const time = row.time ?? "";
   const preview = row.preview ?? "";
   return (
@@ -958,7 +1103,7 @@ function ChatRowFace({
               marginInlineEnd: 45,
               fontSize: 12,
               lineHeight: "17px",
-              color: row.mark === "sent" ? C.grey : C.ink,
+              color: row.mark === "sent" || row.mark === "sending" ? C.grey : C.ink,
               // Two lines, cut plainly: the file shows no "…".
               height: 2 * 17,
               overflow: "hidden",
@@ -969,10 +1114,10 @@ function ChatRowFace({
                 className="font-bold"
                 style={{ color: row.mark === "read" ? CHAT.read : C.ink }}
               >
-                {row.mark === "sent" ? "|" : "||"}
+                {row.mark === "sending" ? "" : row.mark === "sent" ? "|" : "||"}
               </span>
             )}
-            {row.mark ? ` ${preview}` : preview}
+            {row.mark && row.mark !== "sending" ? ` ${preview}` : preview}
           </p>
           {row.unread > 0 && (
             <span
@@ -995,7 +1140,7 @@ function ChatRowFace({
             >
               <XdIcon name="chatTyping" />
               <Txt size={11} color={CHAT.typing} ml={108 - 104}>
-                {t("Typing…").replace(/…$/, "")}
+                {typingWord}
                 <span className="font-bold">…</span>
               </Txt>
             </span>

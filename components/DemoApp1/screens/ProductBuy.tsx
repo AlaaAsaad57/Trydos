@@ -25,8 +25,10 @@ import {
   CardLogo,
   FOOTER_H,
   LabelTurns,
+  LabelWords,
   PHOTO,
   PhotoGlow,
+  BADGE,
   PricePill,
   ProductName,
   Rich,
@@ -148,8 +150,11 @@ export type BuySize = {
   /** The shopper asked to be told when it is back. */
   notified: boolean;
   /** The price of one piece: the old price (grey, null for none) and the price to pay. */
-  price: { was: string | null; now: string };
+  price: BuyPrice;
 };
+
+/** The old price (grey, null for none) and the price to pay; `luck`: it is the luck price, in orange. */
+export type BuyPrice = { was: string | null; now: string; luck?: boolean };
 
 /**
  * What the bar and the sheet draw. `/demo` gives the file's story (S sold out,
@@ -165,10 +170,16 @@ export type BuyView = {
   /** The photo in the bag's ring, for each colour. */
   rings: readonly string[];
   /** The bar's price while no size is picked. */
-  price: { was: string | null; now: string };
+  price: BuyPrice;
   currency: string;
   /** The numbers under the bar's marks. */
   counts: { likes: string; comments: string; shares: string };
+  /** The seconds left of the luck price. Null or left out: it is not open (/demo). */
+  luckLeft?: number | null;
+  /** The end date of a running flash deal: the bar's chip counts down to it. */
+  flashEnds?: string | null;
+  /** What the pack holds ("12 Piece"), after the sheet's title. */
+  pack?: string | null;
 };
 
 /** "last N" shows only for this many pieces or fewer (the old sheet's rule). */
@@ -546,7 +557,7 @@ function Bar({
   pillGap: number;
   sheetOpen: boolean;
   chip: React.ReactNode;
-  price: { was: string | null; now: string };
+  price: BuyPrice;
   currency: string;
   counts: BuyView["counts"];
   heart: BuyHeart;
@@ -572,6 +583,13 @@ function Bar({
   const away = fullH + 30;
   /** The panel comes in with the screen, at the screen's pace. After that, a scroll hides and shows it. */
   const [entered, setEntered] = useState(false);
+  /** What the price's mark says is on show. */
+  const [tip, setTip] = useState(false);
+  useEffect(() => {
+    if (!tip) return;
+    const wait = setTimeout(() => setTip(false), 3000);
+    return () => clearTimeout(wait);
+  }, [tip]);
   /** The small pill has taken the panel's place. */
   const hidden = present && small;
   return (
@@ -607,6 +625,23 @@ function Bar({
           boxShadow: SHADOW,
         }}
       >
+        {/* What the price's mark says (no board): a dark chip over the bar, for a moment. */}
+        <AnimatePresence>
+          {tip && (
+            <motion.span
+              role="status"
+              data-pw="demo-buy-price-tip-text"
+              initial={{ opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 4 }}
+              transition={FADE}
+              className="absolute block font-normal whitespace-nowrap"
+              style={{ insetInlineStart: 25, top: -30, height: 22, padding: "4px 8px 0", borderRadius: 6, background: C.ink, color: C.white, ...LINE_11 }}
+            >
+              {t("Prices may change at any moment")}
+            </motion.span>
+          )}
+        </AnimatePresence>
         {/* The price, baseline 810, and its mark at (119, 798.5). */}
         <div
           data-pw="demo-buy-price"
@@ -616,10 +651,20 @@ function Bar({
           {/* One line, as the file has it: the space before the price is bold. The mark is at x 119. */}
           <span style={{ minWidth: 119 - 25 }}>
             {price.was !== null && <span style={{ color: C.grey }}>{price.was}</span>}
-            <span className="font-bold">{price.was !== null ? ` ${price.now}` : price.now}</span>
+            <span className="font-bold" style={price.luck ? { color: BADGE.luck.ink } : undefined}>{price.was !== null ? ` ${price.now}` : price.now}</span>
             {` ${currency}`}
           </span>
-          <XdIcon name="buyPriceHelp" className="shrink-0" style={{ marginTop: 798.5 - textTop(810, 15) }} />
+          <button
+            type="button"
+            aria-label={t("Prices may change at any moment")}
+            aria-expanded={tip}
+            data-pw="demo-buy-price-tip"
+            onClick={() => setTip((on) => !on)}
+            className="shrink-0 cursor-pointer [-webkit-tap-highlight-color:transparent]"
+            style={{ padding: 10, margin: -10, marginTop: 798.5 - textTop(810, 15) - 10 }}
+          >
+            <XdIcon name="buyPriceHelp" />
+          </button>
         </div>
         <div className="absolute flex" style={{ insetInlineStart: 25, top: 822 - BAR_Y }}>
           {chip}
@@ -986,6 +1031,12 @@ function SizeSheetBody({
         style={{ marginTop: textTop(556, 13) - SHEET_Y, color: C.ink, ...LINE_13 }}
       >
         {t("Please Select the required size & Quantity")}
+        {view.pack && (
+          <span data-pw="demo-buy-pack" style={{ color: C.grey, ...LINE_11 }}>
+            {" "}
+            | {view.pack}
+          </span>
+        )}
       </motion.h2>
       <motion.div
         variants={SHEET_ROW}
@@ -1655,7 +1706,10 @@ export default function ProductBuy({
   actions,
   held,
   away = false,
+  wanted = null,
 }: {
+  /** The size the page or its address (`?size=`) asks for: the sheet opens on it. */
+  wanted?: number | null;
   view: BuyView;
   colorIndex: number;
   onColor: (index: number) => void;
@@ -1683,6 +1737,10 @@ export default function ProductBuy({
   const [bag, setBag] = useState<readonly BagItem[]>([]);
   const nextItem = useRef(0);
   const [pick, setPick] = useState<number | null>(null);
+  // A size picked on the page is the size of the sheet.
+  useEffect(() => {
+    if (wanted !== null) setPick(wanted);
+  }, [wanted]);
   /** The size the bar's Remove and Add More work on. */
   const [lastAdded, setLastAdded] = useState<number | null>(null);
   /** A request is on its way: the dark button waits for it. */
@@ -1748,7 +1806,7 @@ export default function ProductBuy({
   /** The size the bar works on with the sheet closed: the last one added, else one in the bag. */
   const lastInBag = lastAdded ?? bagSizes[bagSizes.length - 1] ?? null;
   const openSheet = () => {
-    setPick((now) => now ?? lastInBag);
+    setPick((now) => now ?? wanted ?? lastInBag);
     onOpen(true);
     actions.onOpened?.();
   };
@@ -1875,6 +1933,18 @@ export default function ProductBuy({
         />
       </motion.span>
     </Chip>
+  ) : view.flashEnds && view.luckLeft == null ? (
+    // Not in the file: the store card's flash label, as the bar's chip.
+    <Chip bg={BADGE.flash.bg} line={BADGE.flash.ink} ink={BADGE.flash.ink} minW={163} testId="demo-buy-bar-chip-flash">
+      <LabelWords label={{ kind: "flash", ends: view.flashEnds }} t={t} />
+    </Chip>
+  ) : view.luckLeft != null ? (
+    // Not in the file: the store card's luck label, as the bar's chip.
+    <Chip bg={BADGE.luck.bg} line={BADGE.luck.ink} ink={BADGE.luck.ink} minW={163} testId="demo-buy-bar-chip-luck">
+      <span>
+        <Rich text={t("<b>Luck!</b> Add to bag within <m>{seconds}</m> seconds")} values={{ seconds: view.luckLeft }} />
+      </span>
+    </Chip>
   ) : (
     <Chip bg="#F4F4F4" line={C.purple} minW={163} testId="demo-buy-bar-chip">
       {t("All inclusive without additions")}
@@ -1898,7 +1968,7 @@ export default function ProductBuy({
         testId="demo-buy-sheet"
         over={
           <BuyCard
-            card={{ ...view.card, price: price.now }}
+            card={{ ...view.card, price: price.now, lucky: price.luck }}
             colorIndex={colorIndex}
             onColor={onColor}
             y={sheetY}

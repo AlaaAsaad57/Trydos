@@ -17,6 +17,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 const auth = vi.hoisted(() => ({
+  UpdateName: vi.fn(async (..._a: unknown[]) => {}),
   UpdateProfile: vi.fn(async (..._a: unknown[]) => ({ success: true })),
   UpdateProfileImage: vi.fn(async (..._a: unknown[]) => ({ sub_path: "customers/profile/new.jpg" })),
   SendEmailOtp: vi.fn(async (email: string) => ({
@@ -31,6 +32,8 @@ const auth = vi.hoisted(() => ({
   })),
 }));
 vi.mock("services/auth", () => ({ default: auth }));
+// jsdom has no canvas: with no cut photo, the screen sends the picked file.
+vi.mock("components/DemoApp1/screens/PhotoCrop", () => ({ default: () => null }));
 
 const order = vi.hoisted(() => ({
   GetAddressList: vi.fn(async () => {}),
@@ -175,7 +178,17 @@ describe("the profile tab on real data", () => {
     ).not.toContain("0 action");
   });
 
+  it("shows the verify card again when the chat account is missing", () => {
+    useAppStore.setState({ userChat: null, userStories: { id: 7 }, storiesRefreshing: false } as any);
+    draw(<ProfileScreen />);
+    expect(
+      screen.queryByText("Unverified account"),
+      "a shopper with no chat account has no way to verify again, because the card is hidden",
+    ).not.toBeNull();
+  });
+
   it("hides 'Unverified account' from a shopper whose phone is on record (S4-6)", () => {
+    useAppStore.setState({ userChat: { id: 5 }, userStories: { id: 7 } } as any);
     draw(<ProfileScreen />);
     expect(screen.queryByText("Unverified account"), "a verified shopper should not see the unverified card").toBeNull();
     expect(screen.queryByText("Setup your size profile"), "the size card should still show").not.toBeNull();
@@ -343,7 +356,7 @@ describe("personal info on real data", () => {
     await save();
     expect(sheetOpen(), "a cleared e-mail is not a new e-mail").toBe(false);
     expect(auth.SendEmailOtp, "a cleared e-mail must not ask for a code").not.toHaveBeenCalled();
-    expect(auth.UpdateProfile.mock.calls[0]?.[0], "the name should be saved, with no e-mail").toEqual({ name: "Sara A." });
+    expect(auth.UpdateProfile.mock.calls[0]?.[0], "the name should be saved, and the e-mail removed").toEqual({ name: "Sara A.", email: "" });
   });
 
   it("the core backend's 'verify the new email' answer still opens the sheet", async () => {
@@ -599,13 +612,21 @@ describe("the address form on real data", () => {
     expect(nav.back, "the form should go back to the list once the address is added").toHaveBeenCalled();
   });
 
-  it("asks for a name first when the profile has none", async () => {
+  it("waits for a recipient name when the profile has none, then sends the typed one", async () => {
     useAppStore.setState({ userProfile: { ...SHOPPER, name: "" } } as any);
     draw(<AddressFormScreen />);
     act(() => fill());
-    await act(async () => fireEvent.click(document.querySelector('[data-pw="demo-address-save"]')!));
-    expect(screen.queryByText("Enter Your Name !"), "the form should ask for the name").not.toBeNull();
+    const save = () => act(async () => fireEvent.click(document.querySelector('[data-pw="demo-address-save"]')!));
+    await save();
     expect(order.AddAddressList, "an address with no contact name must not be sent").not.toHaveBeenCalled();
+    const recipient = document.querySelector<HTMLInputElement>('[data-pw="demo-address-recipient"]');
+    expect(recipient, "the form has no field for the recipient's name").not.toBeNull();
+    await act(async () => fireEvent.change(recipient!, { target: { value: "Sara Aziz" } }));
+    await save();
+    expect(
+      vi.mocked(order.AddAddressList).mock.calls[0]?.[0]?.address?.contact_info?.contact_person_name,
+      "the address was not sent with the typed recipient name",
+    ).toBe("Sara Aziz");
   });
 });
 
@@ -619,16 +640,21 @@ describe("the photo screen on real data", () => {
     return file;
   };
 
-  it("uploads the picked file, then saves its path on the profile", async () => {
-    draw(<PhotoScreen />);
-    const file = await pickFile();
-    expect(auth.UpdateProfileImage, "the picked file should go to the media server").toHaveBeenCalledWith(file);
+  const tapSave = async () => {
     const save = await waitFor(() => {
       const button = document.querySelector('[data-pw="demo-photo-save"]');
-      expect(button, "the preview should offer Add & save once the upload is done").not.toBeNull();
+      expect(button, "the picked photo should offer Add & save").not.toBeNull();
       return button!;
     });
     await act(async () => fireEvent.click(save));
+  };
+
+  it("uploads the photo at Add & save, then saves its path on the profile", async () => {
+    draw(<PhotoScreen />);
+    const file = await pickFile();
+    expect(auth.UpdateProfileImage, "nothing should be sent while the shopper still moves the photo").not.toHaveBeenCalled();
+    await tapSave();
+    expect(auth.UpdateProfileImage, "the photo should go to the media server").toHaveBeenCalledWith(file);
     expect(auth.UpdateProfile, "the uploaded path should be saved on the profile").toHaveBeenCalledWith(
       { image: "customers/profile/new.jpg" },
       expect.anything(),
@@ -639,10 +665,11 @@ describe("the photo screen on real data", () => {
     auth.UpdateProfileImage.mockResolvedValueOnce(null as any);
     draw(<PhotoScreen />);
     await pickFile();
+    await tapSave();
     await waitFor(() =>
       expect(screen.queryByText("File upload failed."), "a refused upload should be said").not.toBeNull(),
     );
-    expect(document.querySelector('[data-pw="demo-photo-save"]'), "no Add & save after a refused upload").toBeNull();
+    expect(document.querySelector('[data-pw="demo-photo-save"]'), "the photo should stay, to be sent again").not.toBeNull();
     expect(auth.UpdateProfile, "nothing should be saved after a refused upload").not.toHaveBeenCalled();
   });
 });

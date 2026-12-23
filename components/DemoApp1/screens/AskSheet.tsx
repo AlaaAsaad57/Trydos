@@ -28,6 +28,9 @@ export const ASK_Z = 60;
 /** The sheet's height in design px: the handle, the words and the two answers. */
 const ASK_H = 300;
 
+/** The highest the top of a question with a list goes. */
+const TALL_TOP = 120;
+
 /** The main answer: the sheets' "Done" (`Home Page – 72`). */
 const MAIN = { width: 188, height: 45 } as const;
 
@@ -90,12 +93,15 @@ export default function AskSheet({
   onClose,
   testId,
   z = ASK_Z,
+  children,
 }: {
   /** The layer's z: higher for a question that can open over the old pages' own sheets. */
   z?: number;
   open: boolean;
   title: string;
-  text: string;
+  text?: string;
+  /** Drawn between the words and the answers; the sheet is then as tall as its content. */
+  children?: React.ReactNode;
   /** A third line, in blue (the cart lock's "already paid"). */
   note?: string | null;
   main: AskAnswer;
@@ -118,13 +124,14 @@ export default function AskSheet({
     <Sheet
       open={open}
       onClose={() => !waiting && onClose()}
-      y={end - ASK_H}
-      fit
+      y={children ? TALL_TOP : end - ASK_H}
+      fit={!children}
+      keepHeight={Boolean(children)}
       radius={SHEET.radiusWallet}
       z={z}
       testId={testId}
     >
-      <div role="dialog" aria-modal="true" aria-label={title} className="flex flex-col items-center w-full shrink-0" style={{ paddingInline: 30 }}>
+      <div role="dialog" aria-modal="true" aria-label={title} className={`flex flex-col items-center w-full ${children ? "min-h-0" : "shrink-0"}`} style={{ paddingInline: 30, paddingBottom: children ? 24 : undefined }}>
         <h2
           data-pw={`${testId}-title`}
           className="m-0 text-center font-bold"
@@ -132,18 +139,21 @@ export default function AskSheet({
         >
           {title}
         </h2>
-        <p
-          data-pw={`${testId}-message`}
-          className="m-0 text-center font-normal"
-          style={{ marginTop: 10, color: C.grey, ...LINE_13 }}
-        >
-          {text}
-        </p>
+        {text && (
+          <p
+            data-pw={`${testId}-message`}
+            className="m-0 text-center font-normal"
+            style={{ marginTop: 10, color: C.grey, ...LINE_13 }}
+          >
+            {text}
+          </p>
+        )}
         {note && (
           <p data-pw={`${testId}-note`} className="m-0 text-center font-normal" style={{ marginTop: 8, color: C.blue, ...LINE_13 }}>
             {note}
           </p>
         )}
+        {children}
         <MainAnswer answer={main} waiting={waiting} mt={28} />
         {other && (
           <button

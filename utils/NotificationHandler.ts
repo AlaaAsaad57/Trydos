@@ -6,6 +6,7 @@ import {
   showErrorNotification,
   showSuccessNotification,
   showChatNotification,
+  showCartNotice,
 } from "store/notifications/reducer";
 import { fetchData } from "./fetchData";
 import { InCall } from "store/chat/callActions";
@@ -517,13 +518,19 @@ class ForegroundNotificationHandler {
       );
     } else if (type === "product cart expiration") {
       notify("/?cart=true");
+    } else if (type === "product no longer available") {
+      // The seller switched off a product that is in this cart. Reload the
+      // cart (the badge and an open cart still show the line) and the old cart
+      // (the line is now there). The shopper must not miss this, so a sheet
+      // opens and stays; a toast fades.
+      getCart({ callback: null }).catch(() => {});
+      getOldCart().catch(() => {});
+      showCartNotice(
+        data.description ||
+          translateFunction("This item is no longer available"),
+        data.image || undefined,
+      );
     } else if (isCartNoticeType(type)) {
-      // A product that left the cart: reload the cart (the badge and an open
-      // cart still show the line) and the old cart (the line is now there).
-      if (type === "product no longer available") {
-        getCart({ callback: null }).catch(() => {});
-        getOldCart().catch(() => {});
-      }
       notify("/?cart=true");
     } else if (type === "category created") {
       notify(

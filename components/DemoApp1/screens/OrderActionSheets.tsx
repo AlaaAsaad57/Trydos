@@ -1,11 +1,13 @@
 "use client";
 
+import DeliveryDot from "../DeliveryDot";
 import React, { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { fetchHiddenOrders } from "services/orders";
 import { LogError } from "utils/functions";
 import type { OrderInterface } from "utils/types/OrderInterface";
 import { C, ROW, lineBox } from "../demo1Layout";
+import { OrderCardsSkeleton } from "../ScreenSkeleton";
 import { Sheet, Stroke, Txt } from "../ui";
 import AskSheet, { ASK_Z, MainAnswer, type AskAnswer } from "./AskSheet";
 import {
@@ -77,6 +79,8 @@ export type ActionItem = {
   passive?: boolean;
   busy?: boolean;
   danger?: boolean;
+  /** A new message from the delivery worker of this order waits behind it. */
+  dotFor?: string | number | null;
   /** The choice on show (the pack choice's active pack). */
   current?: boolean;
   testId: string;
@@ -94,7 +98,7 @@ export function ActionRow({ item }: { item: ActionItem }) {
       aria-current={item.current || undefined}
       onClick={item.onPress}
       whileTap={off ? undefined : { scale: 0.985 }}
-      className="flex flex-col justify-center shrink-0 text-start [-webkit-tap-highlight-color:transparent] enabled:cursor-pointer"
+      className="relative flex flex-col justify-center shrink-0 text-start [-webkit-tap-highlight-color:transparent] enabled:cursor-pointer"
       style={{
         marginTop: 6,
         marginInline: ROW.x,
@@ -109,6 +113,7 @@ export function ActionRow({ item }: { item: ActionItem }) {
       <span className="font-medium" style={{ color: item.danger ? C.red : C.ink, fontSize: 14, lineHeight: `${lineBox(14)}px` }}>
         {item.label}
       </span>
+      {item.dotFor != null && <DeliveryDot order={item.dotFor} style={{ top: "calc(50% - 5px)", insetInlineEnd: 16 }} />}
       {item.hint && (
         <span className="font-normal" style={{ marginTop: 2, color: C.grey, ...LINE_11 }}>
           {item.hint}
@@ -332,6 +337,7 @@ export function CancelReasonsSheet({
   refund,
   onSubmit,
   onNoReason,
+  closesWithNoReason = false,
   words,
   testId,
 }: {
@@ -342,6 +348,8 @@ export function CancelReasonsSheet({
   onSubmit: (reasons: string[]) => void;
   /** No reason picked: the pack's error, or the product's way back. */
   onNoReason: () => void;
+  /** The answer with no reason closes the sheet (a product), so it says "Close". */
+  closesWithNoReason?: boolean;
   words: OrderWords;
   testId: string;
 }) {
@@ -376,7 +384,8 @@ export function CancelReasonsSheet({
         </div>
         <MainAnswer
           answer={{
-            label: tr("Cancel Order"),
+            // With no reason picked, a product's sheet only closes: it says so.
+            label: picked.length > 0 || !closesWithNoReason ? tr("Cancel Order") : tr("Close"),
             testId: `${testId}-submit`,
             onPress: () => (picked.length > 0 ? onSubmit(picked) : onNoReason()),
           }}
@@ -501,9 +510,7 @@ export function HiddenOrdersSheet({
           />
           <div className="flex flex-col w-full overflow-y-auto" style={{ marginTop: 14, maxHeight: "60dvh" }}>
             {cards === null ? (
-              <Txt center size={13} color={C.hint} mt={20}>
-                {tr("Waiting…")}
-              </Txt>
+              <OrderCardsSkeleton />
             ) : cards.length === 0 ? (
               <Txt center size={13} color={C.hint} mt={20} data-pw="hidden-orders-empty">
                 {tr("You have no hidden orders.")}

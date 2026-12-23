@@ -35,6 +35,13 @@ export type CardLike = {
   likes: number;
 };
 
+/** Whose card it is: the shopper's own can be changed or deleted. */
+export type CardOwner = {
+  own?: boolean;
+  /** What the comments backend asks for with a change. */
+  owner?: { id: unknown; type: unknown; images: unknown[] };
+};
+
 /** A review card. */
 export type ReviewCardData = {
   id: string;
@@ -50,7 +57,7 @@ export type ReviewCardData = {
   facts: string;
   recommends: boolean;
   like: CardLike;
-};
+} & CardOwner;
 
 /** The seller's answer in a question card. */
 export type AnswerData = {
@@ -75,7 +82,7 @@ export type QuestionCardData = {
   text: string;
   like: CardLike;
   answer: AnswerData | null;
-};
+} & CardOwner;
 
 /** One of the three size bars: its label, its share and how full the bar is. */
 export type SizeVote = {
@@ -113,6 +120,14 @@ export type ProductView = {
   votes: { recommend: string; notRecommend: string; share: number } | null;
   /** The size bars. Null: the product has no sizes. */
   sizeVotes: readonly SizeVote[] | null;
+  /** The backend's labels (`label_names`). None: the file's fixed ones show (S7c-4). */
+  labels?: readonly string[];
+  /** The flash deal's end date, while the deal runs. */
+  flashEnds?: string | null;
+  /** What the pack holds: "12 Piece". */
+  pack?: { label: string; value: string } | null;
+  /** How many buyers gave each number of stars, 5 first. None: nothing to open. */
+  ratings?: readonly { stars: number; count: string; share: number }[];
 };
 
 /** A line of the page with marks (<b>, <m>, <a>, <c>) and `{name}` values. */

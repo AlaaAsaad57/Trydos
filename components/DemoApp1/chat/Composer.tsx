@@ -18,7 +18,9 @@ import {
   RecordDot,
   SendIcon,
 } from "./chatIcons";
+import CameraSheet from "./CameraSheet";
 import { clock } from "./messages";
+import { isImageFile, isSupportedVideoFile } from "components/Chat/videoSupport";
 
 /**
  * The composer at the end of a conversation. The XD file draws none, so
@@ -98,6 +100,7 @@ export default function Composer({
   onSendFile,
   onSendLocation,
   onTyping,
+  onRecording,
   onToast,
   t,
 }: {
@@ -113,6 +116,8 @@ export default function Composer({
   onSendLocation: (point: { lat: number; lng: number; accuracy?: number }) => void;
   /** The shopper typed in the field. */
   onTyping?: () => void;
+  /** The microphone started or stopped. */
+  onRecording?: (on: boolean) => void;
   onToast: (text: string) => void;
   t: (key: DemoKey) => string;
 }) {
@@ -121,6 +126,8 @@ export default function Composer({
   const sign = dir === "rtl" ? -1 : 1;
   const [text, setText] = useState("");
   const [attach, setAttach] = useState(false);
+  /** The camera page is up. */
+  const [filming, setFilming] = useState(false);
   const [recording, setRecording] = useState<{ since: number; slide: number } | null>(null);
   const [now, setNow] = useState(0);
   const field = useRef<HTMLTextAreaElement>(null);
@@ -181,17 +188,23 @@ export default function Composer({
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
-    onSendPhoto(file);
+    if (isImageFile(file)) onSendPhoto(file);
+    // The file window lets the shopper pick any file, whatever it was asked for.
+    else if (isSupportedVideoFile(file)) void sendVideo(file);
+    else onToast(t("Only image and video files are allowed"));
   };
 
-  const pickVideo = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file) return;
+  const sendVideo = async (file: File) => {
     const src = URL.createObjectURL(file);
     const seconds = await videoLength(src);
     URL.revokeObjectURL(src);
     onSendVideo(file, seconds);
+  };
+
+  const pickVideo = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (file) void sendVideo(file);
   };
 
   const pickAnyFile = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -235,6 +248,7 @@ export default function Composer({
         };
         current.recorder = recorder;
         recorder.start();
+        onRecording?.(true);
       })
       .catch(failed);
   };
@@ -246,6 +260,7 @@ export default function Composer({
     if (!current) return;
     current.done = true;
     current.send = seconds;
+    if (current.recorder) onRecording?.(false);
     if (current.recorder && current.recorder.state !== "inactive") current.recorder.stop();
   };
 
@@ -565,7 +580,8 @@ export default function Composer({
                     type="button"
                     data-pw="demo-chat-camera"
                     aria-label={t("Take Photo")}
-                    onClick={() => camera.current?.click()}
+                    // With no camera the page can open, the phone's own camera (or the file window).
+                    onClick={() => (navigator.mediaDevices?.getUserMedia ? setFilming(true) : camera.current?.click())}
                     initial={{ opacity: 0, scale: 0.6 }}
                     animate={{ opacity: 1, scale: 1 }}
                     exit={{ opacity: 0, scale: 0.6 }}
@@ -616,6 +632,25 @@ export default function Composer({
           </AnimatePresence>
         </motion.button>
       </div>
+
+      <CameraSheet
+        open={filming}
+        onClose={() => setFilming(false)}
+        onPhoto={(file) => {
+          setFilming(false);
+          onSendPhoto(file);
+        }}
+        onVideo={(file, seconds) => {
+          setFilming(false);
+          onSendVideo(file, seconds);
+        }}
+        onFailed={() => {
+          setFilming(false);
+          onToast(t("The camera did not open"));
+          camera.current?.click();
+        }}
+        t={t}
+      />
     </div>
   );
 }

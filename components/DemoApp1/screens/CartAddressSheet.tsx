@@ -2,6 +2,8 @@
 
 import React, { useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
+import { useAppStore } from "store";
+import { ORDER_EVENTS, trackOrder } from "utils/orderFunnel";
 import XdIcon from "../../DemoApp/XdIcon";
 import { useProfileData } from "../useProfileData";
 import { useDemoCase } from "../demoCase";
@@ -30,7 +32,7 @@ import { Rich } from "./ListingParts";
  *    the same title and note. The saved address is the bag's address: the
  *    sheet closes on the checkout of `– 76`.
  *  - With addresses in the list, the sheet shows them as the profile's cards
- *    (`– 98`) without the edit and delete marks; a tap chooses one.
+ *    (`– 98`) with the edit mark and no delete mark; a tap chooses one.
  *
  * Real data: the list is the shopper's real address list (useProfileData), and
  * the form is the profile's real form (useAddressForm). The checkout makes the
@@ -156,24 +158,36 @@ function SheetBody({ onChosen }: { onChosen: (id: number | undefined) => void })
                 />
               ) : (
                 list.map((address, i) => (
-                  <motion.button
+                  <div
                     key={address.id}
-                    type="button"
-                    data-pw={`demo-cart-address-${i}`}
-                    whileTap={{ scale: 0.98 }}
-                    onClick={() => onChosen(address.id)}
-                    className="flex items-start shrink-0 cursor-pointer text-start"
-                    style={{
-                      marginTop: i === 0 ? 12 : 4,
-                      marginInlineStart: 12,
-                      width: fill(12),
-                      height: 79,
-                      borderRadius: 15,
-                      background: C.card,
-                    }}
+                    className="relative shrink-0"
+                    style={{ marginTop: i === 0 ? 12 : 4, marginInlineStart: 12, width: fill(12) }}
                   >
-                    <AddressLines address={address} color={C.ink} />
-                  </motion.button>
+                    <motion.button
+                      type="button"
+                      data-pw={`demo-cart-address-${i}`}
+                      whileTap={{ scale: 0.98 }}
+                      onClick={() => onChosen(address.id)}
+                      className="flex items-start w-full cursor-pointer text-start"
+                      style={{ height: 79, borderRadius: 15, background: C.card }}
+                    >
+                      <AddressLines address={address} color={C.ink} />
+                    </motion.button>
+                    {/* The profile card's edit mark, at the delete mark's place. The saved address is the chosen one. */}
+                    <button
+                      type="button"
+                      aria-label={t("Edit")}
+                      data-pw={`demo-cart-address-edit-${i}`}
+                      onClick={() => {
+                        useAppStore.getState().startUpdateAddress(address.raw);
+                        setAdding(true);
+                      }}
+                      className="absolute cursor-pointer active:opacity-60"
+                      style={{ top: 4, insetInlineEnd: 4, width: 31, height: 31, padding: 8 }}
+                    >
+                      <XdIcon name="edit" />
+                    </button>
+                  </div>
                 ))
               )}
             </motion.div>
@@ -193,7 +207,13 @@ function SheetBody({ onChosen }: { onChosen: (id: number | undefined) => void })
               key="add"
               type="button"
               data-pw="demo-cart-address-add"
-              onClick={() => setAdding(true)}
+              onClick={() => {
+                // An address opened for edit before is still in the form: without
+                // this, "Add & save" writes over that address.
+                useAppStore.getState().initAddressForm();
+                trackOrder(ORDER_EVENTS.ADDRESS_ADD_STARTED, { source: "checkout_address_list" });
+                setAdding(true);
+              }}
               initial={false}
               exit={{ y: 30, opacity: 0 }}
               transition={{ duration: 0.2 }}
@@ -233,7 +253,6 @@ function SheetBody({ onChosen }: { onChosen: (id: number | undefined) => void })
           onClick={() => void form.save()}
         />
         {form.sheets}
-        {form.toast}
       </div>
     </>
   );

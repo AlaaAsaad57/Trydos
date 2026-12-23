@@ -1,233 +1,25 @@
 "use client";
 import { useParams } from "next/navigation";
-import { useEffect, useState } from "react";
-import home from "services/home";
-import {
-  addToCompare,
-  COMPARE_CHANGED_EVENT,
-  LogError,
-  removeFromCompare,
-  translateFunction,
-} from "utils/functions";
-import { getCookie } from "utils/cookies/cookie-manager";
+import { useEffect } from "react";
+import { translateFunction } from "utils/functions";
 import Spinner from "components/global/Spinner";
-
 import { useAppStore } from "store";
-import { getNotificationsTypes } from "services/notifications";
-import {
-  showSuccessNotification,
-  showErrorNotification,
-} from "@/store/notifications/reducer";
-import { GAevent } from "utils/gtag";
-import { GA_EVENT_NAMES } from "utils/GAEvents";
-import auth from "services/auth";
-import { wishlistService } from "services/wishlist";
 import HortiznalScrollBar from "components/global/HortiznalScrollBar";
+import { useProductAlerts } from "./useProductAlerts";
+import { useProductMarks } from "./useProductMarks";
 
 function MoreOptionsSection({ product }) {
-  const {
-    disableNotification,
-    enableNotification,
-    firebaseSettings,
-    NotificationsType,
-    setNotificationsType,
-    language,
-  } = useAppStore();
-
-  let { lang } = useParams();
-  // @ts-ignore
-  let languageVariable = lang.split("-")[1];
-  const translate = (key, lang) => {
-    return translateFunction(key, languageVariable);
-  };
-  const getNotificationsType = async () => {
-    if (NotificationsType?.length === 0) {
-      const response = await getNotificationsTypes();
-      setNotificationsType(response?.data?.notification_types);
-    } else {
-      setNotificationsType(NotificationsType);
-    }
-  };
-  useEffect(() => {
-    getNotificationsType();
-  }, []);
-
-  const [loading, setLoading] = useState(false);
-  const [addedToCompare, setAddedToCompare] = useState(
-    getCookie<string>("f_p") === product?.slug ||
-      getCookie<string>("s_p") === product?.slug,
-  );
-  const [isInWishlist, setIsInWishlist] = useState(false);
-  const [wishlistLoading, setWishlistLoading] = useState(false);
+  const language = useAppStore((s) => s.language);
+  const { lang } = useParams() as { lang: string };
+  const translate = (key, _language?) => translateFunction(key, lang.split("-")[1]);
+  const { types, loading, isOn, toggle, load } = useProductAlerts(product);
+  const { inWishlist: isInWishlist, wishlistLoading, toggleWishlist, inCompare, toggleCompare } =
+    useProductMarks(product, lang);
   const isRtl = language === "ar" || language === "ku";
-
-  const AddedToCompare = () => {
-    return addedToCompare;
-  };
-
-  
-  const enableNotificationTopic = async (payload, type) => {
-    if (loading) return;
-    try {
-      setLoading(true);
-      // Returns the FCM token, or undefined when this device can't register for
-      // push (unsupported browser, no service worker, permission not granted).
-      const fbtoken = await home.AllowNotifications();
-
-      const isCurrentlyEnabled = firebaseSettings?.subscribed_topics?.some(
-        (s) => s.topic === payload,
-      );
-
-      if (isCurrentlyEnabled) {
-        const res = await home.UnsubscribeToTopicInventory({ topic: payload });
-        // `fetchData` resolves to `{ success: false }` on failure instead of
-        // throwing, so check it explicitly. Only reflect the change locally
-        // once the backend confirms it — otherwise the UI would show a state
-        // the next page load (GetFireBaseSettings) silently undoes.
-        if (res?.success === false) {
-          throw new Error(res?.message);
-        }
-        disableNotification(payload);
-      } else {
-        // No usable token → the backend has no device to subscribe, so the
-        // topic would fail to persist and reappear as "off" on revisit. Refuse
-        // instead of showing a green check that isn't real.
-        if (!fbtoken) {
-          throw new Error(
-            translateFunction(
-              "Notification Is Not Enabled! please Allow Notification Access",
-            ),
-          );
-        }
-        const res = await home.subscribeToTopicInventory({ topic: payload });
-        if (res?.success === false) {
-          throw new Error(res?.message);
-        }
-        // Paint the topic green only after the backend confirms the
-        // subscription, so the check mark matches what a revisit will show.
-        send_GA_EVENT(type);
-        enableNotification(payload);
-      }
-    } catch (error) {
-      LogError({
-        error: error,
-        scenario: "Error In enableNotificationTopic in MoreOptionsSection",
-      });
-      showErrorNotification(
-        error?.message ??
-          translateFunction(
-            "Notification Is Not Enabled! please Allow Notification Access",
-          ),
-      );
-    } finally {
-      setLoading(false);
-    }
-  };
-  const checkIfTopicEnabled = (topic) => {
-    return firebaseSettings?.subscribed_topics.some((s) => {
-      return s.topic === topic;
-    });
-  };
-  const getData = async () => {
-    setLoading(true);
-    await home.GetFireBaseSettings();
-    await getNotificationsType();
-    setLoading(false);
-  };
   useEffect(() => {
-    getData();
+    void load();
   }, []);
 
-  useEffect(() => {
-    const checkWishlistStatus = async () => {
-      if (product?.id) {
-        try {
-          const inWishlist = await wishlistService.isInWishlist(
-            String(product?.id),
-          );
-          setIsInWishlist(inWishlist);
-        } catch (error) {
-          LogError({ scenario: "MoreOptionsSection: reading the wishlist state failed", error });
-        }
-      }
-    };
-    checkWishlistStatus();
-  }, [product?.id]);
-
-  const toggleWishlist = async () => {
-    if (wishlistLoading || !product?.id) return;
-
-    setWishlistLoading(true);
-
-    try {
-      const productId = String(product.id);
-      const currentlyInWishlist = await wishlistService.isInWishlist(productId);
-
-      if (currentlyInWishlist) {
-        await wishlistService.removeFromWishlist(productId);
-        setIsInWishlist(false);
-        showSuccessNotification(translate("Removed from checklist", language));
-      } else {
-        await wishlistService.addToWishlist(Number(productId));
-        setIsInWishlist(true);
-        showSuccessNotification(translate("Added to checklist", language));
-
-        // Only the "add" is a favourite event — firing on remove inflated the metric.
-        GAevent({
-          action: GA_EVENT_NAMES.ADD_TO_FAV,
-          params: {
-            user_id_custom: auth.UserID(),
-            item_id: product?.id,
-            item_name: product?.name,
-            brand: product?.brand?.name,
-            brand_id: product?.brand?.id,
-            category: product?.category?.name,
-            category_id: product?.category?.id,
-            price: product?.price,
-          },
-        });
-      }
-    } catch (error) {
-      showErrorNotification(translate("Failed to update checklist", language));
-    } finally {
-      setWishlistLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    const checkCompareStatus = () => {
-      const f_p = getCookie<string>("f_p");
-      const s_p = getCookie<string>("s_p");
-      const isAdded = f_p === product?.slug || s_p === product?.slug;
-      setAddedToCompare(isAdded);
-    };
-    checkCompareStatus();
-    // Cookies don't emit change events, so sync on the compare-changed event
-    // (fired by add/removeFromCompare) and on window focus — no timer polling.
-    window.addEventListener(COMPARE_CHANGED_EVENT, checkCompareStatus);
-    window.addEventListener("focus", checkCompareStatus);
-    return () => {
-      window.removeEventListener(COMPARE_CHANGED_EVENT, checkCompareStatus);
-      window.removeEventListener("focus", checkCompareStatus);
-    };
-  }, [product?.slug]);
-  const send_GA_EVENT = (notification_type) => {
-    GAevent({
-      action: GA_EVENT_NAMES.ENABLE_PRODUCT_NOTIFICATION,
-      params: {
-        user_id_custom: auth.UserID(),
-
-        type_notification: notification_type,
-        item_id: product?.id,
-        item_name: product?.name,
-        brand_id: product?.brand?.id,
-        category: product?.categories?.[0]?.name,
-        category_id: product?.categories?.[0]?.id,
-        brand: product?.brand?.name,
-        price: product?.offer_price,
-      },
-    });
-  };
   return (
     <div className="extended-section" data-pw="ExtendThreePointsSection">
       <div className="extended-bar-top share-bar-top">
@@ -312,27 +104,22 @@ function MoreOptionsSection({ product }) {
             </span>
           </div>
           <HortiznalScrollBar id="slider-options" className="notify-row">
-            {NotificationsType.length === 0 ? (
+            {types.length === 0 ? (
               <div className="flex items-center w-full h-full justify-center">
                 <Spinner />
               </div>
             ) : (
-              NotificationsType?.map((type) => (
+              types.map((type) => (
                 <div
                   key={type.topic}
                   className={`button-option  ${
-                    checkIfTopicEnabled(`${type.topic}_${product?.id}`) &&
+                    isOn(type) &&
                     "bg-green-300 px-[16px]"
                   }`}
-                  onClick={async () => {
-                    enableNotificationTopic(
-                      `${type.topic}_${product?.id}`,
-                      type,
-                    );
-                  }}
+                  onClick={() => void toggle(type)}
                   data-pw={`notify-type`}
                 >
-                  {checkIfTopicEnabled(`${type.topic}_${product?.id}`) && (
+                  {isOn(type) && (
                     <img src="/icons/CheckIcon.svg" className="mx-1" />
                   )}
                   {type.showed_name}
@@ -499,40 +286,10 @@ function MoreOptionsSection({ product }) {
         </div>
         <div
           className={`more-options-button px-[20px] ${
-            AddedToCompare() ? "bg-green-300" : ""
+            inCompare ? "bg-green-300" : ""
           }`}
           data-pw="add-compare"
-          onClick={() => {
-            if (AddedToCompare()) {
-              removeFromCompare(product?.slug);
-              setAddedToCompare(false);
-              showSuccessNotification(
-                translate("Removed From Compare", language),
-              );
-            } else {
-              const f_p = getCookie<string>("f_p");
-              const s_p = getCookie<string>("s_p");
-              // Both slots are taken by other products → addToCompare replaces
-              // the first one. Tell the shopper instead of overwriting silently.
-              const willReplaceFirst =
-                !!f_p &&
-                !!s_p &&
-                f_p !== product?.slug &&
-                s_p !== product?.slug;
-              setAddedToCompare(true);
-              addToCompare(product?.slug);
-              showSuccessNotification(
-                translate(
-                  willReplaceFirst
-                    ? "Compare was full — replaced the first product. Click To Go To Compare Page"
-                    : "Added To Compare! Click To Go To Compare Page",
-                  language,
-                ),
-                5000,
-                `/${lang}/compare`,
-              );
-            }
-          }}
+          onClick={toggleCompare}
         >
           <svg
             data-pw="add-compare-svg"
@@ -616,7 +373,7 @@ function MoreOptionsSection({ product }) {
             </g>
           </svg>
           <span data-pw="add-compare-text">
-            {AddedToCompare() ? (
+            {inCompare ? (
               <>{translate("Added To Compare", language)}</>
             ) : (
               translate("Add To Compare", language)

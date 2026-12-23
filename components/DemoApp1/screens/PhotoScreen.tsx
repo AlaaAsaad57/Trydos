@@ -2,6 +2,8 @@
 
 import type { DemoKey } from "../../DemoApp/demoKeys";
 import React, { useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
+import { Skeleton } from "components/Server/Skeleton";
 import { AnimatePresence, motion } from "framer-motion";
 import XdIcon from "../../DemoApp/XdIcon";
 import { useAppStore } from "store";
@@ -22,6 +24,13 @@ import {
   fromCentre,
 } from "../ui";
 import { XD_ICON_SIZE, type XdIconName } from "../../DemoApp/xdIcons";
+import type { CropPhoto } from "./PhotoCrop";
+import { usesLiveCamera } from "./PhotoCamera";
+
+const boxSkeleton = () => <Skeleton height={350} borderRadius={30} />;
+// The editor and the live camera load with the first photo.
+const PhotoCrop = dynamic(() => import("./PhotoCrop"), { ssr: false, loading: boxSkeleton });
+const PhotoCamera = dynamic(() => import("./PhotoCamera"), { ssr: false, loading: boxSkeleton });
 
 /**
  * Profile photo — five XD artboards, one screen:
@@ -36,19 +45,20 @@ import { XD_ICON_SIZE, type XdIconName } from "../../DemoApp/xdIcons";
  *                     and "Add & save";
  *   `Home Page – 15`  saved: the photo with Choose, Take Photo and Remove.
  *
- * Real upload (Stage 4), the old photo form's two steps: the picked file goes
- * to the media server (auth.UpdateProfileImage) while the uploading state
- * shows, and "Add & save" puts its path on the profile (auth.UpdateProfile).
- * "Remove" saves no photo (`image: null`). The design has no crop step, so
- * the file goes as picked. A refused upload says "File upload failed." and
- * goes back.
+ * The picked photo is moved and zoomed in the box (PhotoCrop); the file has no
+ * board for that. "Add & save" then does the old photo form's two steps: the
+ * cut photo goes to the media server (auth.UpdateProfileImage) while the
+ * uploading state shows, and its path goes on the profile
+ * (auth.UpdateProfile). "Remove" saves no photo (`image: null`). A refused
+ * upload says "File upload failed." and goes back to the photo, so it can be
+ * sent again. On a computer "Take Photo" shows the live camera in the box.
  *
  * On /demo the box keeps the file's 40 px to both edges of the screen and
  * the file's 350 px height, so it is a square on a 430 px screen only. The
  * picking sheet is a layer on <body> (`Layer`), as the page scrolls.
  */
 
-type Stage = "empty" | "picking" | "uploading" | "preview" | "saved";
+type Stage = "empty" | "picking" | "camera" | "uploading" | "preview" | "saved";
 
 export default function PhotoScreen() {
   const { t, back } = useDemoNav();
@@ -56,9 +66,10 @@ export default function PhotoScreen() {
   const [toast, showToast] = useToast();
   const [stage, setStage] = useState<Stage>(profile.photo ? "saved" : "empty");
   const [draft, setDraft] = useState<string | null>(null);
-  /** The media server's path of the uploaded draft. */
-  const [draftPath, setDraftPath] = useState<string | null>(null);
-  /** Counts the picks, so the answer of an older upload is dropped. */
+  /** The picked file, for a picture this browser cannot cut. */
+  const [draftFile, setDraftFile] = useState<File | null>(null);
+  const crop = useRef<CropPhoto | null>(null);
+  /** Counts the uploads and cancels, so an old answer is dropped. */
   const pick = useRef(0);
 
   // The profile can arrive after the screen opens.
@@ -97,25 +108,39 @@ export default function PhotoScreen() {
       setStage(profile.photo ? "saved" : "empty");
       return;
     }
+    showDraft(file);
+  };
+
+  /** The photo in the box, to move and zoom before it is saved. */
+  const showDraft = (file: File) => {
+    setDraftFile(file);
     setDraft(URL.createObjectURL(file));
-    setDraftPath(null);
-    setStage("uploading");
+    setStage("preview");
+  };
+
+  /** "Add & save": cut, upload, then the path on the profile. */
+  const save = async () => {
+    if (!draftFile) return;
     const mine = ++pick.current;
-    auth
-      .UpdateProfileImage(file)
-      .then((res) => {
-        if (mine !== pick.current) return;
-        if (!res?.sub_path) throw new Error("Profile picture upload was refused");
-        setDraftPath(res.sub_path);
-        setStage("preview");
-      })
-      .catch((error) => {
-        if (mine !== pick.current) return;
-        LogError({ error, scenario: "PhotoScreen upload" });
-        showToast(t("File upload failed."));
-        setDraft(null);
-        setStage(profile.photo ? "saved" : "empty");
-      });
+    try {
+      const file = (await crop.current?.()) ?? draftFile;
+      if (mine !== pick.current) return;
+      setStage("uploading");
+      const res = await auth.UpdateProfileImage(file);
+      if (mine !== pick.current) return;
+      if (!res?.sub_path) throw new Error("Profile picture upload was refused");
+      const ok = await savePhoto(res.sub_path);
+      if (mine !== pick.current) return;
+      if (!ok) return setStage("preview");
+      setDraft(null);
+      setDraftFile(null);
+      setStage("saved");
+    } catch (error) {
+      if (mine !== pick.current) return;
+      LogError({ error, scenario: "PhotoScreen upload" });
+      showToast(t("File upload failed."));
+      setStage("preview");
+    }
   };
 
   // The picker was closed without a photo. React has no prop for the input's
@@ -133,20 +158,20 @@ export default function PhotoScreen() {
   const cancel = () => {
     pick.current++;
     setDraft(null);
-    setDraftPath(null);
+    setDraftFile(null);
     setStage(profile.photo ? "saved" : "empty");
   };
 
   const photo = stage === "saved" ? profile.photo : draft;
   const showCancel =
-    stage === "picking" || stage === "uploading" || stage === "preview";
+    stage === "picking" || stage === "camera" || stage === "uploading" || stage === "preview";
 
   const actions: { icon: XdIconName; label: DemoKey; onClick: () => void }[] = [
     { icon: "choose", label: "Choose", onClick: () => open(chooseRef.current) },
     {
       icon: "takePhoto",
       label: "Take Photo",
-      onClick: () => open(cameraRef.current),
+      onClick: () => (usesLiveCamera() ? setStage("camera") : open(cameraRef.current)),
     },
   ];
   if (stage === "saved")
@@ -189,13 +214,7 @@ export default function PhotoScreen() {
             label={t("Add & save")}
             visible={stage === "preview"}
             onClick={() => {
-              if (!draftPath) return;
-              void savePhoto(draftPath).then((ok) => {
-                if (!ok) return;
-                setDraft(null);
-                setDraftPath(null);
-                setStage("saved");
-              });
+              void save();
             }}
           />
           <Toast text={toast} bottom={140} fixed />
@@ -263,7 +282,20 @@ export default function PhotoScreen() {
         }}
       >
         <AnimatePresence mode="wait" initial={false}>
-          {photo && stage !== "uploading" ? (
+          {stage === "camera" ? (
+            <PhotoCamera
+              key="camera"
+              label={t("Take Photo")}
+              onPhoto={showDraft}
+              onFail={(error) => {
+                LogError({ error, scenario: "PhotoScreen: the camera could not be opened" });
+                showToast(t("Something went wrong"));
+                setStage(profile.photo ? "saved" : "empty");
+              }}
+            />
+          ) : stage === "preview" && draft ? (
+            <PhotoCrop key={draft} photo={draft} crop={crop} zoomLabel={t("Zoom")} />
+          ) : photo && stage !== "uploading" ? (
             <motion.img
               key="photo"
               src={photo}

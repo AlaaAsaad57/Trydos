@@ -1,4 +1,5 @@
 import { getLocalizedCountryName } from "utils/countryData";
+import { translateFunction } from "utils/functions";
 import { countryFlag } from "./countryFlag";
 import type { BagView } from "./bagView";
 import type { ProfileAddress } from "./useProfileData";
@@ -15,9 +16,23 @@ import type { BagPhoto, CheckoutAddress } from "./screens/CheckoutPage";
 export const clockTime = (when: Date) =>
   [when.getHours(), when.getMinutes(), when.getSeconds()].map((n) => String(n).padStart(2, "0")).join(":");
 
+const MONTHS = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+] as const;
+
+/** "28 December": the day the bag arrives. */
+export const dayAndMonth = (when: Date, language: string) =>
+  `${when.getDate()} ${translateFunction(MONTHS[when.getMonth()], language)}`;
+
 /** The bag card's photos, in the bag's order. */
 export function photosOf(view: BagView): BagPhoto[] {
-  return view.items.map((item) => ({ id: item.id, src: item.photo, alt: item.name.join(" ") }));
+  return view.items.map((item) => ({
+    id: item.id,
+    src: item.photo,
+    alt: item.name.join(" "),
+    detail: [String(item.qty), ...item.name, item.color, item.size].filter(Boolean).join(" . "),
+  }));
 }
 
 /** The country in the page's language; the backend's name when it has no code. */

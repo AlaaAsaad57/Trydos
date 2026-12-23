@@ -1,5 +1,6 @@
 import NextLink from "components/global/NextLink";
-import { getConfiguredImage } from "utils/functions";
+import { MeaningMark } from "components/DemoApp1/screens/ListingParts";
+import { getConfiguredImage, translateFunction } from "utils/functions";
 import { useParams } from "next/navigation";
 import Image from "next/image";
 import { GetImageUrl } from "utils/tinyUtils";
@@ -126,6 +127,9 @@ function ProductItem({
           <div className={`result-product-text ${isRtl ? " pr-2" : " "}`}>
             {product.name}
           </div>
+          {product?.found_by_meaning && (
+            <MeaningMark label={translateFunction("Found by meaning")} />
+          )}
         </div>
       </NextLink>
     </div>

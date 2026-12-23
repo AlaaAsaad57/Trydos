@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { useAppStore } from "store";
 import { getProductDataForAddToCart } from "serverRequests";
@@ -20,6 +20,7 @@ import {
   type BuyPick,
   type PriceChange,
 } from "components/Cart/buyActions";
+import { useLuckTimer } from "hooks/useLuckTimer";
 import { sizesOf, toBuyView } from "../buyData";
 import type { ProductView } from "../productData";
 import type { T } from "./ListingParts";
@@ -27,9 +28,6 @@ import ProductBuy, { type BuyHeart } from "./ProductBuy";
 
 // Opens only when a new line costs more or less than the bar showed: its own chunk.
 const AskSheet = dynamic(() => import("./AskSheet"), { ssr: false });
-
-/** The luck price has no place in the design (A-33), so the bar does not offer it. */
-const noLuck = (product: any) => ({ ...product, is_luck: false });
 
 /**
  * The buy bar and the size sheet on the real product page (Stage 7d): the
@@ -39,6 +37,8 @@ const noLuck = (product: any) => ({ ...product, is_luck: false });
  *  - the price, the sizes and their stock are the product's
  *    (`qtyPriceDetails`). The first open reads them again with the shopper's
  *    notify flags, as the old add sheet did;
+ *  - the luck (redeem) price and its countdown show while the time runs
+ *    (useLuckTimer, one clock for the whole app); an add ends it;
  *  - the recommended size is the first size in stock, and "last N" is its
  *    stock (S7d-10);
  *  - Add to bag, Buy now, Remove, Add More and Notify Me are the old sheet's
@@ -65,8 +65,20 @@ export default function AppProductBuy({
   onShare,
   onSoon,
   away,
+  startOpen = false,
+  onClosed,
+  size = null,
+  onSize,
   t,
 }: {
+  /** Opens with the sheet up (a card's add button, AppCardBuy). */
+  startOpen?: boolean;
+  /** The sheet was closed. */
+  onClosed?: () => void;
+  /** The size picked on the page or in its address (`?size=`). */
+  size?: string | null;
+  /** A size picked in the sheet, so the page shows the same one. */
+  onSize?: (size: string) => void;
   lang: string;
   slug: string;
   /** The old sheet's `ProductData`, as the server read it. */
@@ -85,8 +97,9 @@ export default function AppProductBuy({
   t: T;
 }) {
   const [country, language] = lang.split("-");
-  const [product, setProduct] = useState(() => noLuck(first));
-  const [open, setOpen] = useState(false);
+  const [product, setProduct] = useState(first);
+  const { luckActive, secondsLeft } = useLuckTimer(product?.id, { isLuck: Boolean(product?.is_luck) });
+  const [open, setOpen] = useState(startOpen);
   const [priceChange, setPriceChange] = useState<PriceChange | null>(null);
   const [removing, setRemoving] = useState(false);
   /** The fresh read with the notify flags has been asked for. */
@@ -106,6 +119,7 @@ export default function AppProductBuy({
     colorChanged: picked !== colorAtOpen.current,
     sizeChanged: sizeChanged.current,
   });
+  const wanted = size === null ? -1 : sizes.indexOf(size);
   const quantity = (line: any) => Number(line?.quantity) || 0;
 
   const money = (value: number) =>
@@ -129,6 +143,9 @@ export default function AppProductBuy({
       shares: formatCount(counts.shares, language),
     },
     oneSize: t("One Size"),
+    luckLeft: luckActive ? secondsLeft : null,
+    flashEnds: view.flashEnds,
+    pack: view.pack?.value,
     round: (value) =>
       String(RoundPrice({ num: value, rate: currency?.exchange_rate, points: currency?.decimal_digits })),
   });
@@ -141,7 +158,7 @@ export default function AppProductBuy({
     try {
       const data: any = await getProductDataForAddToCart({ language, country, slug });
       setProduct((now) =>
-        noLuck({
+        ({
           ...now,
           ...data,
           sync_color_images: data?.sync_color_images || now?.sync_color_images || [],
@@ -152,11 +169,20 @@ export default function AppProductBuy({
     }
   };
 
+  // The bar's own button tells the opening; a sheet that starts open tells it here.
+  useEffect(() => {
+    if (!startOpen) return;
+    // The caller has just read the product.
+    read.current = true;
+    buyOpened(product);
+    getCart({ callback: ([data]) => useAppStore.getState().initCart(data ?? { cart: [] }) });
+  }, []);
+
   /** A failed request: the stock on the page may be wrong, so it is read again. */
   const stockAgain = async () => {
     try {
       const fresh = await readStock(slug, product);
-      setProduct(noLuck(fresh));
+      setProduct(fresh);
     } catch (error) {
       LogError({ error, scenario: "reading the stock again for the buy bar - AppProductBuy", slug });
     }
@@ -172,8 +198,10 @@ export default function AppProductBuy({
         onOpen={(now) => {
           if (now) colorAtOpen.current = picked;
           setOpen(now);
+          if (!now) onClosed?.();
         }}
         heart={heart}
+        wanted={wanted < 0 ? null : wanted}
         away={away}
         held={{
           size: (index) => quantity(bagLineOf(pickOf(index))),
@@ -214,6 +242,7 @@ export default function AppProductBuy({
           onPick: (index) => {
             sizeChanged.current = true;
             sizePicked(pickOf(index));
+            if (sizes[index]) onSize?.(sizes[index]);
           },
           onOpened: () => {
             buyOpened(product);

@@ -10,6 +10,7 @@ import { CHAT_EVENTS, trackPosthog } from "utils/posthogEvents";
 import type { Channel, Member, Message } from "utils/types/chat";
 import { findChannel } from "./chatActions";
 import type { Contact } from "./chatModel";
+import { BUSY_WORDS, isOrderChat } from "./chatMapper";
 
 /**
  * Sending from the new chat screens to the real chat. Stage 6, step 3c.
@@ -164,7 +165,9 @@ export async function sendMediaMessage(
       mid,
     });
     signal = startUpload(mid, () => deleteErrorMessage({ msg_id: mid, ch_id: chat.id }));
-    const { path, name } = await upload(file, signal);
+    // The other person sees "Sending file..." while it goes up.
+    void sayBusy(chatId, "sendingFile");
+    const { path, name } = await upload(file, signal).finally(() => void sayBusy(chatId, null));
     finishUpload(mid);
     if (signal.aborted) return;
     SendMessage(
@@ -223,14 +226,29 @@ export function forwardTo(fromChatId: string, messageId: string, toChatId: strin
 }
 
 /**
+ * Forwards a message to a contact, who may have no chat yet: the chat opens
+ * (a new one is made by its first message) and the message goes into it. Says
+ * the chat's id, or null when the message is gone.
+ */
+export function forwardToContact(fromChatId: string, messageId: string, contact: Contact): string | null {
+  const message = findChannel(fromChatId)?.messages?.find((m) => sameId(m.id, messageId));
+  if (!message) return null;
+  const id = openChatWith(contact);
+  const target = findChannel(id);
+  if (target) void forwardMessage(message, target);
+  return id;
+}
+
+/**
  * Opens the chat with a contact: the chat there is, or a new chat
  * (`ch-<user id>`) that the chat backend creates with the first message,
  * as the old contact row did. Says the chat's id.
  */
 export function openChatWith(contact: Contact): string {
   const { data, archivedChats } = useAppStore.getState();
-  const there = [...(data ?? []), ...(archivedChats ?? [])].find((c) =>
-    c.channel_members?.some((m) => sameId(m.user_id, contact.id)),
+  // An order's chat with the same person (a delivery worker) is another chat.
+  const there = [...(data ?? []), ...(archivedChats ?? [])].find(
+    (c) => !isOrderChat(c) && c.channel_members?.some((m) => sameId(m.user_id, contact.id)),
   );
   if (there) {
     openChatFromList(there);
@@ -273,6 +291,26 @@ export async function saveContact(name: string, phone: string): Promise<string |
       digits(c.mobile_phone) === digits(phone) || digits(c.contact_user?.mobile_phone) === digits(phone),
   );
   return saved?.contact_user?.id ? String(saved.contact_user.id) : null;
+}
+
+/**
+ * Tells the other person what I do in this chat ("Recording...", "Sending
+ * file..."), until it is called again with null (Firebase
+ * `Transaction/<me>/<them>`, as `sendTyping`).
+ */
+export async function sayBusy(chatId: string, doing: "recording" | "sendingFile" | null) {
+  const chat = findChannel(chatId);
+  const friend = chat ? receiverOf(chat)?.user_id : undefined;
+  const mine = me()?.id;
+  if (!friend || !mine) return;
+  try {
+    const { getDb } = await import("utils/firebaseInitv1");
+    const { ref, push, set } = await import("firebase/database");
+    const path = ref(await getDb(), `Transaction/${mine}/${friend}`);
+    await (doing ? push(path, BUSY_WORDS[doing]) : set(path, null));
+  } catch {
+    // As typing: a Firebase that does not answer must not stop the chat.
+  }
 }
 
 /**

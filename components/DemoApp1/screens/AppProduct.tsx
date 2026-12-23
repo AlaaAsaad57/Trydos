@@ -1,12 +1,16 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { Suspense, useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import { createPortal } from "react-dom";
 import { MotionConfig } from "framer-motion";
 import { useRouter } from "next/navigation";
 import { useAppStore } from "store";
 import auth from "services/auth";
 import { showErrorNotification } from "store/notifications/reducer";
+import { Skeleton } from "components/Server/Skeleton";
+import { OPEN_TACTILE_EVENT } from "components/products/ProductTactileBadge";
+import { useHasHotspots } from "components/products/useHasHotspots";
 import ActiveColorDetailsSlider from "components/products/ActiveColorDetailsSlider";
 import ExtendedAreaInfo from "components/products/ExtendedAreaInfo";
 import ShareButton from "components/products/ShareButton";
@@ -34,18 +38,76 @@ import {
 } from "utils/tinyUtils";
 import type { DemoDictionary, DemoKey } from "../../DemoApp/demoKeys";
 import Toast, { useToast } from "../chat/Toast";
-import { PAGE_MAX } from "../demo1Layout";
+import { colorNotesOf, sizesOf, variantOf } from "../buyData";
+import { C, PAGE_MAX, lineBox } from "../demo1Layout";
+import type { ListingCurrency } from "../listingData";
 import { sentenceStyle, titleStyle } from "../demoCase";
 import { toQuestionCard, toReviewCard, type CardWords } from "../productCards";
-import type { ProductView, QuestionCardData } from "../productData";
+import type { ProductView, QuestionCardData, ReviewCardData } from "../productData";
 import { usePageDir } from "../rtl";
 import { NavCtx, type DemoNav } from "../screenNav";
 import { appHrefFor } from "../appScreenPaths";
 import { appBarShrink } from "../appBarShrink";
+import { useCardActions } from "../useCardActions";
 import { useCardPages } from "../useCardPages";
-import { LikesView, ProductPage, Rich, type CardLikesProps } from "./ProductPage";
+import { Chip, LikesView, ProductPage, Rich, type CardLikesProps } from "./ProductPage";
+import { PHOTO } from "./ListingParts";
+import type { RelatedFirst } from "./ProductRows";
 import AppProductBuy from "./AppProductBuy";
 import { loadingStages } from "utils/lateBlur";
+
+/** The space a row keeps while its cards are on their way. */
+function RowSkeleton({ card, count }: { card: { w: number; h: number; radius: number; gap: number }; count: number }) {
+  return (
+    <div aria-busy="true" className="flex shrink-0 overflow-hidden" style={{ marginTop: 50, gap: card.gap, paddingInline: 14 }}>
+      {Array.from({ length: count }, (_, i) => (
+        <span key={i} className="block shrink-0">
+          <Skeleton width={card.w} height={card.h} borderRadius={card.radius} />
+        </span>
+      ))}
+    </div>
+  );
+}
+const storiesSkeleton = <RowSkeleton card={{ w: 121, h: 170, radius: 20, gap: 10 }} count={4} />;
+const relatedSkeleton = <RowSkeleton card={{ w: PHOTO.w, h: PHOTO.h, radius: 0, gap: 2 }} count={3} />;
+
+// Under the page, and their data comes later: their own chunk.
+const StoriesRow = dynamic(() => import("./ProductRows").then((m) => m.StoriesRow), { loading: () => storiesSkeleton });
+const RelatedRow = dynamic(() => import("./ProductRows").then((m) => m.RelatedRow), { loading: () => relatedSkeleton });
+// Sheets: mounted at their first open. Each draws its own skeleton.
+const CardsSheet = dynamic(() => import("./ProductSheets").then((m) => m.CardsSheet), { ssr: false });
+const RatingSheet = dynamic(() => import("./ProductSheets").then((m) => m.RatingSheet), { ssr: false });
+const DeliverySheet = dynamic(() => import("./ProductSheets").then((m) => m.DeliverySheet), { ssr: false });
+const CardMenu = dynamic(() => import("./ProductSheets").then((m) => m.CardMenu), { ssr: false });
+const MoreSheet = dynamic(() => import("./ProductSheets").then((m) => m.MoreSheet), { ssr: false });
+
+/**
+ * "Touch to inspect", on a photo that has places to touch (no board): the
+ * page's own chip, at the photo's bottom. It opens the zoom on those places.
+ */
+function TouchMark({ photo, index, t }: { photo: string; index: number; t: (key: DemoKey) => string }) {
+  const { has, mark } = useHasHotspots(photo);
+  return (
+    <>
+      <span ref={mark} aria-hidden="true" className="absolute bottom-0 block pointer-events-none" style={{ insetInlineStart: 0, width: 1, height: 1 }} />
+      {has && (
+        <button
+          type="button"
+          // The old badge's name: the zoom's own tap on the photo looks for it.
+          data-pw="product-tactile-badge"
+          onClick={(e) => {
+            e.stopPropagation();
+            window.dispatchEvent(new CustomEvent(OPEN_TACTILE_EVENT, { detail: { index } }));
+          }}
+          className="absolute flex items-center font-normal whitespace-nowrap cursor-pointer active:opacity-60 [-webkit-tap-highlight-color:transparent]"
+          style={{ insetInlineStart: 8, bottom: 8, height: 22, paddingInline: 8, borderRadius: 6, background: "#FCFCFC", color: C.purple, fontSize: 11, lineHeight: `${lineBox(11)}px` }}
+        >
+          {t("Touch to inspect")}
+        </button>
+      )}
+    </>
+  );
+}
 
 /** The event fields of the product, as the old page sent them. */
 type ProductGA = Record<string, unknown>;
@@ -142,9 +204,9 @@ function VideoOverlay({
  *
  *  - the colour lives in the address (`?color=`), as before. A tap writes it
  *    with no read from the server: every colour's photos are on the page;
- *  - the heart is the live like (S7c-2); the more mark opens the old sheet,
- *    which holds the wishlist, the alerts and compare;
- *  - both bells say "Soon available" (S7c-3);
+ *  - the heart is the live like (S7c-2);
+ *  - both bells open the product's alerts, and the more mark opens the new
+ *    more sheet (share, alerts, checklist, compare);
  *  - a tap on a photo opens the old zoom overlay. That part also sends
  *    `view_item` and `view_time_product`;
  *  - the blue button is the ask field (S7c-7);
@@ -172,11 +234,22 @@ export default function AppProduct({
   imagesByColor,
   social,
   buy,
+  related,
+  stories,
+  currency,
+  cardFilters,
   serverColor,
   serverSize,
   ownerId,
   ownerType,
 }: {
+  /** The first products like this one, on their way. */
+  related: Promise<RelatedFirst | null>;
+  /** The first stories with this product, on their way. */
+  stories: Promise<{ data: any[]; has_more?: boolean } | null>;
+  currency: ListingCurrency;
+  /** The words the search found in the reviews and the questions, to filter by. */
+  cardFilters: { reviews: string[]; questions: string[] };
   lang: string;
   view: ProductView;
   /** Where the server's first pages ended. */
@@ -242,6 +315,23 @@ export default function AppProduct({
     // with no read from the server.
     window.history.replaceState(null, "", address);
   };
+
+  /** The size on the page, in its address and in the buy sheet: one size. */
+  const sizes = sizesOf(buy);
+  const size = sizes.find((code) => code === liveSize?.replace(/_/g, "-")) ?? null;
+  const pickSize = (code: string) => {
+    if (code === size) return;
+    const address = new URL(window.location.href);
+    address.searchParams.set("size", code);
+    window.history.replaceState(null, "", address);
+  };
+  const colorKeys = view.colors[picked]?.keys ?? [];
+  const soldOut = (code: string) =>
+    buy.is_active === false ||
+    Boolean(buy.is_country_restricted) ||
+    (buy.packed_after_ordering !== 1 &&
+      buy.variation?.length > 0 &&
+      !(Number(variantOf(buy, colorKeys, code)?.qty) > 0));
 
   // `view_image` and the screen's view, as the old photo slider sent them: once
   // for each colour on show.
@@ -360,20 +450,40 @@ export default function AppProduct({
       setAsked((list) => [toQuestionCard(comment, cardWords), ...list]),
   });
 
-  /** The old sheet open over the page: "More" (the more mark) or "shares" (the buy bar's share mark). */
-  const [sheet, setSheet] = useState<"More" | "shares" | null>(null);
+  const cardActions = useCardActions(language);
+  /** The new sheet over the page. `seen` keeps it mounted while it slides out. */
+  const [panel, setPanel] = useState<"reviews" | "questions" | "rating" | "delivery" | "more" | "alerts" | null>(null);
+  const [seen, setSeen] = useState<ReadonlySet<string>>(new Set());
+  const show = (next: NonNullable<typeof panel>) => {
+    setSeen((now) => new Set(now).add(next));
+    setPanel(next);
+  };
+  const [menuCard, setMenuCard] = useState<ReviewCardData | QuestionCardData | null>(null);
+  const openMenu = (card: ReviewCardData | QuestionCardData) => {
+    setSeen((now) => new Set(now).add("menu"));
+    setMenuCard(card);
+  };
+  const bagCount = useAppStore((s) => s.localCart?.length ?? 0);
+
+  /** The old share sheet, over the page (the buy bar's share mark and the more sheet's row). */
+  const [sheet, setSheet] = useState<"shares" | null>(null);
   const sharingTo = useAppStore((s) => s.selectedContactsForShare) as unknown[] | undefined;
   const [videoOpen, setVideoOpen] = useState(false);
   // The sheet and the video hang on <body>, which the server does not draw.
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
 
-  const video = videos[0] ? (
+  // The small card plays the product's videos one after another.
+  const [clip, setClip] = useState(0);
+  const clipUrl = videos[clip] ? getVideoUrl(videos[clip], { width: 700, height: 900, end: 10 }) : null;
+  const video = clipUrl ? (
     <video
-      src={getVideoUrl(videos[0], { width: 700, height: 900, end: 10 })}
-      {...loadingStages(getVideoUrl(videos[0], { width: 700, height: 900, end: 10 }), "large")}
+      key={clip}
+      src={clipUrl}
+      {...loadingStages(clipUrl, "large")}
       autoPlay
-      loop
+      loop={videos.length === 1}
+      onEnded={() => setClip((now) => (now + 1) % videos.length)}
       muted
       playsInline
       className="block w-full h-full object-cover"
@@ -393,22 +503,69 @@ export default function AppProduct({
           body={body}
           view={{
             ...view,
-            reviews: reviews.cards,
-            questions: [
+            reviews: cardActions.reviews(reviews.cards),
+            questions: cardActions.questions([
               ...asked,
               ...questions.cards.filter(
                 (card) => !asked.some((mine) => mine.id === card.id),
               ),
-            ],
+            ]),
           }}
+          bag={{ count: bagCount, open: () => buyNav.navigate("cart") }}
+          photoMark={(index) => {
+            const photo = view.colors[picked]?.photos[index];
+            return photo && <TouchMark key={photo.src} photo={photo.src} index={index} t={t} />;
+          }}
+          colorNotes={colorNotesOf(buy, view.colors, picked, size)}
+          sizes={{
+            list: sizes.map((code) => ({ code, on: code === size, sold: soldOut(code) })),
+            onPick: pickSize,
+          }}
+          onRating={view.ratings?.length ? () => show("rating") : undefined}
+          onDelivery={() => show("delivery")}
+          reviewTaps={{ all: () => show("reviews"), menu: openMenu }}
+          questionTaps={{ all: () => show("questions"), menu: openMenu }}
+          stories={
+            <Suspense fallback={storiesSkeleton}>
+              <StoriesRow
+                first={stories}
+                productId={view.id}
+                head={
+                  <div className="flex items-start" style={{ marginTop: 20, paddingInlineStart: 14 }}>
+                    <Chip icon="productStory" bg={C.ink} ink="#FCFCFC" minW={84}>
+                      {t("Product Story")}
+                    </Chip>
+                  </div>
+                }
+              />
+            </Suspense>
+          }
+          related={
+            <Suspense fallback={relatedSkeleton}>
+              <RelatedRow
+                first={related}
+                productId={view.id}
+                lang={lang}
+                currency={currency}
+                t={t}
+                head={
+                  <div className="flex items-start" style={{ marginTop: 24, paddingInlineStart: 14 }}>
+                    <Chip icon="productPeopleDark" bg="#F4F4F4" ink={C.ink} minW={120}>
+                      {t("You May Also Like")}
+                    </Chip>
+                  </div>
+                }
+              />
+            </Suspense>
+          }
           reviewsMore={reviews.more}
           questionsMore={questions.more}
           picked={picked}
           onPick={onPick}
           onBack={onBack}
           backHref={isModal ? undefined : `/${lang}`}
-          onBell={() => showToast(t("Soon available"))}
-          onMore={() => setSheet("More")}
+          onBell={() => show("alerts")}
+          onMore={() => show("more")}
           heart={heart}
           lines={{
             delivery: {
@@ -492,9 +649,76 @@ export default function AppProduct({
         }
         onShare={() => setSheet("shares")}
         onSoon={() => showToast(t("Soon available"))}
+        size={size}
+        onSize={pickSize}
         t={t}
       />
       </NavCtx.Provider>
+      {seen.has("reviews") && (
+        <CardsSheet
+          open={panel === "reviews"}
+          onClose={() => setPanel(null)}
+          kind="reviews"
+          filters={cardFilters.reviews}
+          read={(filter, offset) =>
+            fetchBuyersComments({ productId: view.id, offset, filter: filter as any, language })
+          }
+          toCard={(comment) => toReviewCard(comment, cardWords)}
+          shown={(cards) => cardActions.reviews(cards as ReviewCardData[])}
+          Likes={RealLikes}
+          onMenu={openMenu}
+          t={t}
+        />
+      )}
+      {seen.has("questions") && (
+        <CardsSheet
+          open={panel === "questions"}
+          onClose={() => setPanel(null)}
+          kind="questions"
+          filters={cardFilters.questions}
+          read={(filter, offset) =>
+            fetchFaqComments({ productId: view.id, offset, filter: filter as any, language })
+          }
+          toCard={(comment) => toQuestionCard(comment, cardWords)}
+          shown={(cards) => cardActions.questions(cards as QuestionCardData[])}
+          Likes={RealLikes}
+          onMenu={openMenu}
+          t={t}
+        />
+      )}
+      {seen.has("rating") && (
+        <RatingSheet open={panel === "rating"} onClose={() => setPanel(null)} view={view} t={t} />
+      )}
+      {seen.has("delivery") && (
+        <DeliverySheet
+          open={panel === "delivery"}
+          onClose={() => setPanel(null)}
+          productId={view.id}
+          days={days.days}
+          line={{
+            text: t("{day} <m>{date} </m>| <m>{days}</m> work days in your hands in <m>{country}</m>"),
+            values: days,
+          }}
+          t={t}
+          body={body}
+        />
+      )}
+      {(seen.has("more") || seen.has("alerts")) && (
+        <MoreSheet
+          open={panel === "more" || panel === "alerts" ? panel : null}
+          onClose={() => setPanel(null)}
+          product={light}
+          lang={lang}
+          onShare={() => {
+            setPanel(null);
+            setSheet("shares");
+          }}
+          t={t}
+        />
+      )}
+      {seen.has("menu") && (
+        <CardMenu card={menuCard} onClose={() => setMenuCard(null)} actions={cardActions} t={t} />
+      )}
       {/* The zoom overlay. After the page: it finds the gallery's photos when it mounts. */}
       <ActiveColorDetailsSlider
         serverColor={serverColor}
@@ -520,7 +744,7 @@ export default function AppProduct({
             <ExtendedAreaInfo
               product_data={{ ...light, total_shares: social.shares }}
               active={sheet !== null}
-              option={sheet ?? "More"}
+              option="shares"
             />
             {/* The old footer's send button, once a contact is picked in the share sheet. */}
             {sheet === "shares" && (sharingTo?.length ?? 0) > 0 && (

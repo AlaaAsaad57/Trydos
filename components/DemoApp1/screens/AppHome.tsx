@@ -8,6 +8,8 @@ import { rememberBaseScroll } from "components/ModalRoute/overlayScroll";
 import { slidePage } from "components/ModalRoute/pageSlide";
 import { WARM_CARDS, warmPage } from "components/global/warmPage";
 import { pageIsReady } from "utils/pageIsReady";
+import { GA_EVENT_NAMES, GA_GLOBAL_SCREEN } from "utils/GAEvents";
+import { GAevent } from "utils/gtag";
 import AddStoryWidget from "components/Home/Stories/AddStoryWidgetLazy";
 import StoriesPaginationWrapper from "components/Home/Stories/StoriesPaginationWrapper";
 import type { DemoDictionary, DemoKey } from "../../DemoApp/demoKeys";
@@ -62,7 +64,10 @@ export default function AppHome({
   stores,
   storesOffset,
   words,
+  rows,
 }: {
+  /** The flash deals, featured, store banner and recommended rows, from the server. */
+  rows?: React.ReactNode;
   lang: string;
   /** The category slug on `/categories/<slug>`, null on the home. */
   category: string | null;
@@ -91,6 +96,17 @@ export default function AppHome({
   const profile = useAppStore((s) => s.userProfile);
   const busy = useAppStore((s) => s.storiesRefreshing);
   const loginOpen = useAppStore((s) => s.loginOpen);
+
+  // The old home's screen event (InfinteScroll).
+  React.useEffect(() => {
+    GAevent({
+      action: GA_EVENT_NAMES.SCREEN_VIEW,
+      params: {
+        screen_name: category ? GA_GLOBAL_SCREEN.HOME_CATEGORY_SCREEN : GA_GLOBAL_SCREEN.HOME_SCREEN,
+        screen_path: window.location.pathname,
+      },
+    });
+  }, [category]);
 
   const hrefOf = (slug: string) => `/${lang}/filters/boutiques/${slug}`;
 
@@ -175,6 +191,7 @@ export default function AppHome({
             }
             brands={brands.map(toCard)}
             stores={grid.stores.map(toCard)}
+            rows={rows}
             onStoresEnd={grid.loadMore}
             openStore={{
               href: hrefOf,

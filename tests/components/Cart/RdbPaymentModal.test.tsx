@@ -702,7 +702,7 @@ describe("RdbPaymentModal", () => {
       expect(CancelRdbRequest, "a double tap must send one cancel").toHaveBeenCalledTimes(1);
 
       // A tap on the backdrop while the cancel is running must not close the screen.
-      fireEvent.click(document.querySelector(".bg-black\\/60")!);
+      fireEvent.click(document.querySelector('[data-pw="demo-sheet-backdrop"]')!);
       expect(onClose, "the screen must stay while the cancel is running").not.toHaveBeenCalled();
 
       await act(async () => finish({ ok: false, alreadyPaid: false, gone: false }));
@@ -741,7 +741,7 @@ describe("RdbPaymentModal", () => {
       await screen.findByText("Cancel Payment");
       fireEvent.click(document.querySelector('[data-pw="rdb-payment-modal"]')!);
       expect(onClose, "a tap inside the card must not close it").not.toHaveBeenCalled();
-      fireEvent.click(document.querySelector(".bg-black\\/60")!);
+      fireEvent.click(document.querySelector('[data-pw="demo-sheet-backdrop"]')!);
       expect(onClose, "a tap on the backdrop should close the screen").toHaveBeenCalled();
     });
 

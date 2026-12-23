@@ -118,6 +118,12 @@ export async function runChatAction(action: ChatAction, { say }: ActionHelpers):
     }
     case "deleteMessage": {
       const chat = findChannel(action.chat);
+      // A call of the Calls tab: its chat, or its message, may not be loaded.
+      if (state.calls?.some((c: { id: unknown }) => sameId(c.id, action.id)) && !findMessage(chat, action.id)) {
+        DeleteMessage(action.chat, action.id, false);
+        state.deleteCall(action.id);
+        return;
+      }
       if (!findMessage(chat, action.id)) return;
       // For everyone only on a message I sent, as the old menu (OptionsMenu.tsx).
       const mine = sameId(findMessage(chat, action.id)?.sender_user_id, myId());

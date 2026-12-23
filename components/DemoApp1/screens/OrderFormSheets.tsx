@@ -15,6 +15,8 @@ import type { OrderInterface, OrderRatingData, returnDetails } from "utils/types
 import XdIcon from "../../DemoApp/XdIcon";
 import { C, lineBox } from "../demo1Layout";
 import { Sheet, Stroke, Txt } from "../ui";
+import { westernDigits } from "../westernDigits";
+import { Skeleton } from "components/Server/Skeleton";
 import { MainAnswer } from "./AskSheet";
 import { ACTION_Z, Chip, SHEET_TOP, SheetTitle } from "./OrderActionSheets";
 import {
@@ -182,6 +184,7 @@ function Stepper({
   onChange: (v: number) => void;
   testId: string;
 }) {
+  const [typed, setTyped] = useState<string | null>(null);
   const button = (label: string, next: number, off: boolean, id: string) => (
     <button
       type="button"
@@ -197,9 +200,21 @@ function Stepper({
   return (
     <div className="flex items-center self-center shrink-0" style={{ marginTop: 10, gap: 16 }}>
       {button("−", Math.max(min, value - 1), value <= min, "minus")}
-      <span data-pw={`${testId}-value`} className="font-medium" style={{ minWidth: 24, textAlign: "center", color: C.ink, fontSize: 16 }}>
-        {value}
-      </span>
+      {/* The number can be typed too. Empty while typing: the last number stays until a digit comes. */}
+      <input
+        data-pw={`${testId}-value`}
+        type="text"
+        inputMode="numeric"
+        value={typed ?? String(value)}
+        onChange={(e) => {
+          const text = westernDigits(e.target.value).replace(/\D/g, "").slice(0, 4);
+          setTyped(text);
+          if (text !== "") onChange(Math.min(max, Math.max(min, Number(text))));
+        }}
+        onBlur={() => setTyped(null)}
+        className="font-medium bg-transparent outline-none"
+        style={{ width: 44, padding: 0, border: 0, textAlign: "center", color: C.ink, fontSize: 16 }}
+      />
       {button("+", Math.min(max, value + 1), value >= max, "plus")}
     </div>
   );
@@ -411,9 +426,10 @@ function ReturnForm({
       <GroupLabel>{tr("Why Was The Product Return?")}</GroupLabel>
       <div className="flex flex-wrap" style={{ marginTop: 8, gap: 8, paddingInline: 12 }}>
         {reasons === null ? (
-          <Txt size={13} color={C.hint}>
-            {tr("Waiting…")}
-          </Txt>
+          // The reasons' chips, as grey boxes.
+          [120, 90, 150, 110].map((width) => (
+            <Skeleton key={width} width={width} height={34} borderRadius={12} />
+          ))
         ) : (
           reasons.map((option) => {
             const tooDear =
@@ -536,9 +552,12 @@ function ChangeForm({
     return (
       <>
         <SheetTitle title={tr("Change Product Request")} />
-        <Txt center size={13} color={C.hint} mt={20}>
-          {tr("Waiting…")}
-        </Txt>
+        {/* The colour row, the size row and the stepper, as grey boxes. */}
+        <div className="flex flex-col items-center w-full" data-pw="app-order-change-skeleton" style={{ marginTop: 20, gap: 16, paddingInline: 12 }}>
+          <Skeleton width="100%" height={60} borderRadius={15} />
+          <Skeleton width="100%" height={60} borderRadius={15} />
+          <Skeleton width={130} height={36} borderRadius={12} />
+        </div>
       </>
     );
 

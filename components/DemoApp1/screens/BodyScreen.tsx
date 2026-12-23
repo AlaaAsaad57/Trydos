@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { useAppStore } from "store";
+import { westernDigits } from "../westernDigits";
 import auth from "services/auth";
 import { LogError } from "utils/functions";
 import type { DemoKey } from "../../DemoApp/demoKeys";
@@ -184,7 +185,7 @@ export default function BodyScreen() {
             onChange={(v) =>
               setValues((now) => ({
                 ...now,
-                [f.id]: v.replace(/[^\d.]/g, "").slice(0, 5),
+                [f.id]: westernDigits(v).replace(/[^\d.]/g, "").slice(0, 5),
               }))
             }
             editing={editing}

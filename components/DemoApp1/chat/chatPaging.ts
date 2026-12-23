@@ -2,6 +2,9 @@ import { isPinned, nextCursor } from "components/Chat/components/GetMoreChats";
 import chatService, { CALLS_PAGE_SIZE } from "services/chat";
 import { useAppStore } from "store";
 import { getPage } from "store/chat/actions";
+import { fetchData } from "utils/fetchData";
+import { LogError } from "utils/functions";
+import { REQUESTS_DATA } from "utils/Requests";
 import { sortMessages } from "store/chat/messageOrder";
 import { findChannel } from "./chatActions";
 
@@ -54,6 +57,30 @@ export async function loadOlderCalls(): Promise<PageResult> {
   if (!Array.isArray(page)) return "again";
   const fresh = page.some((c) => !calls.some((held) => sameId(held.id, c.id)));
   return page.length < CALLS_PAGE_SIZE || !fresh ? "done" : "more";
+}
+
+/**
+ * The ids of a chat's messages that hold the words, in its whole history
+ * (the old ChatSearch's request). Null when the chat backend did not answer.
+ */
+export async function findInChat(chatId: string, query: string): Promise<string[] | null> {
+  // A new chat (`ch-<user id>`) has nothing on the chat backend yet.
+  if (chatId.startsWith("ch-")) return [];
+  try {
+    const response = await fetchData({
+      url: "/api/v1/channels/channelSearch",
+      server: "chat",
+      method: "POST",
+      body: JSON.stringify({ query, channel_id: parseInt(chatId), limit: 100, offset: 0 }),
+      reqTitle: REQUESTS_DATA.CHANNEL_SERACH,
+      noMessage: true,
+    });
+    if (!response?.success) throw new Error(response?.message);
+    return ((response.data?.messages_ids ?? []) as unknown[]).map(String);
+  } catch (error) {
+    LogError({ error, scenario: "findInChat: the search in one chat failed (new chat)" });
+    return null;
+  }
 }
 
 /** Loads the page of messages before the oldest loaded one of this chat. */

@@ -11,11 +11,13 @@ import {
 import useEmblaCarousel from "embla-carousel-react";
 import Autoplay from "embla-carousel-autoplay";
 import XdIcon from "../../DemoApp/XdIcon";
+import type { XdIconName } from "../../DemoApp/xdIcons";
 import type { DemoKey } from "../../DemoApp/demoKeys";
 import { C, lineBox, textTop } from "../demo1Layout";
 import { Stroke } from "../ui";
 import { nameStyle } from "../demoCase";
 import { usePageDir } from "../rtl";
+import { useMouseDrag } from "../useMouseDrag";
 import {
   EASE_SOFT,
   EASE_STANDARD,
@@ -141,13 +143,13 @@ function Sentence({
  * Every x is from the start edge (the left in English, the right in Arabic
  * and Kurdish, A-13).
  */
-function BlockHead({
+export function BlockHead({
   tone,
   title,
   line,
   mt,
 }: {
-  tone: (typeof TONE)[keyof typeof TONE];
+  tone: { color: string; icon: XdIconName; pill: number };
   title: string;
   line: React.ReactNode;
   mt: number;
@@ -263,12 +265,14 @@ function Stories({
   lead?: React.ReactNode;
   tail?: React.ReactNode;
 }) {
+  const mouse = useMouseDrag<HTMLDivElement>();
   // A row that scrolls clips at its edges. So the row has the ring's and the
   // shadow's room as padding, and the same amount as a negative margin, which
   // leaves the cards where the file puts them.
   return (
     <div
       data-pw="demo-home-stories"
+      {...mouse}
       className="flex shrink-0 overflow-x-auto [&::-webkit-scrollbar]:hidden"
       style={{
         gap: 10,
@@ -303,7 +307,7 @@ function Stories({
 }
 
 /** One story card: the picture, a dark fade, the name, and the ring with the person's photo. */
-function StoryCard({
+export function StoryCard({
   story: s,
   onOpen,
 }: {
@@ -1195,7 +1199,10 @@ export default function HomeSections({
   storiesTail,
   onStoresEnd,
   nameMark = false,
+  rows,
 }: {
+  /** The rows under the stores that the file does not hold (HomeRows). /demo has none. */
+  rows?: React.ReactNode;
   t: T;
   /** The stories row; null while it loads (four grey cards). */
   stories: HomeStoryCard[] | null;
@@ -1286,6 +1293,7 @@ export default function HomeSections({
         openStore={openStore}
         nameMark={nameMark}
       />
+      {rows}
     </div>
   );
 }

@@ -2101,3 +2101,15 @@ Single cherry-picks again, **not** a merge. The next sync starts after `4cafd47b
 
 - The browser cases SRCH-01 to SRCH-16 have not run on this branch. They still use the old search box, and SRCH-15 and
   SRCH-16 need the "AI" mark (item 7.6).
+
+## Missing features, 2026-12-23
+
+The list `UI-MIGRATION-MISSING-FEATURES.md` is done in code, except 13 items. `5bd3db398` was taken too, so the next sync
+starts after `5bd3db398`.
+
+- **Look:** a part with no board uses the parts of this design (pills, grey cards, chips, sheets), not the old look.
+- **Left:** 3.4, 3.9, 5.8, 5.12, 5.14, 6.17, 6.20, 6.21, 7.10, 8.7, 8.10, 8.11 and half of 8.12.
+- **Not moved on purpose:** the "name of at least 8 letters" rule (it refuses real names such as "Sara A."), and the fixed
+  "3 H" times in the return steps (they were never real).
+- **Old red unit tests:** the touched folders have 27 red tests. The same 27 are red without these changes.
+- **Not checked yet:** real staging data, a real phone, and the browser suite.

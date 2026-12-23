@@ -148,6 +148,7 @@ export default function AppSearch({
               }
               chips={[t("For you")]}
               picked={0}
+              onClear={{ label: t("Clear"), press: s.clear }}
             />
           }
         >

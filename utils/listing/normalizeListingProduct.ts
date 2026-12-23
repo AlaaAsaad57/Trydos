@@ -45,5 +45,11 @@ export function normalizeListingProduct(product: any): ListingProduct {
     base.is_luck = true;
   }
 
+  // Set in services/elastic for products that search by meaning found: the
+  // card shows the AI mark (MeaningMark in ListingParts).
+  if (product?.found_by_meaning) {
+    base.found_by_meaning = true;
+  }
+
   return base;
 }

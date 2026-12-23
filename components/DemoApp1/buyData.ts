@@ -1,6 +1,7 @@
 import type { ListingMark } from "./listingData";
 import type { ProductColorView } from "./productData";
 import type { BuySize, BuyView } from "./screens/ProductBuy";
+import type { ColorNote } from "./screens/ProductPage";
 
 /**
  * The buy bar's data on the real product page (Stage 7d, S7d-9, S7d-10).
@@ -58,9 +59,12 @@ export function variantOf(product: any, keys: readonly string[], size: string | 
 export type Round = (value: number) => string;
 
 /** The old price (when it is more) and the price to pay. */
-function priceOf(price: unknown, offer: unknown, round: Round): BuySize["price"] {
+function priceOf(price: unknown, offer: unknown, round: Round, luck?: unknown): BuySize["price"] {
   const full = Number(price) || 0;
   const pay = Number(offer) || full;
+  // The luck price: the old price is what the shopper pays without it.
+  const lucky = Number(luck) || 0;
+  if (lucky > 0) return { was: pay > lucky ? round(pay) : null, now: round(lucky), luck: true };
   return { was: full > pay ? round(full) : null, now: round(pay) };
 }
 
@@ -69,7 +73,7 @@ function priceOf(price: unknown, offer: unknown, round: Round): BuySize["price"]
  * after the order (`packed_after_ordering`) has no count. An inactive or
  * country-restricted product is sold out everywhere, as in the old sheet.
  */
-function colorSizes(product: any, keys: readonly string[], oneSize: string, round: Round): BuySize[] {
+function colorSizes(product: any, keys: readonly string[], oneSize: string, round: Round, lucky: boolean): BuySize[] {
   const blocked = product?.is_active === false || Boolean(product?.is_country_restricted);
   const made = product?.packed_after_ordering === 1;
   const hasVariants = (product?.variation?.length ?? 0) > 0;
@@ -90,8 +94,43 @@ function colorSizes(product: any, keys: readonly string[], oneSize: string, roun
       word: value ?? oneSize,
       stock: stockOf(variant),
       notified: Boolean(hasVariants ? variant?.variant_notify_for_user : product?.is_product_notify_for_user),
-      price: priceOf(source?.price, source?.offer_price, round),
+      price: priceOf(source?.price, source?.offer_price, round, lucky ? source?.luck_price : null),
     };
+  });
+}
+
+/**
+ * What each colour's tile says (the old add sheet's rule): how many pieces are
+ * left, for 10 or fewer, or how much less it costs than the colour on show.
+ * With no size picked, the pieces are the colour's whole stock.
+ */
+export function colorNotesOf(
+  product: any,
+  colors: readonly ProductColorView[],
+  picked: number,
+  size: string | null,
+): ColorNote[] {
+  const variants: any[] = product?.variation ?? [];
+  if (variants.length === 0) return colors.map(() => null);
+  const made = product?.packed_after_ordering === 1;
+  const exact = size !== null || sizesOf(product).length === 0;
+  const costOf = (keys: readonly string[]) => {
+    const variant = variantOf(product, keys, size);
+    return Number(variant?.offer_price ?? variant?.price) || 0;
+  };
+  const now = costOf(colors[picked]?.keys ?? []);
+  return colors.map((color, i) => {
+    if (i === picked) return null;
+    const row = colorRowOf(product, color.keys);
+    const name = row?.color_name ?? row?.color_option;
+    const own = exact
+      ? [variantOf(product, color.keys, size)].filter(Boolean)
+      : variants.filter((v) => v.color?.name === name);
+    const left = own.reduce((sum, v) => sum + Math.max(0, Number(v?.qty) || 0), 0);
+    if (!made && own.length > 0 && left <= 10) return { kind: "last", n: left };
+    const cost = exact ? costOf(color.keys) : 0;
+    const less = now > 0 && cost > 0 ? Math.round(((now - cost) * 100) / now) : 0;
+    return less > 0 ? { kind: "sale", n: less } : null;
   });
 }
 
@@ -108,6 +147,9 @@ export function toBuyView({
   counts,
   oneSize,
   round,
+  luckLeft = null,
+  flashEnds = null,
+  pack = null,
 }: {
   product: any;
   colors: readonly ProductColorView[];
@@ -119,9 +161,15 @@ export function toBuyView({
   /** What a product with no sizes calls its one size. */
   oneSize: string;
   round: Round;
+  /** The seconds left of the luck price; null: it is not open. */
+  luckLeft?: number | null;
+  /** The end date of a running flash deal. */
+  flashEnds?: string | null;
+  /** What the pack holds. */
+  pack?: string | null;
 }): BuyView {
-  const sizes = colors.map((color) => colorSizes(product, color.keys, oneSize, round));
-  const price = priceOf(product?.price, product?.offer_price, round);
+  const sizes = colors.map((color) => colorSizes(product, color.keys, oneSize, round, luckLeft !== null));
+  const price = priceOf(product?.price, product?.offer_price, round, luckLeft !== null ? product?.luck_price : null);
   return {
     card: {
       id: String(product?.id ?? ""),
@@ -147,5 +195,8 @@ export function toBuyView({
     price,
     currency,
     counts,
+    luckLeft,
+    flashEnds,
+    pack,
   };
 }

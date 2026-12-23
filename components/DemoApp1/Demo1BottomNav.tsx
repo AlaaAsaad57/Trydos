@@ -1,5 +1,6 @@
 "use client";
 
+import DeliveryDot from "./DeliveryDot";
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { motion, useTransform, type MotionValue } from "framer-motion";
@@ -346,6 +347,7 @@ export default function Demo1BottomNav({
                       at={iconAt(PROFILE.active.x, PROFILE.active.y, index)}
                     >
                       <ProfileTab on={on} photo={photo} verified={verified} />
+                      <DeliveryDot style={{ top: -2, insetInlineEnd: -2 }} />
                     </GrowBox>
                   )}
                 </motion.span>

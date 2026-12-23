@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import XdIcon from "../../DemoApp/XdIcon";
+import type { PayWay } from "components/Cart/bagActions";
 import type { CheckoutPayment } from "./CheckoutPage";
 import { useDemoCase } from "../demoCase";
 import { mirrorFor, usePageDir } from "../rtl";
@@ -65,30 +66,35 @@ import { Brand, WithBank } from "./WalletCashOutSheet";
  * "Via rdb App" and the row of ways take no tap yet: the file has no next
  * board for them.
  *
- * On the real app (`real`): only the wallet can be chosen (it pays with
- * `trydos_wallet`, S7d-3). The balance is not known yet, so its chip says
- * "Soon available" (`balance` null). The trydos | rdb card still opens its
- * step, but both its ways say "Soon available" and take no tap (S7d-4).
- * Every tile of the row says "Soon available" (S7d-7).
+ * On the real app (`ways`): only the ways the core backend offers for this
+ * bag are shown (`available_payment_method`).
+ *  - The wallet pays with `trydos_wallet` (S7d-3). Its balance is not known
+ *    yet, so its chip says "Soon available" (`balance` null).
+ *  - The trydos | rdb card opens its step. Both its ways can be chosen; each
+ *    opens the same payment screen, which has the QR and the app's link.
+ *  - Cash on delivery is not in the file. It is a choice card, as the ways
+ *    on `– 79`, under the trydos | rdb card.
+ *  - Every tile of the row says "Soon available" (S7d-7).
  */
 export default function PaymentMethodSheet({
   open,
   balance,
-  real = false,
+  ways,
   onClose,
   onDone,
 }: {
   open: boolean;
   /** The wallet's balance in USD; null: not known yet ("Soon available"). */
   balance: number | null;
-  real?: boolean;
+  /** The real app: the ways this bag can be paid. Left out: the file's flow (/demo). */
+  ways?: readonly PayWay[];
   onClose: () => void;
   /** A way was chosen and "Done" tapped. */
   onDone: (method: CheckoutPayment) => void;
 }) {
   return (
     <Sheet open={open} onClose={onClose} y={SHEET_Y} radius={SHEET.radiusWallet} z={SHEET_Z} testId="demo-payment-sheet">
-      <SheetBody balance={balance} real={real} onDone={onDone} />
+      <SheetBody balance={balance} ways={ways} onDone={onDone} />
     </Sheet>
   );
 }
@@ -133,11 +139,11 @@ type Step = "ways" | "rdb";
 /** The sheet's content: built anew on every opening, so it always opens on the ways with nothing chosen (`– 73`). */
 function SheetBody({
   balance,
-  real,
+  ways,
   onDone,
 }: {
   balance: number | null;
-  real: boolean;
+  ways?: readonly PayWay[];
   onDone: (method: CheckoutPayment) => void;
 }) {
   const { t, body } = useDemoCase();
@@ -146,7 +152,7 @@ function SheetBody({
   const [step, setStep] = useState<Step>("ways");
   const [method, setMethod] = useState<CheckoutPayment | null>(null);
   /** The way chosen on `– 79`: none yet, or the invoice by QR. */
-  const [rdbWay, setRdbWay] = useState<"invoice" | null>(null);
+  const [rdbWay, setRdbWay] = useState<"invoice" | "app" | null>(null);
   const [showWhy, setShowWhy] = useState(true);
   const { gap, drop } = useDoneRoom();
   const rdb = step === "rdb";
@@ -154,6 +160,11 @@ function SheetBody({
   const dir = rdb ? 1 : -1;
   const leadEnd = paraTop(LEAD.baseline, LEAD.size, LEAD.lineHeight) + 2 * LEAD.lineHeight;
   const chosen = rdb ? rdbWay : method;
+  const real = ways !== undefined;
+  const has = (way: PayWay) => ways === undefined || ways.includes(way);
+  // The first card is at y 212, whichever it is; the next ones are 8 px apart, as in the file.
+  const firstMt = WALLET_Y - leadEnd;
+  const nextMt = RDB_Y - (WALLET_Y + METHOD_H);
   return (
     <>
       {/* The title, the line under it, the phone and the back arrow: they change with the step. */}
@@ -239,19 +250,21 @@ function SheetBody({
                     mt={VIA_APP_Y - (RDB_TOP_Y + METHOD_H)}
                     // The file draws this way white with the purple line, and "Done" grey,
                     // until the invoice is chosen.
-                    chosen={!real && rdbWay === null}
+                    chosen={real ? rdbWay === "app" : rdbWay === null}
+                    onClick={real ? () => setRdbWay("app") : undefined}
                     title={<WithBank text={t("Via {bank} app")} />}
-                    line={real ? t("Soon available") : <WithBank text={t("Connect to {bank} app & pay Directly")} />}
+                    line={<WithBank text={t("Connect to {bank} app & pay Directly")} />}
                   />
                   <ChoiceCard
                     testId="demo-payment-via-qr"
                     mt={VIA_QR_Y - (VIA_APP_Y + CHOICE_H)}
                     chosen={rdbWay === "invoice"}
-                    onClick={real ? undefined : () => setRdbWay("invoice")}
+                    onClick={() => setRdbWay("invoice")}
                     title={<Rich text={t("Via Invoice <b>QR</b>")} />}
                     line={
+                      // The real request ends sooner than the file's 2 hours, and its screen shows the time left.
                       real ? (
-                        t("Soon available")
+                        t("Scan this code in the RDB app")
                       ) : (
                         <Rich text={t("Pay invoice within <m>{hours} hours</m> in many easy way")} values={{ hours: INVOICE_HOURS }} />
                       )
@@ -268,14 +281,26 @@ function SheetBody({
                   animate="center"
                   exit="exit"
                 >
-                  <WalletCard
-                    mt={WALLET_Y - leadEnd}
-                    balance={balance}
-                    t={t}
-                    chosen={chosen === "wallet"}
-                    onClick={() => setMethod("wallet")}
-                  />
-                  <RdbCard mt={RDB_Y - (WALLET_Y + METHOD_H)} t={t} onClick={() => setStep("rdb")} />
+                  {has("wallet") && (
+                    <WalletCard
+                      mt={firstMt}
+                      balance={balance}
+                      t={t}
+                      chosen={chosen === "wallet"}
+                      onClick={() => setMethod("wallet")}
+                    />
+                  )}
+                  {has("rdb") && <RdbCard mt={has("wallet") ? nextMt : firstMt} t={t} onClick={() => setStep("rdb")} />}
+                  {real && has("cod") && (
+                    <ChoiceCard
+                      testId="demo-payment-cod"
+                      mt={has("wallet") || has("rdb") ? nextMt : firstMt}
+                      chosen={chosen === "cod"}
+                      onClick={() => setMethod("cod")}
+                      title={t("Cash On Delivery")}
+                      line={body("Pay when you receive your order")}
+                    />
+                  )}
                   <PayWays
                     mt={WAYS_Y - (RDB_Y + METHOD_H)}
                     allSoon={real}

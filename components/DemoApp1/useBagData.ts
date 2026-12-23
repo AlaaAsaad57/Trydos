@@ -16,7 +16,7 @@ import {
   getOldCartRemainingMs,
 } from "utils/cart/oldCartTimer";
 import { unitKey } from "components/products/packInfo";
-import type { BagItemView, BagLabel, BagView } from "./bagView";
+import type { BagItemView, BagLabel, BagSums, BagView } from "./bagView";
 
 /*
   The shopper's real bag, as the bag design draws it (Stage 7d, A-16).
@@ -64,6 +64,28 @@ function variationOf(line: any): any {
  */
 const deadlines = new Map<string, number>();
 
+const DAY = 24 * 60 * 60 * 1000;
+
+/** "05:12:30": the hours, minutes and seconds of a flash deal's last day. */
+const dayClock = (ms: number) => {
+  const seconds = Math.floor(ms / 1000);
+  return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+    .map((n) => String(n).padStart(2, "0"))
+    .join(":");
+};
+
+/** The product's page on the line's own colour and size (the old bag's CartItemLink). */
+function productHref(lang: string, line: any, variation: any): string | undefined {
+  if (!line?.slug) return undefined;
+  const query = new URLSearchParams();
+  const size = variation?.size_options || variation?.Size;
+  const color = variation?.color_options || variation?.color;
+  if (size && size !== "undefined") query.set("size", size);
+  if (color && color !== "undefined") query.set("color", color);
+  const search = query.toString();
+  return `/${lang}/products/${line.slug}${search ? `?${search}` : ""}`;
+}
+
 /** "12:30": minutes and seconds. */
 const clock = (ms: number) => formatOldCartCountdown(ms);
 
@@ -73,6 +95,14 @@ export type RealBag = {
   /** The cart could not be read: the backend's message. */
   error: string | null;
   view: BagView;
+  /** The sums when the bag is paid in cash (`total_cash`: the cash fee is in it). */
+  cashSums: BagSums;
+  /** The ways to pay the core backend offers for this bag, as it names them. */
+  payMethods: readonly string[];
+  /** The applied coupon's code, and what it takes off; null: none. */
+  coupon: { code: string; amount: string } | null;
+  /** When the last item is in the shopper's hands; null: unknown. */
+  arrives: Date | null;
   /** The store's line for an id of the view (the actions take the line). */
   line: (id: string) => any;
   /** The old cart's line for an id of the view's Out of Bag list. */
@@ -92,6 +122,12 @@ export function useBagData(): RealBag {
   const total = useAppStore((s) => s.total) as number | null;
   const totalDiscount = useAppStore((s) => s.total_discount) as number | null;
   const shippingCost = useAppStore((s) => s.total_shipping_cost) as number | null;
+  const subTotal = useAppStore((s) => s.sub_total) as number | null;
+  const totalCash = useAppStore((s) => s.total_cash) as number | null;
+  const couponOff = useAppStore((s) => s.coupon_discount) as number | null;
+  const couponCode = useAppStore((s) => s.coupon_code) as string | null;
+  const typedCoupon = useAppStore((s) => s.orderData?.coupon_number) as string | undefined;
+  const payMethods = useAppStore((s) => s.available_payment_method) as string[] | null;
 
   const [now, setNow] = useState(() => Date.now());
 
@@ -109,9 +145,17 @@ export function useBagData(): RealBag {
     return deadlines.get(key) ?? null;
   };
 
+  /** How long the line's flash deal still runs, in ms; null: no deal, or it is over. */
+  const flashLeft = (line: any): number | null => {
+    const end = line?.flash_deal_details?.end_date;
+    if (!end) return null;
+    const left = new Date(end).getTime() - now;
+    return left > 0 ? left : null;
+  };
+
   // A timer is on show: the bag draws again every second, so the times count down.
   const ticking =
-    lines.some((line) => deadlineOf(line) !== null) ||
+    lines.some((line) => deadlineOf(line) !== null || (flashLeft(line) ?? DAY) < DAY) ||
     oldLines.some((old: any) => getOldCartRemainingMs(old?.created_at) > 0);
   useEffect(() => {
     if (!ticking) return;
@@ -151,11 +195,26 @@ export function useBagData(): RealBag {
       qty,
       price: money(unitPrice * qty),
       currency: symbol,
+      href: productHref(lang, line, variation),
     };
   };
 
+  // The days to the shopper's hands: the line's own, and the shop's fixed ones.
+  const extraDays = Number(settings?.["starting_setting"]?.shipping_duration_days) || 0;
+  const daysOf = (line: any) => (Number(line?.shipping_days) || 0) + extraDays;
+
   const items: BagItemView[] = lines.map((line) => {
     const labels: BagLabel[] = [...FIXED_LABELS];
+    const unitPrice = Number(cartLineUnitPrice(line));
+    const fullPrice = Number(line?.price) || 0;
+    const cheaper = fullPrice > unitPrice;
+    // The same rounding down as the old bag: 9.9% is "9%".
+    const percent = cheaper ? Math.floor(((fullPrice - unitPrice) / fullPrice) * 100) : 0;
+    if (percent > 0) labels.push({ kind: "saved", percent });
+    const flash = flashLeft(line);
+    if (flash !== null)
+      labels.push(flash < DAY ? { kind: "flash", time: dayClock(flash) } : { kind: "flash", days: Math.ceil(flash / DAY) });
+    if (daysOf(line) > 0) labels.push({ kind: "days", days: daysOf(line) });
     if (line?.have_hurry_up_notify_qty)
       labels.push({ kind: "hurry", time: String(line?.qty_left ?? "") });
     const deadline = deadlineOf(line);
@@ -171,7 +230,9 @@ export function useBagData(): RealBag {
         .replace("{from}", `${money(change.from)} ${symbol}`.trim())
         .replace("{to}", `${money(change.to)} ${symbol}`.trim());
     return {
-      ...common(line, Number(cartLineUnitPrice(line))),
+      ...common(line, unitPrice),
+      was: cheaper ? money(fullPrice * (Number(line?.quantity) || 1)) : null,
+      luck: Boolean(line?.is_luck),
       labels,
       problem,
     };
@@ -187,11 +248,30 @@ export function useBagData(): RealBag {
     };
   });
 
-  // The days to the shopper's hands: the longest line's, as the old bag adds them.
-  const extraDays = Number(settings?.["starting_setting"]?.shipping_duration_days) || 0;
-  const days = Math.max(0, ...lines.map((line) => (Number(line?.shipping_days) || 0) + extraDays));
+  // The whole bag is there when its slowest line is.
+  const days = Math.max(0, ...lines.map(daysOf));
   const sum = Number(total) || 0;
   const discount = Number(totalDiscount) || 0;
+  const full = Number(subTotal) || 0;
+  const shipping = Number(shippingCost) || 0;
+  const coupon = Number(couponOff) || 0;
+  const sums: BagSums = {
+    count: items.reduce((n, item) => n + item.qty, 0),
+    total: money(sum, true),
+    was: discount > 0 ? money(sum + discount, true) : null,
+    currency: symbol,
+    freeShipping: lines.length > 0 && Number(shippingCost) === 0,
+    freeReturn: false,
+    days: days > 0 ? days : null,
+    // The percent is rounded up, as on the old order button.
+    discount:
+      discount > 0 && full > 0
+        ? { amount: money(discount, true), percent: Math.ceil((discount / full) * 100) }
+        : null,
+    coupon: coupon > 0 ? money(coupon, true) : null,
+    shipping: shipping > 0 ? money(shipping, true) : null,
+  };
+  const cash = Number(totalCash) || sum;
 
   return {
     loading,
@@ -199,16 +279,16 @@ export function useBagData(): RealBag {
     view: {
       items,
       out,
-      sums: {
-        count: items.reduce((n, item) => n + item.qty, 0),
-        total: money(sum, true),
-        was: discount > 0 ? money(sum + discount, true) : null,
-        currency: symbol,
-        freeShipping: lines.length > 0 && Number(shippingCost) === 0,
-        freeReturn: false,
-        days: days > 0 ? days : null,
-      },
+      sums,
     },
+    cashSums: {
+      ...sums,
+      total: money(cash, true),
+      was: discount > 0 ? money(cash + discount, true) : null,
+    },
+    payMethods: Array.isArray(payMethods) ? payMethods : [],
+    coupon: coupon > 0 ? { code: text(couponCode) || text(typedCoupon), amount: money(coupon, true) } : null,
+    arrives: days > 0 ? new Date(now + days * DAY) : null,
     line: (id) => lines.find((line) => String(line?.id) === id),
     oldLine: (id) => oldLines.find((old: any) => String(old?.id) === id),
   };

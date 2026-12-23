@@ -1,5 +1,6 @@
 "use client";
 
+import DeliveryDot from "../DeliveryDot";
 import React from "react";
 import { motion } from "framer-motion";
 import XdIcon from "../../DemoApp/XdIcon";
@@ -275,6 +276,7 @@ function OrderListCard({
       style={{ height: cardH }}
       data-pw={`demo-order-card-${card.id}`}
     >
+      <DeliveryDot group={card.id} style={{ top: -3, insetInlineEnd: 9 }} />
       {/* Full-bleed 4 px status bar on the screen's left edge (x 0) */}
       <div
         aria-hidden="true"

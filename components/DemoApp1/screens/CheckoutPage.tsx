@@ -14,7 +14,13 @@ import { loadingStages } from "utils/lateBlur";
 const RDB_BRAND = { start: "try", rest: "dos | ", bank: "rdb" } as const;
 
 /** A photo of the bag's card: 43 x 64. */
-export type BagPhoto = { id: string; src: string; alt: string };
+export type BagPhoto = {
+  id: string;
+  src: string;
+  alt: string;
+  /** What this item is, under the card's sum: "2 . Dress . Red . M". Left out: no line (/demo). */
+  detail?: string;
+};
 
 /**
  * The chosen address, as the checkout's card writes it (`– 76`): the title,
@@ -38,8 +44,11 @@ export type PickupView = {
   receiver: string;
 };
 
-/** The way to pay that was chosen. */
-export type CheckoutPayment = "wallet" | "invoice";
+/**
+ * The way to pay that was chosen. `app` is the rdb app, `cod` is cash on
+ * delivery (the real app only: the file has no board for them).
+ */
+export type CheckoutPayment = "wallet" | "invoice" | "app" | "cod";
 
 /**
  * The checkout, XD `Home Page – 56`: opened by "Confirm & continue" on the bag.
@@ -93,6 +102,10 @@ export function CheckoutPage({
   onTopUp,
   onReadTerms,
   onComplete,
+  onBlocked,
+  onChangeAddress,
+  arrives,
+  coupon,
   sheets,
   t,
   body,
@@ -115,6 +128,14 @@ export function CheckoutPage({
   onTopUp: () => void;
   onReadTerms: () => void;
   onComplete: () => void;
+  /** "Complete" was tapped while something is still missing: say what. */
+  onBlocked?: () => void;
+  /** The address card's "Change". Left out: the card has no such word (/demo). */
+  onChangeAddress?: () => void;
+  /** When the bag arrives ("28 December"); left out or null: not shown. */
+  arrives?: string | null;
+  /** The discount coupon's field, under the payment. */
+  coupon?: React.ReactNode;
   /** The address, delivery, payment and terms sheets. */
   sheets: React.ReactNode;
   t: T;
@@ -144,6 +165,7 @@ export function CheckoutPage({
         </Txt>
         <BagPhotos photos={photos} />
       </Box>
+      <ItemLines photos={photos} />
 
       <Shipping
         t={t}
@@ -153,6 +175,8 @@ export function CheckoutPage({
         onChoose={onChooseAddress}
         onChooseMethod={onChooseMethod}
         helpX={payment ? 200 : 201}
+        onChange={onChangeAddress}
+        arrives={arrives ?? null}
       />
       {deliveryChosen && (
         <Payment
@@ -160,10 +184,12 @@ export function CheckoutPage({
           body={body}
           method={payment}
           wallet={wallet}
+          real={onChangeAddress !== undefined}
           onChoose={onChoosePayment}
           onTopUp={onTopUp}
         />
       )}
+      {deliveryChosen && payment && coupon}
       {deliveryChosen && payment && showTerms && <Terms t={t} agreed={agreed} onRead={onReadTerms} />}
       {sheets}
 
@@ -178,6 +204,7 @@ export function CheckoutPage({
           fill: ready ? C.purple : C.hint,
           disabled: !ready,
           onClick: ready ? onComplete : undefined,
+          onBlocked,
           testId: "demo-checkout-complete",
         }}
         t={t}
@@ -206,6 +233,27 @@ export function BagPhotos({ photos }: { photos: readonly BagPhoto[] }) {
 }
 
 /**
+ * One line for each item under the bag's card: how many, its name, colour and
+ * size (11, grey, 18 apart, from x 24 as the card's words). The file shows
+ * only the photos.
+ */
+function ItemLines({ photos }: { photos: readonly BagPhoto[] }) {
+  const lines = photos.filter((photo) => photo.detail);
+  if (lines.length === 0) return null;
+  return (
+    <ul className="flex flex-col shrink-0 list-none p-0" style={{ marginTop: 8 }} data-pw="demo-checkout-items">
+      {lines.map((photo) => (
+        <li key={photo.id} className="flex">
+          <Txt size={11} color={C.grey} ml={24} className="truncate" style={{ width: fill(24), lineHeight: "18px" }}>
+            {photo.detail}
+          </Txt>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
  * The shipping section: the marks at y 212, the title on baseline 253, the
  * line on 273, then the dashed box at y 284 (`– 56`); or the address card at
  * y 284 and the dashed box at y 368 (`– 76`); or the pickup card at y 284
@@ -220,6 +268,8 @@ function Shipping({
   onChoose,
   onChooseMethod,
   helpX,
+  onChange,
+  arrives,
 }: {
   t: T;
   address: CheckoutAddress | null;
@@ -229,6 +279,8 @@ function Shipping({
   onChooseMethod: () => void;
   /** The help mark's x: 201 (`– 56` to `– 76`), 200 with a way to pay chosen (`– 80`, `– 83`). */
   helpX: number;
+  onChange?: () => void;
+  arrives: string | null;
 }) {
   return (
     <section aria-label={t("Shipping & delivery Address")} className="flex flex-col shrink-0">
@@ -255,7 +307,12 @@ function Shipping({
         lineTestId="demo-checkout-address-line"
       />
       {address && pickup && <PickupCard pickup={pickup} t={t} />}
-      {address && !pickup && <AddressCard address={address} />}
+      {address && !pickup && <AddressCard address={address} change={onChange && { label: t("Change"), onPress: onChange }} />}
+      {address && !pickup && delivered && arrives && (
+        <Txt size={11} ml={24} mt={8} data-pw="demo-checkout-arrives">
+          <Rich text={t("Expected delivery <m>{date}</m>")} values={{ date: arrives }} />
+        </Txt>
+      )}
       {!pickup && !(address && delivered) && (
         <ChooseBox
           mt={address ? 368 - 360 : 284 - textBottom(273, 11)}
@@ -284,11 +341,14 @@ function Payment({
   body,
   method,
   wallet,
+  real,
   onChoose,
   onTopUp,
 }: {
   t: T;
   body: T;
+  /** The real app: the chosen way can be changed from its card. */
+  real: boolean;
   method: CheckoutPayment | null;
   wallet: { balance: string | null; currency: string; covered: boolean };
   onChoose: () => void;
@@ -312,9 +372,12 @@ function Payment({
         lineTestId="demo-checkout-payment-line"
       />
       {method === "wallet" && (
-        <WalletPayCard t={t} body={body} wallet={wallet} onTopUp={onTopUp} onOther={onChoose} />
+        <WalletPayCard t={t} body={body} wallet={wallet} onTopUp={onTopUp} onOther={onChoose} onChange={real ? onChoose : undefined} />
       )}
-      {method === "invoice" && <InvoiceCard mt={472 - textBottom(461, 11)} t={t} />}
+      {(method === "invoice" || method === "app") && (
+        <InvoiceCard mt={472 - textBottom(461, 11)} t={t} line2={method === "app" ? "app" : real ? "scan" : "hours"} onChange={real ? onChoose : undefined} />
+      )}
+      {method === "cod" && <CashCard mt={472 - textBottom(461, 11)} t={t} body={body} onChange={onChoose} />}
       {!paid && (
         <ChooseBox
           mt={472 - textBottom(461, 11)}
@@ -338,7 +401,25 @@ const INVOICE_HOURS = 2;
  * easy way" (11, baseline 541). The checkout draws the grey 0.5 px line; the
  * purchase done (`– 103`) draws none (`line`).
  */
-export function InvoiceCard({ mt, t, line = true }: { mt: number; t: T; line?: boolean }) {
+export function InvoiceCard({
+  mt,
+  t,
+  line = true,
+  line2 = "hours",
+  onChange,
+}: {
+  mt: number;
+  t: T;
+  line?: boolean;
+  /**
+   * The second line: the file's "within 2 hours" (`hours`), or on the real
+   * app, where the request ends sooner, what the shopper does next: scan the
+   * code (`scan`) or open the rdb app (`app`). On the purchase done it says
+   * the payment is in (`paid`).
+   */
+  line2?: "hours" | "scan" | "app" | "paid";
+  onChange?: () => void;
+}) {
   return (
     <Box
       mt={mt}
@@ -362,9 +443,85 @@ export function InvoiceCard({ mt, t, line = true }: { mt: number; t: T; line?: b
         <span className="font-bold">{RDB_BRAND.bank}</span>
       </Txt>
       <Txt size={11} ml={24 - 12} mt={textTop(541, 11) - textBottom(521, 13)} className="truncate" style={{ width: fill(12) }}>
-        <Rich text={t("Pay invoice within {hours} hours in many easy way")} values={{ hours: INVOICE_HOURS }} />
+        {line2 === "hours" ? (
+          <Rich text={t("Pay invoice within {hours} hours in many easy way")} values={{ hours: INVOICE_HOURS }} />
+        ) : line2 === "paid" ? (
+          t("Payment received")
+        ) : line2 === "scan" ? (
+          t("Scan this code in the RDB app")
+        ) : (
+          t("Connect to {bank} app & pay Directly").replace("{bank}", RDB_BRAND.bank)
+        )}
       </Txt>
+      {onChange && <ChangeWord label={t("Change")} onPress={onChange} />}
     </Box>
+  );
+}
+
+/**
+ * Cash on delivery: the wallet card of `– 80` with the invoice mark, its name
+ * on baseline 521 and its line on 541. The file has no board for it.
+ */
+export function CashCard({
+  mt,
+  t,
+  body,
+  line = true,
+  onChange,
+}: {
+  mt: number;
+  t: T;
+  body: T;
+  line?: boolean;
+  onChange?: () => void;
+}) {
+  return (
+    <Box
+      mt={mt}
+      ml={12}
+      w={fill(12)}
+      h={80}
+      radius={15}
+      fill={C.card}
+      stroke={line ? C.line : undefined}
+      className="flex flex-col"
+      data-pw="demo-checkout-cod"
+    >
+      <XdIcon name="payInvoice" className="shrink-0" style={{ marginInlineStart: 24.11 - 12, marginTop: 480 - 472 }} />
+      <Txt size={13} ml={24 - 12} mt={textTop(521, 13) - (480 + 20)}>
+        {t("Cash On Delivery")}
+      </Txt>
+      <Txt size={11} ml={24 - 12} mt={textTop(541, 11) - textBottom(521, 13)} className="truncate" style={{ width: fill(12) }}>
+        {body("Pay when you receive your order")}
+      </Txt>
+      {onChange && <ChangeWord label={t("Change")} onPress={onChange} />}
+    </Box>
+  );
+}
+
+/**
+ * "Change", the blue 11 px word at a card's top end, on the card's first
+ * baseline (+21), 12 px in, with 8 px of tap room around it. The file has no
+ * way to change a choice; blue is its colour for a word that opens something.
+ */
+function ChangeWord({ label, onPress }: { label: string; onPress: () => void }) {
+  return (
+    <button
+      type="button"
+      data-pw="demo-checkout-change"
+      onClick={onPress}
+      className="absolute font-medium whitespace-nowrap cursor-pointer active:opacity-60 [-webkit-tap-highlight-color:transparent]"
+      style={{
+        insetInlineEnd: 12 - 8,
+        top: textTop(305, 11) - 284 - 8,
+        padding: 8,
+        fontSize: 11,
+        lineHeight: `${lineBox(11)}px`,
+        color: C.blue,
+      }}
+    >
+      {label}
+    </button>
   );
 }
 
@@ -458,6 +615,7 @@ export function WalletPayCard({
   wallet,
   onTopUp,
   onOther,
+  onChange,
   mt = 472 - textBottom(461, 11),
   line = true,
 }: {
@@ -466,6 +624,8 @@ export function WalletPayCard({
   wallet: { balance: string | null; currency: string; covered: boolean };
   onTopUp: () => void;
   onOther: () => void;
+  /** "Change" at the card's top end. Left out: not shown. */
+  onChange?: () => void;
   mt?: number;
   /** The 0.5 px line; the purchase done (`– 103`) draws none. */
   line?: boolean;
@@ -499,6 +659,7 @@ export function WalletPayCard({
           <Rich text={t("your balance <m>{amount}</m> {currency}")} values={{ amount: wallet.balance, currency: wallet.currency }} />
         )}
       </Txt>
+      {onChange && <ChangeWord label={t("Change")} onPress={onChange} />}
       {!covered && (
         <Box
           mt={550 - textBottom(541, 11)}
@@ -756,10 +917,13 @@ export function AddressCard({
   address,
   mt = 284 - textBottom(273, 11),
   line = true,
+  change,
 }: {
   address: CheckoutAddress;
   mt?: number;
   line?: boolean;
+  /** "Change" at the card's top end, to pick another address. Left out: not shown. */
+  change?: { label: string; onPress: () => void };
 }) {
   return (
     <Box
@@ -773,9 +937,10 @@ export function AddressCard({
       className="flex flex-col"
       data-pw="demo-checkout-address"
     >
-      <Txt size={13} weight="medium" ml={12} mt={textTop(305, 13) - 284} className="truncate" style={{ width: fill(12) }}>
+      <Txt size={13} weight="medium" ml={12} mt={textTop(305, 13) - 284} className="truncate" style={{ width: change ? fill(12, 80) : fill(12) }}>
         {address.title}
       </Txt>
+      {change && <ChangeWord label={change.label} onPress={change.onPress} />}
       <Txt size={13} ml={12} mt={textTop(329, 13) - textBottom(305, 13)} className="truncate" style={{ width: fill(12) }}>
         {address.regular && `${address.regular} |`}
         <span className="font-medium">{`${address.regular ? " " : ""}${address.medium}`}</span>

@@ -37,6 +37,10 @@ export function BagPage({
   onAdd,
   onAddAgain,
   onConfirm,
+  confirming = false,
+  onOpen,
+  onMore,
+  onHideAll,
   t,
 }: {
   bag: BagView;
@@ -45,6 +49,14 @@ export function BagPage({
   onAdd: (id: string) => void;
   onAddAgain: (id: string) => void;
   onConfirm: () => void;
+  /** The checks before the checkout are on their way: the button waits. */
+  confirming?: boolean;
+  /** Opens the item's product page (its `href`). Left out: the rows open nothing. */
+  onOpen?: (id: string) => void;
+  /** The three dots of a row: what else can be done with the item. Left out: no dots. */
+  onMore?: (id: string) => void;
+  /** "Hide All" beside the Out of Bag chip. Left out: not shown. */
+  onHideAll?: () => void;
   t: T;
 }) {
   const { items, out, sums } = bag;
@@ -69,6 +81,8 @@ export function BagPage({
             last={i === items.length - 1}
             onTake={() => onTake(item.id)}
             onAdd={() => onAdd(item.id)}
+            onOpen={onOpen && (() => onOpen(item.id))}
+            onMore={onMore && (() => onMore(item.id))}
             t={t}
           />
         ))}
@@ -77,10 +91,31 @@ export function BagPage({
         <section aria-label={t("<b>Out of Bag ! </b>time running out").replace(/<\/?b>/g, "")} className="flex flex-col">
           {/* The dark line, 8 px under the last row's box (y 490), then the chip 20 px under it (y 510). */}
           <Rule color={C.ink} mt={items.length > 0 ? 490 - 482 : 0} />
-          <OutChip t={t} />
+          <div className="flex items-start">
+            <OutChip t={t} />
+            {onHideAll && (
+              <button
+                type="button"
+                data-pw="demo-bag-hide-all"
+                onClick={onHideAll}
+                className="shrink-0 ms-auto font-normal whitespace-nowrap cursor-pointer active:opacity-60 [-webkit-tap-highlight-color:transparent]"
+                // On the chip's line, its words ending 12 px from the edge; 6 px of tap room around them.
+                style={{ marginTop: 510 - 490.5 + 4 - 6, marginInlineEnd: 12 - 6, padding: 6, color: C.blue, ...LINE_11 }}
+              >
+                {t("Hide All")}
+              </button>
+            )}
+          </div>
           <ul className="flex flex-col p-0 m-0 list-none">
             {out.map((item) => (
-              <OutRow key={item.id} item={item} onAddAgain={() => onAddAgain(item.id)} t={t} />
+              <OutRow
+                key={item.id}
+                item={item}
+                onAddAgain={() => onAddAgain(item.id)}
+                onOpen={onOpen && (() => onOpen(item.id))}
+                onMore={onMore && (() => onMore(item.id))}
+                t={t}
+              />
             ))}
           </ul>
         </section>
@@ -94,7 +129,8 @@ export function BagPage({
           testId="demo-bag-panel"
           button={{
             label: t("Confirm & continue"),
-            fill: C.purple,
+            fill: confirming ? C.hint : C.purple,
+            disabled: confirming,
             onClick: onConfirm,
             testId: "demo-bag-confirm",
           }}
@@ -118,6 +154,46 @@ function Note({ t }: { t: T }) {
         {t("Item Availability and pricing are not guaranteed until payment is final")}
       </span>
     </p>
+  );
+}
+
+/**
+ * The item's product page, as a link over the whole row (its photo and its
+ * words). It lies under the row's buttons, so they keep their own taps. A
+ * plain tap goes through `onOpen` (the app's own page change); a long press
+ * or a middle click has a real address.
+ */
+function RowLink({ item, onOpen }: { item: BagItemView; onOpen?: () => void }) {
+  if (!onOpen || !item.href) return null;
+  return (
+    <a
+      href={item.href}
+      aria-label={item.name.join(" ")}
+      data-pw="demo-bag-open"
+      onClick={(e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+        e.preventDefault();
+        onOpen();
+      }}
+      className="absolute inset-0 [-webkit-tap-highlight-color:transparent]"
+    />
+  );
+}
+
+/** The three dots at a row's end side, under the item's number: 20 px, with 8 px of tap room around them. */
+function MoreButton({ onMore, t }: { onMore?: () => void; t: T }) {
+  if (!onMore) return null;
+  return (
+    <button
+      type="button"
+      aria-label={t("Item options")}
+      data-pw="demo-bag-more"
+      onClick={onMore}
+      className="absolute cursor-pointer active:opacity-60 [-webkit-tap-highlight-color:transparent]"
+      style={{ insetInlineEnd: -8, top: 48, padding: 8 }}
+    >
+      <XdIcon name="productMore" />
+    </button>
   );
 }
 
@@ -188,9 +264,12 @@ function ItemText({
   grey,
   ink,
   last,
+  more,
   t,
 }: {
   item: BagItemView;
+  /** The row has its three dots: the words stop before them. */
+  more: boolean;
   grey: string;
   ink: string;
   /** The last line: the price line, or the time left. */
@@ -198,7 +277,7 @@ function ItemText({
   t: T;
 }) {
   return (
-    <div className="flex flex-col min-w-0 grow" style={{ marginInlineStart: 104 - 92 }}>
+    <div className="flex flex-col min-w-0 grow" style={{ marginInlineStart: 104 - 92, paddingInlineEnd: more ? 28 : 0 }}>
       <div className="shrink-0" style={{ marginTop: 6, height: 7.72, opacity: ink === C.grey ? 0.5 : 1 }}>
         <StoreMark store={item.mark} h={7.72} maxW={220} />
       </div>
@@ -214,6 +293,9 @@ function ItemText({
 /** Why an item cannot be bought now (S7d-11): the red of the old cart, the file's 11 px line. */
 const PROBLEM_RED = "#FD445D";
 
+/** The luck (redeem) price: the orange of the Out of Bag line. */
+const LUCK_ORANGE = "#FF6200";
+
 /**
  * One item in the bag. The first row starts 20 px under the note, the others
  * 12 px under the hairline above them; the hairline is 12 px under the row's
@@ -226,6 +308,8 @@ function BagRow({
   last,
   onTake,
   onAdd,
+  onOpen,
+  onMore,
   t,
 }: {
   item: BagItemView;
@@ -234,6 +318,8 @@ function BagRow({
   last: boolean;
   onTake: () => void;
   onAdd: () => void;
+  onOpen?: () => void;
+  onMore?: () => void;
   t: T;
 }) {
   return (
@@ -242,19 +328,30 @@ function BagRow({
       className="relative flex flex-col shrink-0"
       style={{ paddingTop: first ? 158 - 138 : 326 - 314, paddingBottom: 314 - 302 }}
     >
-      <div className="flex items-start" style={{ marginInline: 12 }}>
+      <div className="relative flex items-start" style={{ marginInline: 12 }}>
         <ItemPhoto item={item} line={C.line} />
         <ItemText
           item={item}
+          more={onMore !== undefined}
           grey={C.grey}
           ink={C.ink}
           last={
             <>
               <Txt size={11} mt={6} data-pw="demo-bag-item-price">
-                <Rich
-                  text={t("<m>{count}</m> item <m>.</m> <m>{price}</m> {currency}")}
-                  values={{ count: item.qty, price: item.price, currency: item.currency }}
-                />
+                {/* The price before the offer: grey and struck through, as in the panel's sum. */}
+                {item.was && (
+                  <>
+                    <s data-pw="demo-bag-item-was" style={{ color: C.grey, textDecorationLine: "line-through" }}>
+                      {item.was}
+                    </s>{" "}
+                  </>
+                )}
+                <span style={item.luck ? { color: LUCK_ORANGE } : undefined}>
+                  <Rich
+                    text={t("<m>{count}</m> item <m>.</m> <m>{price}</m> {currency}")}
+                    values={{ count: item.qty, price: item.price, currency: item.currency }}
+                  />
+                </span>
               </Txt>
               {item.problem && (
                 <Txt size={11} weight="medium" color={PROBLEM_RED} mt={6} className="overflow-hidden text-ellipsis" data-pw="demo-bag-item-problem">
@@ -265,10 +362,12 @@ function BagRow({
           }
           t={t}
         />
+        <RowLink item={item} onOpen={onOpen} />
+        <MoreButton onMore={onMore} t={t} />
         {/* The item's number, Bold 11 on baseline +14, ending at the row's end edge. */}
         <span
           className="absolute font-bold whitespace-nowrap"
-          style={{ insetInlineEnd: 12, top: (first ? 158 - 138 : 326 - 314) + textTop(14, 11), color: C.ink, ...LINE_11 }}
+          style={{ insetInlineEnd: 0, top: textTop(14, 11), color: C.ink, ...LINE_11 }}
         >
           {index}
         </span>
@@ -359,12 +458,14 @@ function QtyBox({
  *  - First, at x 104, the product's labels ("Best price", "Trend color",
  *    "Best sell"). They take turns in that one place, as the store page's
  *    labels do (FlipTurns); one label would stay still.
- *  - Then "Hurry up", always on show beside them, as in the file (x 241).
+ *  - Then "Hurry up", always on show beside them, as in the file (x 241),
+ *    with what the item saves, its flash deal's end and its days. These three
+ *    are not in the file: they take the pills' own look.
  */
 function LabelRow({ labels, t }: { labels: readonly BagLabel[]; t: T }) {
-  const isHurry = (label: BagLabel) => label.kind === "hurry" || label.kind === "hurryTime";
-  const turning = labels.filter((label) => !isHurry(label));
-  const hurry = labels.filter(isHurry);
+  const isTurning = (label: BagLabel) => ["best", "trend", "sell"].includes(label.kind);
+  const turning = labels.filter(isTurning);
+  const hurry = labels.filter((label) => !isTurning(label));
   return (
     <ul
       // No `p-0` / `m-0` here: the site's Tailwind utilities are `!important` and would beat the inline padding.
@@ -404,6 +505,41 @@ function LabelRow({ labels, t }: { labels: readonly BagLabel[]; t: T }) {
  * words for a timer.
  */
 function Label({ label, t }: { label: BagLabel; t: T }) {
+  if (label.kind === "saved" || label.kind === "days")
+    return (
+      <p
+        data-pw={`demo-bag-label-${label.kind}`}
+        className="relative m-0 font-normal whitespace-nowrap"
+        style={{
+          height: 22,
+          paddingTop: 4,
+          paddingInline: 6,
+          borderRadius: 6,
+          ...(label.kind === "saved" ? { background: "#EFF6FF", color: C.blue } : { background: "#F4F4F4", color: C.ink }),
+          ...LINE_11,
+        }}
+      >
+        {label.kind === "saved" ? (
+          <Rich text={t("Saved <m>{percent}%</m>")} values={{ percent: label.percent }} />
+        ) : (
+          <Rich text={t("<m>just {days} days</m> In your hands")} values={{ days: label.days }} />
+        )}
+      </p>
+    );
+  if (label.kind === "flash")
+    return (
+      <p
+        data-pw="demo-bag-label-flash"
+        className="relative m-0 font-normal whitespace-nowrap"
+        style={{ height: 22, paddingTop: 4, paddingInline: 6, borderRadius: 6, background: "#FFF9EF", color: "#FF631A", ...LINE_11 }}
+      >
+        {"time" in label ? (
+          <Rich text={t("<b>Flash deal ! </b>ends in<b> -{time}</b>")} values={{ time: label.time }} />
+        ) : (
+          <Rich text={t("<b>Flash deal ! </b>ends in <b>{days} days</b>")} values={{ days: label.days }} />
+        )}
+      </p>
+    );
   if (label.kind === "trend" || label.kind === "sell")
     return (
       <p
@@ -514,12 +650,27 @@ function OutChip({ t }: { t: T }) {
  * (`outTime` empty) the line keeps "Out of Bag !" without a time, as the old
  * cart hides only its counter.
  */
-function OutRow({ item, onAddAgain, t }: { item: BagItemView; onAddAgain: () => void; t: T }) {
+function OutRow({
+  item,
+  onAddAgain,
+  onOpen,
+  onMore,
+  t,
+}: {
+  item: BagItemView;
+  onAddAgain: () => void;
+  onOpen?: () => void;
+  onMore?: () => void;
+  t: T;
+}) {
   return (
-    <li data-pw={`demo-bag-out-${item.id}`} className="flex items-start shrink-0" style={{ marginTop: 544 - 532, marginInline: 12 }}>
+    <li data-pw={`demo-bag-out-${item.id}`} className="relative flex items-start shrink-0" style={{ marginTop: 544 - 532, marginInline: 12 }}>
       <ItemPhoto item={item} line="#FF6200" faint />
+      <RowLink item={item} onOpen={onOpen} />
+      <MoreButton onMore={onMore} t={t} />
       <ItemText
         item={item}
+        more={false}
         grey={C.grey}
         ink={C.grey}
         last={
@@ -536,7 +687,7 @@ function OutRow({ item, onAddAgain, t }: { item: BagItemView; onAddAgain: () => 
               data-pw="demo-bag-add-again"
               onClick={onAddAgain}
               disabled={item.busy}
-              className="flex items-start shrink-0 ms-auto cursor-pointer active:opacity-60 disabled:opacity-40 [-webkit-tap-highlight-color:transparent] font-normal whitespace-nowrap"
+              className="relative flex items-start shrink-0 ms-auto cursor-pointer active:opacity-60 disabled:opacity-40 [-webkit-tap-highlight-color:transparent] font-normal whitespace-nowrap"
               style={{ color: C.ink, ...LINE_11 }}
             >
               <XdIcon name="cartAddAgain" className="shrink-0" style={{ marginTop: 644 - textTop(655, 11) }} />

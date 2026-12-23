@@ -45,6 +45,9 @@ export type ProfileAddress = {
   /** The country as the backend wrote it, for a row with no ISO code. */
   country: string;
   detail: string;
+  /** Who takes the package, and their phone. */
+  recipient: string;
+  phone: string;
   isDefault: boolean;
   /** The backend row, for the edit form. */
   raw: any;
@@ -76,6 +79,8 @@ export type ProfileData = {
   /** `foot_size`; empty when the backend has null. */
   footSize: string;
   phoneVerified: boolean;
+  /** Signed in, but the chat or the stories account is missing: the phone is verified again to get it. */
+  sessionMissing: boolean;
   /** Days since the account was made, or null when the profile has no date. */
   clientSince: number | null;
   addresses: ProfileAddress[];
@@ -145,6 +150,8 @@ export function toProfileAddress(row: any): ProfileAddress {
     ).toLowerCase(),
     country: text(row?.country ?? row?.Country?.name),
     detail: text(row?.address_detail),
+    recipient: text(form.contact_info?.contact_person_name),
+    phone: text(form.contact_info?.phone),
     isDefault: Number(row?.is_default) === 1,
     raw: form,
   };
@@ -163,6 +170,9 @@ const GUEST_NAMES = new Set(["guest", "verified_guest"]);
 export function useProfileData(): ProfileData {
   const profile = useAppStore((s) => s.userProfile);
   const addressRows = useAppStore((s) => s.addressLists);
+  const chatId = useAppStore((s) => s.userChat?.id);
+  const storiesId = useAppStore((s) => s.userStories?.id);
+  const sessionsBusy = useAppStore((s) => s.storiesRefreshing);
   const [ordersCount, setOrdersCount] = useState<number | null>(null);
   const [listAnswered, setListAnswered] = useState(false);
 
@@ -215,6 +225,7 @@ export function useProfileData(): ProfileData {
     // Same rule as the bar (useShellData): `is_phone_verified` is reset by
     // register-guest, so a valid phone on record is what counts.
     phoneVerified: signedIn,
+    sessionMissing: signedIn && !sessionsBusy && !(chatId && storiesId),
     clientSince: daysSince(profile?.created_at),
     addresses,
     addressesLoaded: listAnswered || addresses.length > 0,

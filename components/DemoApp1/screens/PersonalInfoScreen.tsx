@@ -8,7 +8,8 @@ import {
   EmailVerificationRequiredError,
   normalizeEmail,
 } from "services/customerEmail";
-import { LogError } from "utils/functions";
+import { LogError, translateFunction } from "utils/functions";
+import { parseFieldErrors } from "utils/fieldErrors";
 import { useDemoNav } from "../screenNav";
 import EmailCodeSheet from "./EmailCodeSheet";
 import {
@@ -16,7 +17,7 @@ import {
   useProfileData,
   type ProfileGender,
 } from "../useProfileData";
-import { C, lineBox } from "../demo1Layout";
+import { C, fill, lineBox } from "../demo1Layout";
 import {
   Field,
   FieldInput,
@@ -59,6 +60,8 @@ import {
  */
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+type FieldErrors = { name?: string; email?: string; gender?: string };
+
 /**
  * The words start at x 68, 186 and 326. Each button is a slot as wide as the
  * step to the next word, with 12 px of padding round its word, so every word
@@ -108,12 +111,24 @@ export default function PersonalInfoScreen() {
   const emailChanged = email !== profile.email;
   const dirty =
     name !== profile.name || emailChanged || gender !== profile.gender;
-  const canSave =
-    editing &&
-    dirty &&
-    !saving &&
-    name.trim() !== "" &&
-    (!emailChanged || email === "" || EMAIL.test(email));
+  // The button is there for every change: a tap on it says what is wrong,
+  // under the field it is about.
+  const canSave = editing && dirty && !saving;
+  const [errors, setErrors] = useState<FieldErrors>({});
+  const clearError = (field: keyof FieldErrors) =>
+    setErrors((old) => ({ ...old, [field]: undefined }));
+
+  /**
+   * The old form's rules, but not its shortest name of 8 letters: that one
+   * refuses real names ("Sara A.").
+   */
+  const check = (): FieldErrors => {
+    const found: FieldErrors = {};
+    if (!name.trim()) found.name = translateFunction("Full name is required");
+    if (emailChanged && email.trim() !== "" && !EMAIL.test(email.trim()))
+      found.email = translateFunction("Please enter a valid email address");
+    return found;
+  };
 
   /** The fields the shopper changed, in the backend's form. */
   const changedFields = () => {
@@ -121,8 +136,8 @@ export default function PersonalInfoScreen() {
     if (name.trim() !== profile.name) changed.name = name.trim();
     if (gender && gender !== profile.gender)
       changed.gender = GENDER_TO_BACKEND[gender];
-    // An emptied e-mail is not sent: the screen has no way to remove one.
-    if (emailChanged && EMAIL.test(email)) changed.email = normalizeEmail(email);
+    // An emptied e-mail removes it. The backend asks for no code then.
+    if (emailChanged) changed.email = normalizeEmail(email);
     return changed;
   };
 
@@ -159,7 +174,7 @@ export default function PersonalInfoScreen() {
     }
     // The e-mail is the saved one (other capitals) or a proved one: the
     // profile save leaves it out.
-    if ("email" in changed && (!newEmail || newEmail === proved)) {
+    if (changed.email && (!newEmail || newEmail === proved)) {
       changed = { ...changed };
       delete changed.email;
     }
@@ -182,6 +197,12 @@ export default function PersonalInfoScreen() {
       // The request layer already showed the refusal. Keep what the shopper
       // typed, so they can correct it (as the old form did).
       LogError({ error, scenario: "PersonalInfoScreen save" });
+      // The core backend names the field it refused: its reason goes under it.
+      const refused: FieldErrors = {};
+      for (const { field, messages } of parseFieldErrors((error as Error)?.message) ?? [])
+        if (field === "name" || field === "email" || field === "gender")
+          refused[field] = messages.join(" ");
+      setErrors(refused);
     } finally {
       setSaving(false);
     }
@@ -191,6 +212,7 @@ export default function PersonalInfoScreen() {
     setName(profile.name);
     setEmail(profile.email);
     setGender(profile.gender);
+    setErrors({});
     setEditing(false);
   };
 
@@ -217,7 +239,11 @@ export default function PersonalInfoScreen() {
             visible={canSave}
             // "Add & save" sends what changed. When the backend wants a
             // code for the new e-mail, the code sheet opens (`Home Page – 90`).
-            onClick={() => void save(changedFields())}
+            onClick={() => {
+              const found = check();
+              setErrors(found);
+              if (!Object.keys(found).length) void save(changedFields());
+            }}
           />
           <EmailCodeSheet
             email={codeFor}
@@ -251,11 +277,15 @@ export default function PersonalInfoScreen() {
         <FieldInput
           testId="demo-personal-name"
           value={name}
-          onChange={setName}
+          onChange={(value) => {
+            setName(value);
+            clearError("name");
+          }}
           editing={editing}
           placeholder={t("Enter Full Name")}
         />
       </Field>
+      <ErrorLine text={errors.name} testId="demo-personal-name-error" />
 
       <Field mt={4} label={t("Email")} editing={editing}>
         <FieldInput
@@ -263,13 +293,17 @@ export default function PersonalInfoScreen() {
           type="email"
           inputMode="email"
           value={email}
-          onChange={setEmail}
+          onChange={(value) => {
+            setEmail(value);
+            clearError("email");
+          }}
           editing={editing}
           placeholder={t("enter Email Address")}
           // Grey until the address is verified — `Home Page – 89`.
           color={verified === email ? C.ink : C.placeholder}
         />
       </Field>
+      <ErrorLine text={errors.email} testId="demo-personal-email-error" />
 
       <Field mt={4} label={t("Gender")} editing={editing}>
         {/* The first word at x 68: the row starts 12 before it, under the label. */}
@@ -307,6 +341,30 @@ export default function PersonalInfoScreen() {
           })}
         </div>
       </Field>
+      <ErrorLine text={errors.gender} testId="demo-personal-gender-error" />
     </ScreenPage>
+  );
+}
+
+/** What is wrong with the field over it: a red line, only while there is something to say. */
+function ErrorLine({ text, testId }: { text?: string; testId: string }) {
+  if (!text) return null;
+  return (
+    <p
+      role="alert"
+      data-pw={testId}
+      className="shrink-0 font-normal"
+      style={{
+        marginTop: 5,
+        marginBottom: 5,
+        marginInlineStart: 24,
+        width: fill(24),
+        fontSize: 11,
+        lineHeight: `${lineBox(11)}px`,
+        color: C.red,
+      }}
+    >
+      {text}
+    </p>
   );
 }

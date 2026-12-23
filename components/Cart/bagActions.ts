@@ -1,6 +1,7 @@
 import { useAppStore } from "store";
 import cartService from "services/cart";
 import auth from "services/auth";
+import home from "services/home";
 import order from "services/order";
 import { fetchData } from "utils/fetchData";
 import { REQUESTS_DATA } from "utils/Requests";
@@ -11,10 +12,11 @@ import {
   LogError,
   translateFunction,
 } from "utils/functions";
-import { GA_EVENT_NAMES, GA_GLOBAL_SCREEN } from "utils/GAEvents";
+import { GA_EVENT_NAMES, GA_GLOBAL_SCREEN, GA_PAYMENTS } from "utils/GAEvents";
 import { GAevent } from "utils/gtag";
 import { ORDER_EVENTS, endOrderAttempt, startOrderAttempt, trackOrder } from "utils/orderFunnel";
 import { cartLineUnitPrice } from "utils/cart/pricing";
+import { isValidPhone } from "utils/phone";
 import { showErrorNotification } from "@/store/notifications/reducer";
 
 /*
@@ -210,6 +212,13 @@ async function changeQty(line: any, qty: number, before: number, onRefused: () =
 /** Takes a line out of the bag (the old bag's delete, with `remove_from_cart`). */
 export async function removeLine(line: any) {
   const { removeFromCart } = useAppStore.getState();
+  trackOrder(ORDER_EVENTS.CART_ITEM_REMOVED, {
+    product_id: line?.product_id ?? line?.id,
+    item_name: line?.name,
+    variant: line?.variant,
+    qty: Number(line?.quantity) || 1,
+    unit_price: unitPriceOf(line),
+  });
   GAevent({
     action: GA_EVENT_NAMES.REMOVE_FROM_CART,
     params: {
@@ -229,6 +238,41 @@ export async function removeLine(line: any) {
     cart_item: { ...line, item_id: line?.id },
   });
   await GetCartOreview();
+}
+
+/**
+ * "Reschedule": moves a line to Out of Bag (the old bag's `ConvertToOldCart`).
+ * The line leaves the bag only when the core backend says it moved.
+ */
+export async function moveLineOut(line: any) {
+  const moved = await cartService.ConvertToOldCart({ cart_item: line?.id });
+  if (!moved) return;
+  trackOrder(ORDER_EVENTS.CART_ITEM_MOVED_TO_OLD, {
+    product_id: line?.product_id ?? line?.id,
+    item_name: line?.name,
+    variant: line?.variant,
+  });
+  useAppStore.getState().removeFromCart(line?.id);
+  await getOldCart();
+  await GetCartOreview();
+}
+
+/** Hides one Out of Bag item (the old cart's hide mark). */
+export async function hideOldLine(line: any) {
+  trackOrder(ORDER_EVENTS.OLD_CART_ITEM_REMOVED, {
+    product_id: line?.product_id ?? line?.id,
+    item_name: line?.name,
+  });
+  useAppStore.getState().hideOldCart(line?.id);
+  await home.hideOldCart({ id: line?.id });
+}
+
+/** Hides every Out of Bag item (the old cart's "Hide All"). */
+export async function hideAllOldLines(count: number) {
+  trackOrder(ORDER_EVENTS.OLD_CART_CLEARED, { item_count: count });
+  const { oldCart, storeOldCart } = useAppStore.getState();
+  storeOldCart({ ...(oldCart as any), oldCart: [] });
+  await home.hideOldCart({});
 }
 
 /** An Out of Bag item goes back into the bag (the old cart's "Add Again?"). */
@@ -322,50 +366,220 @@ export async function agreeToTerms(agree: boolean) {
   trackOrder(ORDER_EVENTS.TERMS_AGREED_TOGGLED, { agreed: !!agree });
 }
 
+/** A line the shopper cannot buy now: out of stock, not in this country, or switched off. */
+const cannotBuy = (line: any) =>
+  line?.check_availability === false ||
+  line?.is_country_restricted === true ||
+  line?.is_active === false;
+
+/** Reads the cart again and answers its lines. */
+async function freshLines(): Promise<any[]> {
+  const data = await getCart({
+    callback: ([data]) => {
+      useAppStore.getState().initCart(data ?? { cart: [] });
+    },
+  });
+  // No answer is not an empty bag: the caller says the bag could not be checked.
+  if (!data?.cart) throw new Error("The cart could not be read");
+  return data.cart;
+}
+
+/**
+ * True when the shopper must verify a phone before an order: a guest (no
+ * phone), or a phone the core backend has not verified. The profile is read
+ * again first, as the old bag did; when that read fails, the stored profile
+ * answers.
+ */
+async function needsPhoneCheck(): Promise<boolean> {
+  const fresh: any = await home.getCustomerInfo().catch(() => null);
+  const profile: any = fresh ?? useAppStore.getState().userProfile;
+  return profile?.is_phone_verified === 0 || !isValidPhone(profile?.phone);
+}
+
+/**
+ * "Confirm & continue" on the bag: the old bag's checks (OrderButton
+ * `GoToOrders`) before the checkout opens.
+ *  - `open`: go on;
+ *  - `verify`: the phone screens first, over the bag (A-27);
+ *  - `stay`: an item cannot be bought, or the bag is empty (a message says so).
+ */
+export async function checkBag(): Promise<"open" | "verify" | "stay"> {
+  trackOrder(ORDER_EVENTS.CHECKOUT_CONFIRM_CLICKED);
+  try {
+    const lines = await freshLines();
+    if (await needsPhoneCheck()) {
+      trackOrder(ORDER_EVENTS.CHECKOUT_BLOCKED_PHONE_UNVERIFIED);
+      return "verify";
+    }
+    if (lines.length === 0) {
+      trackOrder(ORDER_EVENTS.CHECKOUT_EMPTY_CART);
+      return "stay";
+    }
+    if (!lines.some(cannotBuy)) return "open";
+  } catch (error) {
+    LogError({ error, scenario: "check availabilty for creating order - bag screen" });
+  }
+  trackOrder(ORDER_EVENTS.CHECKOUT_BLOCKED_CART_UNAVAILABLE);
+  showErrorNotification(translateFunction("Please Review Your Cart Some Products Not Available"));
+  return "stay";
+}
+
+/** The shopper sees a discount in the sums: the funnel's event, once per value (the caller keeps the value). */
+export function discountShown() {
+  const { total_discount, sub_total, total } = useAppStore.getState();
+  const full = Number(sub_total) || 0;
+  trackOrder(ORDER_EVENTS.DISCOUNT_TOTALS_SHOWN, {
+    total_discount,
+    sub_total,
+    total,
+    discount_pct: full > 0 ? Math.round((Number(total_discount) / full) * 100) : 0,
+  });
+}
+
+/** What the checkout still needs before the order can be placed, in the page's order. */
+export type CheckoutNeeds = "address" | "delivery" | "payment" | "terms";
+
+/** "Checkout / Complete" was tapped too early: say what is missing, with the old events. */
+export function sayWhatIsMissing(needs: CheckoutNeeds) {
+  const words = {
+    address: "Please Select an Address",
+    delivery: "Choose Delivery Method",
+    payment: "Please Choose Your Payment Method About Your Bag",
+    terms: "Please accept the policies and terms first",
+  } as const;
+  if (needs === "address") trackOrder(ORDER_EVENTS.CHECKOUT_BLOCKED_ADDRESS_MISSING);
+  if (needs === "payment") trackOrder(ORDER_EVENTS.CHECKOUT_BLOCKED_PAYMENT_MISSING);
+  if (needs === "terms") trackOrder(ORDER_EVENTS.PLACE_ORDER_BLOCKED_TERMS_NOT_AGREED);
+  showErrorNotification(translateFunction(words[needs]));
+}
+
+/** The items as the old payment and address events write them. */
+const eventItems = () =>
+  useAppStore.getState().cart.map((item) => ({
+    item_id: item.product_id,
+    item_name: item.name,
+    quantity: item.quantity,
+  }));
+
+/** The address the order goes to is known: the old checkout's two events. */
+export function addressChosen(id: number) {
+  const { total_shipping_cost } = useAppStore.getState();
+  const tier = Number(total_shipping_cost) > 0 ? "Paid" : "Free";
+  GAevent({
+    action: GA_EVENT_NAMES.ADD_ADDRESS,
+    params: { shipping_tier: tier, items: eventItems() },
+  });
+  trackOrder(ORDER_EVENTS.ADDRESS_SELECTED, {
+    address_id: id,
+    shipping_tier: tier,
+    shipping_cost: total_shipping_cost,
+  });
+}
+
+/** The ways to pay the core backend can take now, and the old checkout's id for each. */
+export type PayWay = "wallet" | "cod" | "rdb";
+const PAY_WAYS = {
+  wallet: { id: 4, name: "trydos_wallet", event: GA_PAYMENTS.TRYDOS_WALLET },
+  cod: { id: 0, name: "cash_on_delivery", event: GA_PAYMENTS.COD },
+  rdb: { id: 1, name: "rdb", event: GA_PAYMENTS.WALLET },
+} as const;
+
+/** The ways this bag can be paid (`available_payment_method` of the cart answer). */
+export function payWaysOf(names: unknown): PayWay[] {
+  const allowed = (Array.isArray(names) ? names : []).map((name) => String(name).toLowerCase());
+  return (Object.keys(PAY_WAYS) as PayWay[]).filter((way) => allowed.includes(PAY_WAYS[way].name));
+}
+
+/** A way to pay was chosen: kept in the store, with the old checkout's two events. */
+export function payWayChosen(way: PayWay) {
+  const { total, total_cash, setOrderData } = useAppStore.getState();
+  const { id, event } = PAY_WAYS[way];
+  GAevent({
+    action: GA_EVENT_NAMES.ADD_PAYMENT,
+    params: { payment_type: event, items: eventItems() },
+  });
+  trackOrder(ORDER_EVENTS.PAYMENT_METHOD_SELECTED, { payment_type: event });
+  // The terms are agreed to for one way to pay.
+  setOrderData({ payment: [{ id, balance: way === "cod" ? total_cash : total }], agree: false });
+}
+
+/**
+ * Applies a discount coupon (the old checkout's CouponElement) and reads the
+ * cart again, so the sums are the new ones. Answers null when it worked, or
+ * the core backend's reason.
+ */
+export async function applyCoupon(code: string): Promise<string | null> {
+  const { setOrderData, initCart } = useAppStore.getState();
+  setOrderData({ coupon_number: code });
+  trackOrder(ORDER_EVENTS.COUPON_APPLY_ATTEMPT, { coupon_code: code });
+  try {
+    const response: any = await fetchData({
+      url: `/coupon/apply?code=${encodeURIComponent(code)}`,
+      reqTitle: REQUESTS_DATA.APPLY_COUPON_REQUEST,
+      method: "GET",
+      server: "market",
+    });
+    if (!response?.success) throw new Error(response?.message);
+    if (!response.data?.status) {
+      localStorage.removeItem("coupon-number");
+      throw new Error(response.message);
+    }
+    await getCart({
+      callback: ([data]) => {
+        initCart(data ?? { cart: [] });
+      },
+    });
+    localStorage.removeItem("coupon-number");
+    setOrderData({ coupon: response.data?.discount });
+    trackOrder(ORDER_EVENTS.COUPON_APPLY_SUCCEEDED, {
+      coupon_code: code,
+      discount_value: response.data?.discount,
+    });
+    return null;
+  } catch (error) {
+    LogError({ error, scenario: "Apply Coupon checkout screen", coupon: code });
+    const reason = error instanceof Error ? error.message : "";
+    trackOrder(ORDER_EVENTS.COUPON_APPLY_FAILED, { coupon_code: code, reason });
+    return reason || translateFunction("Please Enter Coupon Information");
+  }
+}
+
 /** How placing the order ended, so the checkout knows where to go. */
 export type PlaceOutcome =
   | "done"
-  /** The phone is not verified: the login screens first (A-27). */
+  /** The phone is not verified: the phone screens first, over the checkout (A-27). */
   | "verify"
+  /** RDB: the checks passed, so the payment screen opens (it creates the order). */
+  | "pay"
   /** The cart is empty, or a line cannot be bought: back to the bag. */
   | "bag"
   /** The core backend refused (a message is on show) or the rdb lock is on. */
   | "failed";
 
-/** The Trydos wallet: payment id 4, placed with the same call as cash (the old checkout's `setOrderSuccess`). */
-const WALLET_PAYMENT = { id: 4, name: "trydos_wallet" } as const;
-
 /**
- * "Checkout / Complete" with the wallet: the old checkout's checks
- * (`VerifyCart`), then the order (`order.PlaceOrder`, `trydos_wallet`). The
- * core backend checks the wallet's balance itself.
+ * "Checkout / Complete": the old checkout's checks (`VerifyCart`), then the
+ * order. The wallet and cash are placed with one call (`order.PlaceOrder`);
+ * the core backend checks the wallet's balance itself. RDB places nothing
+ * here: its payment screen asks the core backend for the payment request.
  */
-export async function placeWalletOrder(): Promise<PlaceOutcome> {
+export async function placeOrder(way: PayWay): Promise<PlaceOutcome> {
   const { setOrderData } = useAppStore.getState();
-  trackOrder(ORDER_EVENTS.PLACE_ORDER_CLICKED, { has_rdb_payment: false });
+  const { name } = PAY_WAYS[way];
+  trackOrder(ORDER_EVENTS.PLACE_ORDER_CLICKED, { has_rdb_payment: way === "rdb" });
+  setOrderData({ loading: true });
   try {
-    const lines = (
-      await getCart({
-        callback: ([data]) => {
-          useAppStore.getState().initCart(data ?? { cart: [] });
-        },
-      })
-    ).cart;
+    const lines = await freshLines();
     if (useAppStore.getState().userProfile?.is_phone_verified === 0) {
       trackOrder(ORDER_EVENTS.PLACE_ORDER_BLOCKED_PHONE_UNVERIFIED);
+      setOrderData({ loading: false });
       return "verify";
     }
-    if (!lines || lines.length === 0) {
+    if (lines.length === 0) {
       trackOrder(ORDER_EVENTS.PLACE_ORDER_EMPTY_CART);
+      setOrderData({ loading: false });
       return "bag";
     }
-    const blocked = lines.some(
-      (line: any) =>
-        line?.check_availability === false ||
-        line?.is_country_restricted === true ||
-        line?.is_active === false,
-    );
-    if (blocked) throw new Error("Please Review Your Cart Info");
+    if (lines.some(cannotBuy)) throw new Error("Please Review Your Cart Info");
   } catch (error) {
     LogError({
       error,
@@ -377,16 +591,38 @@ export async function placeWalletOrder(): Promise<PlaceOutcome> {
     trackOrder(ORDER_EVENTS.PLACE_ORDER_BLOCKED_CART_UNAVAILABLE, {
       reason: error instanceof Error ? error.message : String(error),
     });
+    setOrderData({ loading: false });
     return "bag";
   }
-  setOrderData({ payment: [WALLET_PAYMENT], loading: true });
-  trackOrder(ORDER_EVENTS.ORDER_SUBMIT_ATTEMPT, { payment_method: WALLET_PAYMENT.name });
-  await order.PlaceOrder({ payment_method: WALLET_PAYMENT.name });
+  if (way === "rdb") {
+    setOrderData({ loading: false });
+    trackOrder(ORDER_EVENTS.WALLET_MODAL_OPENED);
+    return "pay";
+  }
+  trackOrder(ORDER_EVENTS.ORDER_SUBMIT_ATTEMPT, { payment_method: name });
+  await order.PlaceOrder({ payment_method: name });
   setOrderData({ loading: false });
   if (useAppStore.getState().orderData?.success) return "done";
   // PlaceOrder logged the refusal; show the core backend's words.
   await reloadCart();
   return "failed";
+}
+
+/** "Done" on the purchase done screen: the old checkout's reset, so the next order starts clean. */
+export function closeOrder() {
+  const { setOrderData, setCouponDiscount } = useAppStore.getState();
+  trackOrder(ORDER_EVENTS.ORDER_SUCCESS_DONE_CLICKED);
+  setOrderData({
+    payment: [],
+    coupon: false,
+    agree: false,
+    coupon_number: "",
+    loading: false,
+    success: false,
+    data: [],
+    receipt_number: null,
+  });
+  setCouponDiscount(null);
 }
 
 /**

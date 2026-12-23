@@ -6,6 +6,8 @@ import {
 } from "utils/server/helpers";
 import { formatTime, translateFunction } from "utils/server";
 import { sanitizeHtml } from "utils/sanitizeHtml";
+import { resolveCardPrice } from "components/products/ProductCard/flashPrice";
+import { getPackInfo, unitKey } from "components/products/packInfo";
 import { getColorImageGroups } from "components/Server/product/colorImageGroups";
 import { productHasSizes } from "components/Server/product/productHasSizes";
 import {
@@ -44,6 +46,37 @@ function toColors(global: any): ProductColorView[] {
   });
 }
 
+/** The backend's labels: a JSON list in a string, or the list itself. */
+function toLabels(raw: unknown): string[] {
+  let list = raw;
+  if (typeof raw === "string") {
+    try {
+      list = JSON.parse(raw);
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(list)) return [];
+  return list.map((label) => (typeof label === "string" ? label.trim() : "")).filter(Boolean);
+}
+
+/** The deal's end date while the deal runs, by the card's rule. */
+function toFlashEnds(global: any, qty: any): string | null {
+  const ends = qty?.flash_deal_end_date ?? global?.flash_deal_end_date;
+  const { timeLeft } = resolveCardPrice({ endDate: ends }, new Date());
+  return timeLeft ? ends : null;
+}
+
+/** What the pack holds, in the page's language. */
+function toPack(qty: any, language: string): ProductView["pack"] {
+  const info = getPackInfo(qty);
+  if (!info) return null;
+  const unit = translateFunction(unitKey(info.unit), language);
+  return info.count !== null
+    ? { label: translateFunction("Composed Of:", language), value: `${info.count} ${unit}` }
+    : { label: `${translateFunction("Unit", language)}:`, value: unit };
+}
+
 /** The product, in the shape the page draws (A-16). Runs on the server. */
 export function toProductView({
   global,
@@ -78,7 +111,19 @@ export function toProductView({
   };
   const words = [global?.name, ...(global?.categories ?? []).map((c: any) => c?.name)];
 
+  const groups = general?.ratingDetails ?? [];
+
   return {
+    labels: toLabels(global?.label_names),
+    flashEnds: toFlashEnds(global, qty),
+    pack: toPack(qty, language),
+    ratings:
+      buyers > 0
+        ? [5, 4, 3, 2, 1].map((stars) => {
+            const count = Number(groups.find((g: any) => Number(g?.ratingGroup) === stars)?.count) || 0;
+            return { stars, count: formatCount(count, language) || "0", share: count / buyers };
+          })
+        : [],
     id: String(global?.id),
     mark: {
       name: brand?.name ?? "",
