@@ -671,6 +671,46 @@ describe("ProductEditor — save (edit)", () => {
     expect(JSON.parse(text("errors")).name, "editing the field did not clear the backend's message").toBeUndefined();
   });
 
+  it("drops the form's own error as soon as the seller fixes it, and keeps the others", async () => {
+    vi.mocked(validate).mockImplementation((f: any) => ({
+      ...(f.name ? null : { name: "Required" }),
+      ...(f.weight === "5" ? null : { weight: "Weight is required" }),
+      // A problem that was not there on Save: it must wait for the next Save.
+      ...(f.name === "New name" ? { barcode: "New problem" } : null),
+    }) as any);
+    await renderEditor();
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    await settle();
+    act(() => h.props.patch({ name: "" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Save Changes" })[0]);
+    expect(JSON.parse(text("errors")).name, "the empty name was not marked on Save").toBe("Required");
+
+    act(() => h.props.patch({ name: "New name" }));
+    const after = JSON.parse(text("errors"));
+    expect(after.name, "the name was fixed but its error stayed on the page").toBeUndefined();
+    expect(after.weight, "fixing the name also removed the weight error").toBe("Weight is required");
+    expect(after.barcode, "a new error appeared while the seller was typing").toBeUndefined();
+  });
+
+  it("moves to the message box when a refusal matches no field", async () => {
+    svc.updateProduct.mockResolvedValue({
+      success: false,
+      httpStatus: 422,
+      message: "invalid",
+      detailed_error: [{ code: "zzz_a", message: "row a" }],
+    });
+    await openEditAndSave();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm & Save" }));
+    await settle();
+    const target = vi.mocked(scrollToFirstError).mock.calls.at(-1)?.[0] ?? {};
+    const box = screen.getByText("row a").closest("[data-field]");
+    expect(box, "the backend's message box has no scroll target").not.toBeNull();
+    expect(
+      Object.keys(target),
+      "the refusal was shown at the top of the page, but the page did not move to it",
+    ).toContain(box?.getAttribute("data-field"));
+  });
+
   it("uses the fallback when a refusal names nothing", async () => {
     svc.updateProduct.mockResolvedValue(null);
     await openEditAndSave();

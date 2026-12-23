@@ -653,6 +653,39 @@ describe("followProductPrice — variants follow a product price change", () => 
   });
 });
 
+describe("validate — names the exact cell or language", () => {
+  it("marks the quantity, location and SKU cells of the bad variant only", () => {
+    const e = validate(
+      validForm({
+        colors: [red, blue],
+        variations: {
+          Red: { ...fullRow(), sku: "R" },
+          Blue: { ...fullRow(), qty: "", location_id: "", sku: "" },
+        },
+      }),
+    );
+    expect(e.variation_qty_Blue, "Blue's empty quantity is not marked").toBe("Every variant needs a quantity");
+    expect(e.variation_location_id_Blue, "Blue's empty location is not marked").toBe("Every variant needs a location");
+    expect(e.variation_sku_Blue, "Blue's empty SKU is not marked").toBe("Every variant needs an SKU");
+    expect(e.variation_qty_Red, "Red's good quantity was marked").toBeUndefined();
+  });
+
+  it("marks the language that is half filled in", () => {
+    const e = validate(
+      validForm({
+        translations: [
+          { language_code: "en", name: "Boot", description: "Good", similar_words: [] },
+          { language_code: "tr", name: "Bot", description: "", similar_words: [] },
+        ],
+      }),
+    );
+    expect(e.translations_tr, "Turkish has a name and no description, but is not marked").toBe(
+      "Description is required for TR",
+    );
+    expect(e.translations_en, "English is complete but was marked").toBeUndefined();
+  });
+});
+
 describe("validate — every rule", () => {
   it("accepts a complete form", () => {
     expect(validate(validForm()), "a complete form was refused").toEqual({});

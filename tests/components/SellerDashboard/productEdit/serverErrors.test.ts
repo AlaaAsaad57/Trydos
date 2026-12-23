@@ -499,6 +499,23 @@ describe("moving the seller to the problem (AC-9, AC-26)", () => {
     ).toBe("name");
   });
 
+  it("picks the failing cell inside a large section, not the whole section", () => {
+    document.body.innerHTML = `
+      <div data-field="variations" id="block">
+        <p data-field="variations" id="message"></p>
+        <div data-field="variation_price_Red"></div>
+        <div data-field="variation_price_Blue"></div>
+      </div>`;
+    expect(
+      pickTopmostErrorField({ variations: "x", variation_price_Blue: "x" })?.getAttribute("data-field"),
+      "the page moved to the whole variants block, not to the bad cell",
+    ).toBe("variation_price_Blue");
+    expect(
+      pickTopmostErrorField({ variations: "x" })?.id,
+      "with no bad cell known, the page did not move to the section's message",
+    ).toBe("message");
+  });
+
   it("AC-9: scrolls the failing field into view", () => {
     // jsdom implements no layout, so `scrollIntoView` does not exist on the
     // prototype at all; and the scroll runs inside a timer. Without both of
