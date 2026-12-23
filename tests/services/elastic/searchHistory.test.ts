@@ -94,6 +94,16 @@ describe("verifySearchHistoryUser (the core backend names the owner)", () => {
 });
 
 describe("listSearchHistory (the search backend)", () => {
+  it("still lists a test search", async () => {
+    io.search.mockResolvedValue({ hits: { hits: [{ _source: { search_term: "polished", is_test: true } }] } });
+
+    expect(await listSearchHistory(77), "the guest who made a test search does not see it").toEqual(["polished"]);
+    expect(
+      JSON.stringify(io.search.mock.calls[0][0].query),
+      "the history leaves test searches out, so the browser tests cannot read their own",
+    ).not.toContain("is_test");
+  });
+
   it("reads only this shopper's rows, newest first, each word once", async () => {
     io.search.mockResolvedValue({ hits: { hits: [] } });
 

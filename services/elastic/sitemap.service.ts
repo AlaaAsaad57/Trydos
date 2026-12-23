@@ -376,10 +376,10 @@ async function getTopSearchTerms(limit: number = 100): Promise<SearchTerm[]> {
       index: search_log_index,
       size: 0,
       query: {
-        range: {
-          results_count: {
-            gt: 0, // greater than 0
-          },
+        bool: {
+          filter: [{ range: { results_count: { gt: 0 } } }],
+          // Searches of the browser suite must not become public pages.
+          must_not: [{ term: { is_test: true } }],
         },
       },
       aggs: {
