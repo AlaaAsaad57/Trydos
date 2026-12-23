@@ -18,7 +18,11 @@ const sameId = (a: any, b: any) =>
 
 /** The chat in the store, or else from the chat backend's pages. */
 export async function findChat(channelId: string | number) {
-  const { data, archivedChats } = useAppStore.getState();
+  const { data, archivedChats, activeChat } = useAppStore.getState();
+  // The open chat first. A chat opened from outside the list (an order's
+  // delivery worker) is in no list and on no page of the chat backend, so a
+  // tap on a quote in it found no chat at all.
+  if (activeChat && sameId(activeChat.id, channelId)) return activeChat;
   const loaded = [...data, ...archivedChats].find((c: any) =>
     sameId(c.id, channelId),
   );

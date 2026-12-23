@@ -275,8 +275,9 @@ export async function addOne(pick: BuyPick): Promise<{ ok: boolean; priceChange?
       offer_price: luckNow ? variant?.luck_price : variant?.offer_price,
       showed_price: resolveShowedPrice({ product, selectedVariant: variant, isLuck: luckNow }),
     });
-    if (luckNow) useAppStore.getState().expireLuck(id);
     if (!added) throw new Error("the core backend did not add the item");
+    // Only an add that went through uses up the luck offer.
+    if (luckNow) useAppStore.getState().expireLuck(id);
     // AddToCart puts the new line, with its cart id, at the end of the bag.
     const itemId = useAppStore.getState().localCart.findLast((s) => s.id === id)?.item_id;
     gaAddToCart(pick, 1, variantId);

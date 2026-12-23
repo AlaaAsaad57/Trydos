@@ -69,6 +69,12 @@ export default function PhotoScreen() {
   /** The picked file, for a picture this browser cannot cut. */
   const [draftFile, setDraftFile] = useState<File | null>(null);
   const crop = useRef<CropPhoto | null>(null);
+  /**
+   * The photo in the box can be cut (PhotoCrop says so). The cropper is its
+   * own chunk and reads the picture first; "Add & save" before that would send
+   * the whole photo with no cut.
+   */
+  const [cropReady, setCropReady] = useState(false);
   /** Counts the uploads and cancels, so an old answer is dropped. */
   const pick = useRef(0);
 
@@ -113,6 +119,7 @@ export default function PhotoScreen() {
 
   /** The photo in the box, to move and zoom before it is saved. */
   const showDraft = (file: File) => {
+    setCropReady(false);
     setDraftFile(file);
     setDraft(URL.createObjectURL(file));
     setStage("preview");
@@ -120,11 +127,13 @@ export default function PhotoScreen() {
 
   /** "Add & save": cut, upload, then the path on the profile. */
   const save = async () => {
-    if (!draftFile) return;
+    if (!draftFile || !cropReady) return;
     const mine = ++pick.current;
     try {
       const file = (await crop.current?.()) ?? draftFile;
       if (mine !== pick.current) return;
+      // The cropper leaves the box while the photo uploads; it says "ready" again when it is back.
+      setCropReady(false);
       setStage("uploading");
       const res = await auth.UpdateProfileImage(file);
       if (mine !== pick.current) return;
@@ -213,6 +222,7 @@ export default function PhotoScreen() {
             testId="demo-photo-save"
             label={t("Add & save")}
             visible={stage === "preview"}
+            disabled={!cropReady}
             onClick={() => {
               void save();
             }}
@@ -294,7 +304,7 @@ export default function PhotoScreen() {
               }}
             />
           ) : stage === "preview" && draft ? (
-            <PhotoCrop key={draft} photo={draft} crop={crop} zoomLabel={t("Zoom")} />
+            <PhotoCrop key={draft} photo={draft} crop={crop} zoomLabel={t("Zoom")} onReady={() => setCropReady(true)} />
           ) : photo && stage !== "uploading" ? (
             <motion.img
               key="photo"

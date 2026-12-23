@@ -1596,11 +1596,10 @@ export const useChatStore = (set: any, get: any) => ({
     const state = get();
     const filterFn = (msg: any) => String(msg.mid) !== String(payload.msg_id);
 
-    if (
-      state.data.some(
-        (chat: any) => parseInt(chat.id) === parseInt(payload.ch_id),
-      )
-    ) {
+    // The ids are compared as text. A new chat's id is `ch-<user id>` until its
+    // first message is taken; as a number that id is NaN, which equals nothing,
+    // so a first message that failed stayed in the chat with its clock mark.
+    if (state.data.some((chat: any) => areIdsEqual(chat.id, payload.ch_id))) {
       set(
         updateDataAndActiveChat(state, payload.ch_id, (chat) => ({
           ...chat,
@@ -1610,7 +1609,7 @@ export const useChatStore = (set: any, get: any) => ({
     } else {
       if (
         state.activeChat &&
-        parseInt(state.activeChat.id) === parseInt(payload.ch_id)
+        areIdsEqual(state.activeChat.id, payload.ch_id)
       ) {
         set({
           activeChat: {

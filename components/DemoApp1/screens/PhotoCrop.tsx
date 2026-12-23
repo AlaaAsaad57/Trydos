@@ -18,11 +18,18 @@ export default function PhotoCrop({
   photo,
   crop,
   zoomLabel,
+  onReady,
 }: {
   photo: string;
   /** Filled with the function that cuts the photo as it lies now. */
   crop: React.RefObject<CropPhoto | null>;
   zoomLabel: string;
+  /**
+   * The photo can be cut now: the picture is drawn in the box, or this browser
+   * cannot read it (then the picked file is sent as it is). Before this, a
+   * save would send the whole photo with no cut.
+   */
+  onReady?: () => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const editor = useRef<AvatarEditor>(null);
@@ -49,6 +56,9 @@ export default function PhotoCrop({
       crop.current = null;
     };
   }, [failed]);
+  useEffect(() => {
+    if (failed) onReady?.();
+  }, [failed]);
   return (
     <div ref={box} data-pw="demo-photo-crop" className="absolute inset-0 overflow-hidden" style={{ background: C.card }}>
       {failed ? (
@@ -62,6 +72,7 @@ export default function PhotoCrop({
             height={size.h}
             border={0}
             scale={zoom}
+            onImageReady={() => onReady?.()}
             onLoadFailure={() => setFailed(true)}
             style={{ width: size.w, height: size.h, cursor: "grab", touchAction: "none" }}
           />

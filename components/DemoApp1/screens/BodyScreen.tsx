@@ -185,7 +185,9 @@ export default function BodyScreen() {
             onChange={(v) =>
               setValues((now) => ({
                 ...now,
-                [f.id]: westernDigits(v).replace(/[^\d.]/g, "").slice(0, 5),
+                // The Arabic decimal sign "٫" and a comma are a decimal point too:
+                // without this, "٧٠٫٥" lost its sign and became 705.
+                [f.id]: westernDigits(v).replace(/[٫,]/g, ".").replace(/[^\d.]/g, "").slice(0, 5),
               }))
             }
             editing={editing}

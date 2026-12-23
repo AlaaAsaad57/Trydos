@@ -33,7 +33,15 @@ const auth = vi.hoisted(() => ({
 }));
 vi.mock("services/auth", () => ({ default: auth }));
 // jsdom has no canvas: with no cut photo, the screen sends the picked file.
-vi.mock("components/DemoApp1/screens/PhotoCrop", () => ({ default: () => null }));
+// The stand-in says "ready" at once, as the real cropper does for a picture it cannot read.
+vi.mock("components/DemoApp1/screens/PhotoCrop", async () => {
+  const { useEffect } = await import("react");
+  function PhotoCropStandIn({ onReady }: { onReady?: () => void }) {
+    useEffect(() => onReady?.(), []);
+    return null;
+  }
+  return { default: PhotoCropStandIn };
+});
 
 const order = vi.hoisted(() => ({
   GetAddressList: vi.fn(async () => {}),
@@ -644,6 +652,11 @@ describe("the photo screen on real data", () => {
     const save = await waitFor(() => {
       const button = document.querySelector('[data-pw="demo-photo-save"]');
       expect(button, "the picked photo should offer Add & save").not.toBeNull();
+      // The button stays off until the cropper has the photo: a tap before that would send it with no cut.
+      expect(
+        button!.getAttribute("aria-disabled"),
+        "Add & save should turn on once the photo can be cut",
+      ).toBeNull();
       return button!;
     });
     await act(async () => fireEvent.click(save));

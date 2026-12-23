@@ -111,9 +111,19 @@ const known = (value: unknown) =>
 const partsOf = (place: PlaceRow | null | undefined): string[] =>
   [place?.province, place?.city, place?.town, place?.street].filter(known) as string[];
 
-/** The country's border from the live index, so the map takes only points inside it. */
-function useCountryBorder(iso: string, language: string) {
+/**
+ * The country's border from the live index, so the map takes only points inside it.
+ * `shown`: the form is on show. A country with no border says so only then: the
+ * checkout's address sheet reads the border while it still shows its list.
+ */
+function useCountryBorder(iso: string, language: string, shown: boolean) {
   const [border, setBorder] = useState<{ lat: number; lon: number }[] | null>(null);
+  /** The data has no border for this country. */
+  const [missing, setMissing] = useState(false);
+  useEffect(() => {
+    if (missing && shown)
+      showErrorNotification(translateFunction("Map borders are not available for this country"), 5000);
+  }, [missing, shown]);
   /** The country's own middle, read only when it has no border. */
   const [middle, setMiddle] = useState<{ lat: number; lng: number } | null>(null);
   useEffect(() => {
@@ -130,7 +140,7 @@ function useCountryBorder(iso: string, language: string) {
         // the map takes any point, and it opens on the shopper's country.
         if (res?.httpStatus === 404) {
           if (gone) return;
-          showErrorNotification(translateFunction("Map borders are not available for this country"), 5000);
+          setMissing(true);
           const rows: any[] = await GetCountries({ language, country: iso });
           const row = rows?.find((c) => String(c?.iso).toLowerCase() === iso.toLowerCase());
           const lat = parseFloat(row?.latitude);
@@ -200,9 +210,12 @@ export default function AddressFormScreen() {
 export function useAddressForm({
   onSaved,
   sheetZ,
+  shown = true,
 }: {
   onSaved: (id?: number) => void;
   sheetZ?: number;
+  /** The form is on show (the checkout's sheet opens on its list, with the form behind). */
+  shown?: boolean;
 }) {
   const { t, locale } = useDemoNav();
   const [countryIso, language] = locale.split("-");
@@ -210,7 +223,7 @@ export function useAddressForm({
   const details = useAppStore((s) => s.addressDetails);
   const setDetails = useAppStore((s) => s.setAddressDetails);
   const center = useAppStore((s) => s.center);
-  const { border, middle } = useCountryBorder(countryIso, language);
+  const { border, middle } = useCountryBorder(countryIso, language, shown);
 
   const location = details?.location;
   const hasPoint =

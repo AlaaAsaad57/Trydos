@@ -49,6 +49,8 @@ const HOME_KEYS: DemoKey[] = [
   "Close",
   "Flash Deal",
   "{n}d",
+  // The luck label of a card (ListingParts).
+  "<b>Luck!</b> Add to bag within <m>{seconds}</m> seconds",
   "{count} item {size} in your bag",
   "Add to cart",
   "Found by meaning",

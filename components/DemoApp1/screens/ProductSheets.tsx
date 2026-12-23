@@ -4,7 +4,8 @@ import React, { useEffect, useRef, useState } from "react";
 import { Skeleton } from "components/Server/Skeleton";
 import ProductRating from "components/Server/product/ProductRating";
 import { GetProductDeliveryTimes } from "services/products";
-import { LogError } from "utils/functions";
+import { LogError, translateFunction } from "utils/functions";
+import { showErrorNotification } from "store/notifications/reducer";
 import { PRODUCT_EVENTS, trackPosthog } from "utils/posthogEvents";
 import XdIcon from "../../DemoApp/XdIcon";
 import type { DemoKey } from "../../DemoApp/demoKeys";
@@ -143,6 +144,7 @@ export function CardsSheet({
   read,
   toCard,
   shown,
+  first,
   Likes,
   onMenu,
   t,
@@ -150,6 +152,11 @@ export function CardsSheet({
   open: boolean;
   onClose: () => void;
   kind: "reviews" | "questions";
+  /**
+   * The cards this shopper wrote on this page now. Search shows them only
+   * seconds later, so they come first here, as on the page's own row.
+   */
+  first?: readonly AnyCard[];
   filters: readonly string[];
   read: (filter: string | null, offset: unknown) => Promise<{ comments: any[]; offset: unknown }>;
   toCard: (comment: any) => AnyCard;
@@ -193,7 +200,9 @@ export function CardsSheet({
     };
   }, [open, filter]);
 
-  const rows = shown(cards);
+  // A filter is the search's own list: the new cards show with no filter only.
+  const mine = filter === null ? (first ?? []) : [];
+  const rows = shown([...mine, ...cards.filter((card) => !mine.some((own) => own.id === card.id))]);
   return (
     <Sheet open={open} onClose={onClose} y={120} testId={`demo-product-all-${kind}`}>
       <Title title={t(kind === "reviews" ? "Buyers Comment" : "FAQ Buyer & Seller")} />
@@ -446,7 +455,13 @@ export function MoreSheet({
     if (open) setStep(open);
   }, [open]);
   useEffect(() => {
-    if (open && step === "alerts") void alerts.load();
+    if (!open || step !== "alerts") return;
+    // Nothing to list: the sheet would be a title over nothing, so it says so and closes.
+    void alerts.load().then((listed) => {
+      if (listed) return;
+      showErrorNotification(translateFunction("Something went wrong"));
+      onClose();
+    });
   }, [open, step]);
   const bells: ActionItem[] = alerts.types.map((type) => ({
     key: type.topic,

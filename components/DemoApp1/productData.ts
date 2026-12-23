@@ -40,6 +40,11 @@ export type CardOwner = {
   own?: boolean;
   /** What the comments backend asks for with a change. */
   owner?: { id: unknown; type: unknown; images: unknown[] };
+  /**
+   * The writer's own words, when `text` may hold a translation on show
+   * (useCardActions). The edit field starts with these, never the translation.
+   */
+  ownText?: string;
 };
 
 /** A review card. */

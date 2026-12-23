@@ -73,9 +73,20 @@ const ONLINE_MS = 5 * 60 * 1000;
  */
 export const BUSY_WORDS = { typing: "Typing...", recording: "Recording...", sendingFile: "Sending file..." } as const;
 
-/** Is this the chat of an order with its delivery worker? */
-export const isOrderChat = (chat: Channel) =>
-  !!chat.order_chat_participant_id || !!(chat as Channel & { isPrivate?: unknown }).isPrivate;
+/**
+ * Is this the chat of an order with its delivery worker?
+ *
+ * A chat from the list says so with `order_chat_participant_id`. The stand-in
+ * chat an incoming call builds (utils/NotificationHandler.ts) has no such id.
+ * It sets `isPrivate` for every caller, a friend too, so that flag alone
+ * proves nothing: only a worker's stand-in also carries the stored marker
+ * name "Delivery Worker".
+ */
+export const isOrderChat = (chat: Channel) => {
+  if (chat.order_chat_participant_id) return true;
+  const standIn = chat as Channel & { isPrivate?: unknown; channel_name?: unknown };
+  return !!standIn.isPrivate && standIn.channel_name === "Delivery Worker";
+};
 
 /** The call card widths of the design (`– 44`), by tone. */
 const CALL_CARD_WIDTH = { missed: 195, incoming: 213, outgoing: 217 } as const;

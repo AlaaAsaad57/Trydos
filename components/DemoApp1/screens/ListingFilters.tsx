@@ -145,8 +145,14 @@ export function ListingFilters({
   const mouseActive = useMouseDrag<HTMLDivElement>();
   const mouseQuick = useMouseDrag<HTMLDivElement>();
   const tree = flat(categories);
+  // The page keeps the price range as two numbers, [min, max]. A price chip's
+  // value is one "min-max" text, so the range is written that way here: one
+  // chip for the range, and a tap on it takes the range off.
+  const bounds = values(active.prices);
+  const range = bounds.length >= 2 ? [`${bounds[0]}-${bounds[1]}`] : bounds;
+  const inPlace = range.length > 0 ? { ...active, prices: range } : active;
   const state = (value: string, key: string, parents?: string[]) =>
-    getFilterStateForItem(active as any, value, key, parents, lang, `/${kind}`, query);
+    getFilterStateForItem(inPlace as any, value, key, parents, lang, `/${kind}`, query);
   const money = (n: unknown) =>
     String(RoundPrice({ num: Number(n) || 0, rate: currency?.exchange_rate, points: currency?.decimal_digits }));
   const priceWords = (min: unknown, max: unknown) => `${money(min)} – ${money(max)} ${currency?.symbol ?? ""}`.trim();
@@ -158,7 +164,7 @@ export function ListingFilters({
     brands: values(active.brands),
     colors: values(active.colors),
     sizes: values(active.sizes),
-    prices: values(active.prices),
+    prices: range,
   };
   const inUse: { key: string; type: keyof typeof picked; value: string; inside: React.ReactNode }[] = [
     ...picked.categories.map((value) => ({ type: "categories" as const, value, inside: tree.get(value)?.item.name || named(value) })),

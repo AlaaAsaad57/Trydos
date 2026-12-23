@@ -195,7 +195,8 @@ export function ReturnLines({
   const lines = draftReturnLines(packs, returns, draft);
   if (lines.length === 0) return null;
   const refund = (pack: Pack | undefined, line: Line, qty: number) =>
-    orderMoney(pack, ((Number(line.offer_price) || 0) / (Number(line.qty) || 1)) * qty, shop, words.language);
+    // The return form's own sum: the offer price, or the price when there is no offer.
+    orderMoney(pack, ((Number(line.offer_price || line.price) || 0) / (Number(line.qty) || 1)) * qty, shop, words.language);
   return (
     <div className="flex flex-col shrink-0" data-pw="app-order-return-lines" style={{ marginTop: 16, marginInline: 12, padding: 12, borderRadius: 15, background: C.card }}>
       {lines.map(({ pack, line, qty }, i) => {

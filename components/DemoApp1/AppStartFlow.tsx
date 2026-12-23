@@ -302,7 +302,8 @@ export default function AppStartFlow({
               pair && (
                 <Rich
                   text={t("You previously visited from <m>{from}</m> but now accessing from <m>{to}</m>")}
-                  values={{ from: nameOf(pair[1]), to: nameOf(pair[0]) }}
+                  // The names go through the page's words, as the picker's rows do.
+                  values={{ from: t(nameOf(pair[1]) as DemoKey), to: t(nameOf(pair[0]) as DemoKey) }}
                 />
               )
             }

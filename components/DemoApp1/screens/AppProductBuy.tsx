@@ -20,6 +20,7 @@ import {
   type BuyPick,
   type PriceChange,
 } from "components/Cart/buyActions";
+import { bagLinePrices, findBagLine } from "utils/cart/pricing";
 import { useLuckTimer } from "hooks/useLuckTimer";
 import { sizesOf, toBuyView } from "../buyData";
 import type { ProductView } from "../productData";
@@ -108,6 +109,8 @@ export default function AppProductBuy({
   const sizeChanged = useRef(false);
   const colorAtOpen = useRef(picked);
   const localCart = useAppStore((s) => s.localCart) as any[];
+  /** The full bag lines, with the price each line was added at. */
+  const bag = useAppStore((s) => s.cart) as any[];
   const currency = useAppStore((s) => s.currency) as any;
 
   const keys = view.colors[picked]?.keys ?? [];
@@ -146,6 +149,9 @@ export default function AppProductBuy({
     luckLeft: luckActive ? secondsLeft : null,
     flashEnds: view.flashEnds,
     pack: view.pack?.value,
+    // A bag line keeps the price it was added at, so "Add More" shows the
+    // line's price and no luck price (the old sheet's `getSheetPrices`).
+    kept: (colorKeys, value) => bagLinePrices(findBagLine(bag, bagLineOf({ product, colorKeys, size: value }))),
     round: (value) =>
       String(RoundPrice({ num: value, rate: currency?.exchange_rate, points: currency?.decimal_digits })),
   });

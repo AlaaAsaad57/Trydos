@@ -641,7 +641,14 @@ export default function AppProduct({
         onPick={onPick}
         heart={{ ...heart, likes: like.totalLikes }}
         counts={{ comments: social.reviews, shares: social.shares }}
-        away={sheet !== null}
+        // The bar's layer is above a sheet's, so it steps away for the page's own sheets too.
+        away={
+          sheet !== null ||
+          panel === "reviews" ||
+          panel === "questions" ||
+          panel === "rating" ||
+          panel === "delivery"
+        }
         onComments={() =>
           document
             .querySelector('[data-pw="demo-product-reviews-section"]')
@@ -681,6 +688,7 @@ export default function AppProduct({
           }
           toCard={(comment) => toQuestionCard(comment, cardWords)}
           shown={(cards) => cardActions.questions(cards as QuestionCardData[])}
+          first={asked}
           Likes={RealLikes}
           onMenu={openMenu}
           t={t}

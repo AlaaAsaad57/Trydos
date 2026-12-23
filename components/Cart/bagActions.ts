@@ -372,15 +372,22 @@ const cannotBuy = (line: any) =>
   line?.is_country_restricted === true ||
   line?.is_active === false;
 
+/** The cart could not be read. Not an empty bag, and not a line that cannot be bought. */
+class CartUnread extends Error {}
+
 /** Reads the cart again and answers its lines. */
 async function freshLines(): Promise<any[]> {
+  let failed = false;
+  // `getCart` puts a good answer in the store itself. It calls back only when
+  // its read failed, and then it answers an empty bag in place of an error.
+  // That empty bag is not put in the store: the shopper's bag stays as it was.
   const data = await getCart({
-    callback: ([data]) => {
-      useAppStore.getState().initCart(data ?? { cart: [] });
+    callback: () => {
+      failed = true;
     },
   });
   // No answer is not an empty bag: the caller says the bag could not be checked.
-  if (!data?.cart) throw new Error("The cart could not be read");
+  if (failed || !data?.cart) throw new CartUnread("The cart could not be read");
   return data.cart;
 }
 
@@ -405,6 +412,7 @@ async function needsPhoneCheck(): Promise<boolean> {
  */
 export async function checkBag(): Promise<"open" | "verify" | "stay"> {
   trackOrder(ORDER_EVENTS.CHECKOUT_CONFIRM_CLICKED);
+  let unread = false;
   try {
     const lines = await freshLines();
     if (await needsPhoneCheck()) {
@@ -418,9 +426,13 @@ export async function checkBag(): Promise<"open" | "verify" | "stay"> {
     if (!lines.some(cannotBuy)) return "open";
   } catch (error) {
     LogError({ error, scenario: "check availabilty for creating order - bag screen" });
+    unread = error instanceof CartUnread;
   }
   trackOrder(ORDER_EVENTS.CHECKOUT_BLOCKED_CART_UNAVAILABLE);
-  showErrorNotification(translateFunction("Please Review Your Cart Some Products Not Available"));
+  // A failed read says nothing about the products, so the message does not blame them.
+  showErrorNotification(
+    translateFunction(unread ? "Something went wrong" : "Please Review Your Cart Some Products Not Available"),
+  );
   return "stay";
 }
 
@@ -585,14 +597,18 @@ export async function placeOrder(way: PayWay): Promise<PlaceOutcome> {
       error,
       scenario: "check availabilty for creating order - checkout screen",
     });
+    // A failed read says nothing about the products: the shopper stays on the
+    // checkout and can tap again. Only a line that cannot be bought sends them
+    // back to the bag.
+    const unread = error instanceof CartUnread;
     showErrorNotification(
-      translateFunction("Please Review Your Cart Some Products Not Available"),
+      translateFunction(unread ? "Something went wrong" : "Please Review Your Cart Some Products Not Available"),
     );
     trackOrder(ORDER_EVENTS.PLACE_ORDER_BLOCKED_CART_UNAVAILABLE, {
       reason: error instanceof Error ? error.message : String(error),
     });
     setOrderData({ loading: false });
-    return "bag";
+    return unread ? "failed" : "bag";
   }
   if (way === "rdb") {
     setOrderData({ loading: false });

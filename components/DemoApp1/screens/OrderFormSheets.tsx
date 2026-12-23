@@ -102,7 +102,7 @@ export default function OrderFormSheets({
       >
         {shown?.kind === "report" && <ReportForm form={shown} onClose={onClose} onDone={onDone} words={words} />}
         {shown?.kind === "return" && <ReturnForm form={shown} onClose={onClose} onDone={onDone} shop={shop} words={words} />}
-        {shown?.kind === "change" && <ChangeForm form={shown} onDone={onDone} words={words} />}
+        {shown?.kind === "change" && <ChangeForm form={shown} onClose={onClose} onDone={onDone} words={words} />}
         {shown?.kind === "address" && (
           <AddressForm form={shown} onDone={onDone} onPick={onPickAddress} picked={pickedAddressId} words={words} />
         )}
@@ -208,8 +208,14 @@ function Stepper({
         value={typed ?? String(value)}
         onChange={(e) => {
           const text = westernDigits(e.target.value).replace(/\D/g, "").slice(0, 4);
-          setTyped(text);
-          if (text !== "") onChange(Math.min(max, Math.max(min, Number(text))));
+          if (text === "") {
+            setTyped("");
+            return;
+          }
+          // The box shows the number that is kept, not one past the limits.
+          const next = Math.min(max, Math.max(min, Number(text)));
+          setTyped(String(next));
+          onChange(next);
         }}
         onBlur={() => setTyped(null)}
         className="font-medium bg-transparent outline-none"
@@ -508,10 +514,12 @@ type ChangeTab = "Change Color" | "Change Size" | "Change Qty";
 
 function ChangeForm({
   form,
+  onClose,
   onDone,
   words,
 }: {
   form: Extract<OrderForm, { kind: "change" }>;
+  onClose: () => void;
   onDone: (r: OrderFormResult) => void;
   words: OrderWords;
 }) {
@@ -544,6 +552,9 @@ function ChangeForm({
         setProduct({ ...a.data, ...b.data });
       } catch (error) {
         LogError({ error, scenario: "Error in getProductDetails in ChangeForm" });
+        // No product, no form: the grey boxes must not stay for ever.
+        showErrorNotification(tr("Something went wrong"));
+        onClose();
       }
     })();
   }, []);

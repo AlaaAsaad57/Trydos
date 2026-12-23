@@ -58,6 +58,16 @@ export function variantOf(product: any, keys: readonly string[], size: string | 
 /** A price as the page writes it. */
 export type Round = (value: number) => string;
 
+/**
+ * The prices of a size that is already in the bag (`bagLinePrices`): the
+ * line's normal price and the price of one piece. Null: the size is not in the
+ * bag, so the product's own prices show.
+ */
+export type KeptPrices = (
+  keys: readonly string[],
+  size: string | null,
+) => { price: number; offer_price: number } | null;
+
 /** The old price (when it is more) and the price to pay. */
 function priceOf(price: unknown, offer: unknown, round: Round, luck?: unknown): BuySize["price"] {
   const full = Number(price) || 0;
@@ -73,7 +83,14 @@ function priceOf(price: unknown, offer: unknown, round: Round, luck?: unknown): 
  * after the order (`packed_after_ordering`) has no count. An inactive or
  * country-restricted product is sold out everywhere, as in the old sheet.
  */
-function colorSizes(product: any, keys: readonly string[], oneSize: string, round: Round, lucky: boolean): BuySize[] {
+function colorSizes(
+  product: any,
+  keys: readonly string[],
+  oneSize: string,
+  round: Round,
+  lucky: boolean,
+  kept?: KeptPrices,
+): BuySize[] {
   const blocked = product?.is_active === false || Boolean(product?.is_country_restricted);
   const made = product?.packed_after_ordering === 1;
   const hasVariants = (product?.variation?.length ?? 0) > 0;
@@ -88,13 +105,18 @@ function colorSizes(product: any, keys: readonly string[], oneSize: string, roun
   return values.map((value) => {
     const variant = hasVariants ? variantOf(product, keys, value) : null;
     const source = variant ?? product;
+    // A size already in the bag: one more costs the line's price, with no luck price.
+    const held = kept?.(keys, value) ?? null;
     return {
       code: value ?? oneSize,
       number: null,
       word: value ?? oneSize,
       stock: stockOf(variant),
       notified: Boolean(hasVariants ? variant?.variant_notify_for_user : product?.is_product_notify_for_user),
-      price: priceOf(source?.price, source?.offer_price, round, lucky ? source?.luck_price : null),
+      price: held
+        ? priceOf(held.price, held.offer_price, round)
+        : // A variant with no luck price of its own takes the product's, as the add request does.
+          priceOf(source?.price, source?.offer_price, round, lucky ? (source?.luck_price ?? product?.luck_price) : null),
     };
   });
 }
@@ -150,6 +172,7 @@ export function toBuyView({
   luckLeft = null,
   flashEnds = null,
   pack = null,
+  kept,
 }: {
   product: any;
   colors: readonly ProductColorView[];
@@ -167,8 +190,10 @@ export function toBuyView({
   flashEnds?: string | null;
   /** What the pack holds. */
   pack?: string | null;
+  /** The prices of the sizes already in the bag: a bag line keeps its price. */
+  kept?: KeptPrices;
 }): BuyView {
-  const sizes = colors.map((color) => colorSizes(product, color.keys, oneSize, round, luckLeft !== null));
+  const sizes = colors.map((color) => colorSizes(product, color.keys, oneSize, round, luckLeft !== null, kept));
   const price = priceOf(product?.price, product?.offer_price, round, luckLeft !== null ? product?.luck_price : null);
   return {
     card: {

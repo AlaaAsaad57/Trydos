@@ -285,7 +285,13 @@ export function draftReturnLines(
   const packOf = (lineId: number) =>
     packs.find((pack) => pack.details?.some((line) => line.id === lineId));
   const found: { pack: Pack | undefined; line: Line; qty: number }[] = [];
-  if (draft) found.push({ pack: packOf(draft.line.id), line: draft.line, qty: draft.qty });
+  if (draft) {
+    const pack = packOf(draft.line.id);
+    // The form's copy of the line carries the returned quantity as its `qty`.
+    // The money of one piece needs the bought quantity: the pack's own line has it.
+    const line = pack?.details?.find((l) => l.id === draft.line.id) ?? draft.line;
+    found.push({ pack, line, qty: draft.qty });
+  }
   returns?.return_requests_data?.forEach((request) => {
     if (!isDraftReturnStatus(request?.status)) return;
     request.order_details?.forEach((item) => {

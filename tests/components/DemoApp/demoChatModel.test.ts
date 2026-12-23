@@ -372,13 +372,17 @@ describe("demo chat state — category and reminder flags", () => {
     expect(m.reminderAt, "the cleared message still carries a reminder time").toBeUndefined();
   });
 
-  it("offers in an hour, tomorrow at 9 and a week on at 9", () => {
+  it("offers in 20 minutes, in 1 hour, in 3 hours, tomorrow at 9 and a week on at 9", () => {
     const now = new Date(2026, 9, 22, 14, 30);
-    const [hour, tomorrow, week] = reminderOptions(now);
-    expect(hour.at - now.getTime(), "In 1 hour is not 60 minutes on").toBe(60 * 60 * 1000);
-    expect(new Date(tomorrow.at).getHours(), "Tomorrow is not at 9").toBe(9);
-    expect(new Date(tomorrow.at).getDate(), "Tomorrow is not the next day").toBe(23);
-    expect(new Date(week.at).getDate(), "Next week is not seven days on").toBe(29);
+    const options = reminderOptions(now);
+    // Each option is read by its name, so a new option in the list cannot shift the checks.
+    const at = (key: string) => options.find((option) => option.key === key)?.at ?? NaN;
+    expect(at("In 20 minutes") - now.getTime(), "In 20 minutes is not 20 minutes on").toBe(20 * 60 * 1000);
+    expect(at("In 1 hour") - now.getTime(), "In 1 hour is not 60 minutes on").toBe(60 * 60 * 1000);
+    expect(at("In 3 hours") - now.getTime(), "In 3 hours is not 180 minutes on").toBe(3 * 60 * 60 * 1000);
+    expect(new Date(at("Tomorrow")).getHours(), "Tomorrow is not at 9").toBe(9);
+    expect(new Date(at("Tomorrow")).getDate(), "Tomorrow is not the next day").toBe(23);
+    expect(new Date(at("Next week")).getDate(), "Next week is not seven days on").toBe(29);
   });
 
   it("prints a reminder today as a time and another day with its date", () => {

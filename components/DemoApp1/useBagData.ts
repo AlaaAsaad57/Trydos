@@ -124,6 +124,7 @@ export function useBagData(): RealBag {
   const shippingCost = useAppStore((s) => s.total_shipping_cost) as number | null;
   const subTotal = useAppStore((s) => s.sub_total) as number | null;
   const totalCash = useAppStore((s) => s.total_cash) as number | null;
+  const cashShippingCost = useAppStore((s) => s.cod_cost) as number | null;
   const couponOff = useAppStore((s) => s.coupon_discount) as number | null;
   const couponCode = useAppStore((s) => s.coupon_code) as string | null;
   const typedCoupon = useAppStore((s) => s.orderData?.coupon_number) as string | undefined;
@@ -272,6 +273,10 @@ export function useBagData(): RealBag {
     shipping: shipping > 0 ? money(shipping, true) : null,
   };
   const cash = Number(totalCash) || sum;
+  // Paid in cash, the shipping costs `cod_cost`. The old cash row named it
+  // ("Shipping Cost"), so the cash sums name it too: the sum must not rise
+  // with no word about why.
+  const cashShipping = Number(cashShippingCost) || 0;
 
   return {
     loading,
@@ -285,6 +290,7 @@ export function useBagData(): RealBag {
       ...sums,
       total: money(cash, true),
       was: discount > 0 ? money(cash + discount, true) : null,
+      ...(cashShipping > 0 ? { shipping: money(cashShipping, true), freeShipping: false } : {}),
     },
     payMethods: Array.isArray(payMethods) ? payMethods : [],
     coupon: coupon > 0 ? { code: text(couponCode) || text(typedCoupon), amount: money(coupon, true) } : null,

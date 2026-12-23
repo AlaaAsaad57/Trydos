@@ -27,14 +27,21 @@ export function useProductAlerts(product: any) {
   const isOn = (type: AlertType) =>
     Boolean(firebaseSettings?.subscribed_topics?.some((s: any) => s.topic === topicOf(type)));
 
-  const load = async () => {
+  /** Reads the kinds and the shopper's switches. False: there is nothing to list (the read failed, or it is empty). */
+  const load = async (): Promise<boolean> => {
     setLoading(true);
     try {
       await home.GetFireBaseSettings();
-      if (!NotificationsType?.length) {
+      let kinds = NotificationsType;
+      if (!kinds?.length) {
         const response = await getNotificationsTypes();
-        setNotificationsType(response?.data?.notification_types);
+        kinds = response?.data?.notification_types;
+        setNotificationsType(kinds);
       }
+      return Boolean(kinds?.length);
+    } catch (error) {
+      LogError({ error, scenario: "Error In load in useProductAlerts" });
+      return false;
     } finally {
       setLoading(false);
     }

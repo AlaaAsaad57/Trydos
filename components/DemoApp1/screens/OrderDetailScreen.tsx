@@ -130,7 +130,8 @@ function demoDetail(
         currency: t("usd"),
         statusLabel: t(st.label),
         statusIcon: st.icon,
-        rateable: true,
+        // The boards show the stars on the delivered order only.
+        rateable: isDelivered,
         rating: ratings[item.id] ?? 0,
       };
     }),

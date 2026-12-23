@@ -157,12 +157,18 @@ function WashFade({
  */
 export default function ConversationScreen() {
   const { state, gate } = useChat();
-  const id = chatOnScreen(state)?.id;
+  const onScreen = chatOnScreen(state);
+  const id = onScreen?.id;
   // Another chat (the side column, a forward) starts a fresh page. A new chat
-  // that gets its real id with its first message is still the same page.
+  // (`ch-<user id>`) that gets its real id with its first message is still the
+  // same page: it is the chat with the same person. Any other chat after a new
+  // chat is a fresh page too, or the words typed in the new chat stay in the
+  // field of the other one.
   const [shown, setShown] = useState({ id, page: 0 });
-  if (id && id !== shown.id)
-    setShown({ id, page: shown.id && !shown.id.startsWith("ch-") ? shown.page + 1 : shown.page });
+  if (id && id !== shown.id) {
+    const sameTalk = !shown.id || shown.id === `ch-${onScreen?.contact}`;
+    setShown({ id, page: sameTalk ? shown.page : shown.page + 1 });
+  }
   if (gate) return <ChatGate kind={gate.kind} onOpen={gate.open} />;
   if (!id) return <ChatWaiting />;
   return <Conversation key={shown.page} />;
@@ -248,7 +254,8 @@ function Conversation() {
   /** The current match, once the shopper stepped to one; else the search picks it. */
   const [hit, setHit] = useState<string | null>(null);
   /** The matches in the chat's whole history, for the words they were asked for. */
-  const [found, setFound] = useState<{ query: string; ids: string[] } | null>(null);
+  /** `failed`: the chat backend did not answer, so "no results" is not known. */
+  const [found, setFound] = useState<{ query: string; ids: string[]; failed?: boolean } | null>(null);
   const searchField = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (search) {
@@ -450,7 +457,7 @@ function Conversation() {
     let gone = false;
     const timer = setTimeout(() => {
       void findAll(chat.id, words).then((ids) => {
-        if (!gone) setFound({ query: words, ids: ids ?? [] });
+        if (!gone) setFound({ query: words, ids: ids ?? [], failed: ids === null });
       });
     }, FIND_WAIT_MS);
     return () => {
@@ -1096,6 +1103,9 @@ function Conversation() {
           <span className="block" data-pw="demo-chat-search-loading">
             <Skeleton width={56} height={12} borderRadius={6} />
           </span>
+        ) : found?.query === words && found.failed ? (
+          // The search of the whole history failed: only the loaded messages were looked at.
+          <span data-pw="demo-chat-search-failed">{t("Something went wrong")}</span>
         ) : (
           t("No results")
         )}

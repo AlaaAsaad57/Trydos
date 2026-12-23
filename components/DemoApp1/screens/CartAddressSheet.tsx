@@ -106,6 +106,7 @@ function SheetBody({ onChosen }: { onChosen: (id: number | undefined) => void })
   const form = useAddressForm({
     onSaved: (id) => onChosen(id),
     sheetZ: PICKER_Z,
+    shown: adding,
   });
   const list = profile.addresses;
 

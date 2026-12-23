@@ -105,7 +105,10 @@ export function useCardActions(language: string) {
       .filter((card) => !changes[card.id]?.gone)
       .map((card) => {
         const now = changes[card.id];
-        return now ? { ...card, text: now.shown ?? now.text ?? card.text, rating: now.rating ?? card.rating } : card;
+        if (!now) return card;
+        // `text` may be the translation on show; `ownText` keeps the writer's own words for the edit field.
+        const ownText = now.text ?? card.text;
+        return { ...card, ownText, text: now.shown ?? ownText, rating: now.rating ?? card.rating };
       });
   const questions = (cards: readonly QuestionCardData[]): QuestionCardData[] =>
     cards
@@ -113,9 +116,11 @@ export function useCardActions(language: string) {
       .map((card) => {
         const now = changes[card.id];
         if (!now) return card;
+        const ownText = now.text ?? card.text;
         return {
           ...card,
-          text: now.shown ?? now.text ?? card.text,
+          ownText,
+          text: now.shown ?? ownText,
           answer: card.answer && { ...card.answer, text: now.shownAnswer ?? card.answer.text },
         };
       });

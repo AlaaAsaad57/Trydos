@@ -16,6 +16,13 @@ const fieldValue = (at: number) => {
 };
 
 /**
+ * The last time a reminder can have. The chat backend keeps the time as a
+ * 32-bit timestamp, so it refuses 2038-01-19 and later (the old chat's
+ * REMINDER_LATEST).
+ */
+const LATEST = new Date("2038-01-18T23:59:00").getTime();
+
+/**
  * "Remind me": the sheet the menu's Remind me row opens. Its rows — in 20
  * minutes, in 1 or 3 hours, tomorrow at 9, next week at 9, or a time of the
  * shopper's own — with the menu's own bell mark in
@@ -46,8 +53,8 @@ export default function ReminderSheet({
     if (open) setOwn("");
   }, [open]);
   const ownAt = own ? new Date(own).getTime() : NaN;
-  // A time that has passed cannot remind anyone.
-  const ownReady = ownAt > Date.now();
+  // A time that has passed cannot remind anyone, and the chat backend refuses one past LATEST.
+  const ownReady = ownAt > Date.now() && ownAt <= LATEST;
   return (
     <PickSheet open={open} title={t("Remind me")} testId="demo-reminder-sheet" y={330} onClose={onClose}>
       {options.map((o, i) => (
@@ -86,6 +93,7 @@ export default function ReminderSheet({
             type="datetime-local"
             value={own}
             min={fieldValue(Date.now())}
+            max={fieldValue(LATEST)}
             onChange={(e) => setOwn(e.target.value)}
             className="block bg-transparent outline-none font-normal"
             style={{ height: 20, padding: 0, border: 0, fontSize: 12, color: own && !ownReady ? C.red : C.grey }}

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useLuckTimer } from "hooks/useLuckTimer";
+import { useAppStore } from "store";
 import type { StoreCard } from "./listingData";
 
 /** The luck offer's photo line: the luck label's orange. */
@@ -25,7 +26,12 @@ export function useLuckCard(card: StoreCard, node?: React.RefObject<HTMLElement 
     return () => watch.disconnect();
   }, [isLuck, node]);
   const { luckActive, secondsLeft } = useLuckTimer(card.id, { isLuck, visible: seen });
-  if (!luckActive || card.luckPrice === undefined) return card;
+  // The server draws the card for every shopper, so it cannot know who has
+  // used the offer. The browser knows once it has started the product's clock
+  // (a used offer starts as an expired one). Until then the card keeps its
+  // normal price: a luck price that shows and then goes is a false promise.
+  const started = useAppStore((s) => Boolean(s.luckByProduct?.[String(card.id)]));
+  if (!started || !luckActive || card.luckPrice === undefined) return card;
   return {
     ...card,
     price: card.luckPrice,
