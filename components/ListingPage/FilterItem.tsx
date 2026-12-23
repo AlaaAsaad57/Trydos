@@ -584,12 +584,12 @@ const FilterItem = ({
               minWidth: "140px",
             }}
           >
-            {` ${currency.symbol}  ${RoundPrice({
+            {` ${currency?.symbol ?? ""}  ${RoundPrice({
               num: item.min_price,
               language: params.lang.split("-")[1],
               rate: currency?.exchange_rate,
               points: currency?.decimal_digits,
-            })} - ${currency.symbol} ${RoundPrice({
+            })} - ${currency?.symbol ?? ""} ${RoundPrice({
               num: item.max_price,
               language: params.lang.split("-")[1],
               rate: currency?.exchange_rate,

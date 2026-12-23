@@ -404,10 +404,13 @@ describe("the currency cache", () => {
     expect(fake.client.get.mock.calls[0][0], "the currency key is wrong").toBe("currency-sy");
   });
 
-  it("reports and passes on a failed currency read", async () => {
+  it("answers null and reports it when the currency read fails, so the page asks the backend", async () => {
     fake.client.get.mockRejectedValueOnce(new Error("down"));
 
-    await expect(getCurrencyFromCache("sy"), "a failed currency read was hidden").rejects.toThrow("down");
+    expect(
+      await getCurrencyFromCache("sy"),
+      "a failed currency read did not count as nothing stored, so the results page gets no currency and crashes",
+    ).toBeNull();
     expect(reportedTypes(), "the failed currency read was not reported").toContain(
       "getting currency from redis",
     );
@@ -908,7 +911,7 @@ describe("clearing the OTP counters (flushOtpLimitsAction)", () => {
 
 describe("the helpers with no counter store (edge runtime)", () => {
   // Same reload as the AC-11 case above, and put back the same way.
-  it("refuses the currency read, allows every limited call, and clears nothing", async () => {
+  it("finds no saved currency, allows every limited call, and clears nothing", async () => {
     vi.stubEnv("NEXT_RUNTIME", "edge");
     delete (globalThis as Record<string, unknown>)._redis;
     vi.resetModules();
@@ -916,9 +919,10 @@ describe("the helpers with no counter store (edge runtime)", () => {
     try {
       const edge = await import("serverRequests/radis");
 
-      await expect(edge.getCurrencyFromCache("sy"), "a currency read on the edge did not fail").rejects.toThrow(
-        "Redis is not available in Edge runtime",
-      );
+      expect(
+        await edge.getCurrencyFromCache("sy"),
+        "a currency read on the edge did not count as nothing stored",
+      ).toBeNull();
       expect(await edge.fixedWindowRateLimit("rl", 4, 60), "the edge limiter did not allow the call").toEqual({
         allowed: true,
         remaining: 4,

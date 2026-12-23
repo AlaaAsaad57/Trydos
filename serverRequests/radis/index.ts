@@ -157,7 +157,9 @@ export function forgetCacheMemoryState() {
   for (const kind of CACHE_KINDS) cacheMemory.paused[kind] = false;
 }
 
-// Get Currency from Redis
+// The saved currency, or null when there is none. A failed read counts as none
+// too, so the caller asks the backend. Never throws: a page with no currency
+// used to crash its price filter.
 export async function getCurrencyFromCache(country) {
   try {
     if (!redis) {
@@ -170,7 +172,7 @@ export async function getCurrencyFromCache(country) {
     return cachedValue ? JSON.parse(cachedValue) : {};
   } catch (error) {
     LogServerError({ error, type: "getting currency from redis" }, `/`);
-    throw error;
+    return null;
   }
 }
 export async function StoreCurrency(country, value) {
