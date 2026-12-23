@@ -13,7 +13,7 @@
 // either shape wrongly shows the wrong price on a card.
 //
 // What is left out: the functions that talk to the search server
-// (logSearchTerm, getPopularSearchTerms, getChildrenAndGrandchildren). Those
+// (logSearchTerm, getPopularSearchTerms). Those
 // belong with the tests that stand a server up.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

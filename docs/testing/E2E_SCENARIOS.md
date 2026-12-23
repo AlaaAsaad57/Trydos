@@ -1,11 +1,12 @@
 # E2E scenarios
 
-Every case the browser suite runs — **165** of them today. Add a row whenever a
+Every case the browser suite runs — **181** of them today. Add a row whenever a
 case is added, and keep the count above in step.
 
 | Section | Cases | Signs in? | Writes to staging? |
 |---------|-------|-----------|--------------------|
 | Guest journeys | GUEST-01 to GUEST-43, GUEST-47 to GUEST-51, AUTH-04 | no | only the guest registrations in GUEST-32 to GUEST-34 |
+| Search from home, as a guest | SRCH-01 to SRCH-16 (SRCH-17 is a check inside them) | no | only search words in the shared search log, marked as test searches, and one new guest per case that opens a page |
 | Signed-in journeys | AUTH-01 to AUTH-03 | yes, once, shared | no |
 | Signed-in profile journeys | PROF-01 to PROF-08 | yes, twice, shared | yes — the shared test account |
 | Signed-in session recovery | RECOV-01, RECOV-02 | yes, each its own — two real codes per run | no |
@@ -94,6 +95,37 @@ middle of it: a browser test's tap there lands on the search box (measured on
 2026-09-25). GUEST-47 reads that entry's link instead of pressing it. **Not
 confirmed as a bug yet** — nobody has checked whether a real finger hits the
 same spot. It needs its own look before anything is changed.
+
+## Search from home
+
+Real staging, a new guest in `sy` per case. The words come from the index at run
+time (`tests/e2e/actions/search.ts`), and each text goes to the search route once
+per run.
+
+| ID | Case | Spec | What it proves |
+|----|------|------|----------------|
+| SRCH-01 | Enter opens the results page | `search.live.spec.ts:127` | The address holds the word, the page's own search box holds it too, and the product the index named is on the page |
+| SRCH-02 | The "Search" button closes the box and opens the same results | `search.live.spec.ts:153` | The box is gone, and the address is the one Enter leads to |
+| SRCH-03 | A tap on a result opens that product | `search.live.spec.ts:183` | The product page shows the row's own name, and the box is closed. The text is proved first: the route's answer must leave the product a place in the box's 20 rows |
+| SRCH-04 | A search is saved in the guest's history, once | `search.live.spec.ts:229` | The box saves the word and the results page logs it again. The history route still holds it one time, in small letters, and it is the first word of the row |
+| SRCH-05 | A tap on a history word searches it again | `search.live.spec.ts:271` | The word is in the box and results show |
+| SRCH-06 | A removed history word stays removed | `search.live.spec.ts:295` | It leaves the row at once, the history route drops it, and it is gone after a reload. A second word proves that only one was removed |
+| SRCH-07 | "Clear All" empties the history | `search.live.spec.ts:339` | The same three checks, for the whole list |
+| SRCH-08 | The popular words come from the route | `search.live.spec.ts:396` | The row is compared with the answer this page got, because the list can change between two calls. A tap fills the box |
+| SRCH-09 | A word that finds nothing | `search.live.spec.ts:433` | "Reset" shows and "Search" does not. The word is random, and the index is asked first |
+| SRCH-10 | Reset and the X clear the box | `search.live.spec.ts:458` | Reset empties the word and the picked chip. The first X empties the word, the second closes the box |
+| SRCH-11 | A category chip narrows the search | `search.live.spec.ts:499` | The product stays after its own category is picked, and Enter puts the word and the chip in the address |
+| SRCH-12 | Two words of a name find the product | `search.live.spec.ts:529` | It holds when the text analyser works and when it is busy. Colour and size words are left out, because the analyser takes them out of the text. The box is checked only when the answer proves that it has room |
+| SRCH-13 | The search answer says what the meaning step did | `search.live.spec.ts:581` | `x-search-meaning` on both product search routes: `skipped-no-text` with no text, `used` or `used-none-close` with one |
+| SRCH-14 | A full product name finds that product by meaning | `search.live.spec.ts:602` | `found_by_meaning` on the product itself, within 5 names. No page is opened |
+| SRCH-15 | The AI mark on the results page | `search.live.spec.ts:610` | The card of the marked product has the mark. A product the route did not mark has none |
+| SRCH-16 | The AI mark in the search box | `search.live.spec.ts:659` | The product's row has the mark, and marked rows stand before unmarked rows |
+| SRCH-17 | A busy AI never breaks the search | `actions/search.ts` (`expectGoodAnswer`) | No case of its own. Every call to a product search route must answer 200 with a known header value. A busy AI is normal; any other stop is red |
+
+**A skip here names its reason.** `skipped-quota`, `skipped-recent-quota`,
+`skipped-deadline` and `skipped-limit` mean that the AI was busy. The same value
+every night means that the AI hangs. `failed-…`, `skipped-recent-failure`,
+`skipped-limiter-down` and a missing header are red.
 
 ## Signed-in journeys
 

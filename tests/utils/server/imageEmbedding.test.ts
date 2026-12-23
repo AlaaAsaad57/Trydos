@@ -144,6 +144,20 @@ describe("embedSearchText", () => {
       expect(fetchMock.mock.calls.length > 2, "a third call was made").toBe(false);
     });
 
+    it("reports the error that is not a 429, whichever key gave it", async () => {
+      fetchMock.mockReset();
+      fetchMock.mockResolvedValueOnce(answer(429)).mockResolvedValueOnce(answer(403));
+      await expect(embedSearchText("red dress"), "key 1 busy hid the real failure of key 2").rejects.toMatchObject({ kind: "refused" });
+
+      fetchMock.mockReset();
+      fetchMock.mockResolvedValueOnce(answer(403)).mockResolvedValueOnce(answer(429));
+      await expect(embedSearchText("red dress"), "key 2 busy hid the real failure of key 1").rejects.toMatchObject({ kind: "refused" });
+
+      fetchMock.mockReset();
+      fetchMock.mockResolvedValueOnce(answer(429)).mockResolvedValueOnce(answer(429));
+      await expect(embedSearchText("red dress"), "both keys busy must say busy").rejects.toMatchObject({ kind: "quota" });
+    });
+
     it("does not try the shared key after a timeout, so the shopper does not wait twice", async () => {
       fetchMock.mockReset();
       fetchMock.mockRejectedValueOnce(new DOMException("The operation timed out.", "TimeoutError")).mockResolvedValueOnce(answer(200));

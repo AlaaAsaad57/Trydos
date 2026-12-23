@@ -76,7 +76,10 @@ const TEXT_TIMEOUT_MS = 1500;
  *
  *  Its own key first. When that call fails, the shared key gets one more try
  *  before the caller falls back to the word search. Not after a timeout: the
- *  shopper would wait twice. Not when both env values hold the same key. */
+ *  shopper would wait twice. Not when both env values hold the same key.
+ *
+ *  When both keys fail and only one was busy (429), the other error is thrown:
+ *  a busy key must not hide a real break. */
 export async function embedSearchText(text: string): Promise<number[]> {
   const part = { text: SEARCH_QUERY_PREFIX + text };
   const searchKey = process.env.GEMINI_EMBEDDING_API_KEY || "";
@@ -88,7 +91,12 @@ export async function embedSearchText(text: string): Promise<number[]> {
     return await embed(part, TEXT_TIMEOUT_MS, searchKey);
   } catch (error) {
     if ((error as Error)?.name === "TimeoutError") throw error;
-    return embed(part, TEXT_TIMEOUT_MS, sharedKey);
+    try {
+      return await embed(part, TEXT_TIMEOUT_MS, sharedKey);
+    } catch (second) {
+      const isQuota = (e: unknown) => e instanceof EmbeddingError && e.kind === "quota";
+      throw isQuota(second) && !isQuota(error) ? error : second;
+    }
   }
 }
 

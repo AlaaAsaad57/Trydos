@@ -3534,7 +3534,6 @@ const translations = {
   "1 item": "١ پارچە",
   "usd": "دۆلار",
   "Map borders are not available for this country": "سنووری نەخشە بۆ ئەم وڵاتە بەردەست نییە",
-  "Search by meaning (test)": "گەڕان بەپێی واتا (تاقیکردنەوە)",
   "Found by meaning": "بە گەڕان بەپێی واتا دۆزرایەوە",
   "Search by meaning is not available now. Showing word search results.": "گەڕان بەپێی واتا ئێستا بەردەست نییە. ئەنجامەکانی گەڕان بە وشە پیشان دەدرێن.",
   "No longer available": "چیتر بەردەست نییە",

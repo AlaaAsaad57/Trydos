@@ -45,6 +45,7 @@ describe("the featured-products route", () => {
       country: "sy",
       language_code: "en",
       fullSource: true,
+      onMeaning: expect.any(Function),
     });
     await expect(response.json(), "the products were not returned with the applied filters").resolves.toEqual({
       data: { products: [{ id: 1 }] },
@@ -90,6 +91,7 @@ describe("the featured-products route", () => {
       country: "iq",
       language_code: "ar",
       fullSource: true,
+      onMeaning: expect.any(Function),
     });
   });
 
@@ -101,26 +103,40 @@ describe("the featured-products route", () => {
     ]);
   });
 
-  it("answers 500 with the filters in the error when Elasticsearch throws", async () => {
+  it("a 500 answer names no technology", async () => {
     getProductsAndFiltersFromElastic.mockRejectedValue(new Error("es down"));
 
     const response = await GET(request("?flash-deal=false"));
 
-    expect(response.status, "an Elasticsearch failure did not become 500").toBe(500);
-    await expect(response.json(), "the 500 did not carry the error and the filters").resolves.toEqual({
-      error: 'es down----{"flashdeal":false,"featured":true}',
+    expect(response.status, "a search backend failure did not become 500").toBe(500);
+    await expect(response.json(), "the 500 did not carry one neutral sentence and the filters").resolves.toEqual({
+      error: "Search is not available now.",
       appliedFilters: { flashdeal: false, featured: true },
     });
     expect(LogServerError, "the failure was not reported").toHaveBeenCalled();
   });
 
-  it("uses a fallback text when the error has no message", async () => {
-    getProductsAndFiltersFromElastic.mockRejectedValue({});
+  it("sends x-search-meaning on a good answer and on a 500", async () => {
+    getProductsAndFiltersFromElastic.mockImplementation(async (params: any) => {
+      params.onMeaning("used");
+      return { products: [] };
+    });
+    const good = await GET(request("?search_text=dress"));
+    expect(good.headers.get("x-search-meaning"), "the featured answer does not say what search by meaning did").toBe("used");
 
-    const body = await (await GET(request())).json();
+    getProductsAndFiltersFromElastic.mockImplementation(async (params: any) => {
+      params.onMeaning("used");
+      throw new Error("es down");
+    });
+    const failed = await GET(request("?search_text=dress"));
+    expect(failed.status, "a failed search did not answer 500").toBe(500);
+    expect(failed.headers.get("x-search-meaning"), "a failed search says that meaning was used").toBe("failed-search");
+  });
 
-    expect(body.error, "the fallback text was not used").toBe(
-      'error getting featured product data from elestic----{"featured":true}',
-    );
+  it("no text, or 1 character, gives skipped-no-text", async () => {
+    for (const query of ["", "?search_text=x"]) {
+      const response = await GET(request(query));
+      expect(response.headers.get("x-search-meaning"), `"${query}" did not give skipped-no-text`).toBe("skipped-no-text");
+    }
   });
 });

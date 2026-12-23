@@ -383,13 +383,13 @@ describe("SearchIcon", () => {
     expect((st.getState() as any).setEnableSearch, "picking a product did not close search").toBeTruthy();
   });
 
-  it("opens a text result on the searched color only when the search found a color", async () => {
-    // GetSearchData (catalog read on Elasticsearch) puts the searched color
-    // first and sends it back in `applied.colors`.
+  it("opens the product on the photo's colour", async () => {
+    // GetSearchData (search backend) says if meaning or a colour picked the photos.
     GetSearchData.mockResolvedValue({
       products: [{ product_id: 3, name: "Red dress", color: "Red" }],
       total_size: 1,
-      applied: { search_text: "dress", colors: ["#ff0000"] },
+      applied: { search_text: "red dress" },
+      colorSearched: true,
     });
     await renderWithProviders(<SearchIcon language="en" country="sy" />, { store: store() });
     await open();
@@ -400,41 +400,38 @@ describe("SearchIcon", () => {
       products: [{ product_id: 4, name: "Dress", color: "Black" }],
       total_size: 1,
       applied: { search_text: "dress" },
+      colorSearched: false,
     });
     await type("dress");
     expect(screen.getByText("product Dress").dataset.openOnColor, "a search with no color must open on the product's first color").toBe("false");
   });
 
-  it("sends the search-by-meaning switch with each search, remembers it, and says when the keyword search answered", async () => {
-    localStorage.removeItem("search:semantic-test");
-    const sentSemantic = () => GetSearchData.mock.calls.at(-1)![0].semantic;
-    const fellBackNote = () => document.querySelector('[data-pw="semanticSearchFellBack"]');
-    GetSearchData.mockResolvedValue({ products: [], total_size: 0, searchMethod: "keyword" });
+  it("has no search-by-meaning checkbox, and an old saved setting changes nothing", async () => {
+    localStorage.setItem("search:semantic-test", "0");
     await renderWithProviders(<SearchIcon language="en" country="sy" />, { store: store() });
     await open();
     await type("dress");
-    expect(sentSemantic(), "the switch was on before the shopper ticked it").toBe(false);
-    expect(fellBackNote(), "the fallback note showed while the switch was off").toBeNull();
+    expect(document.querySelector('[data-pw="semanticSearchSwitch"]'), "the test checkbox is still in the box").toBeNull();
+    expect(GetSearchData.mock.calls.at(-1)![0], "the box still sends the old switch").not.toHaveProperty("semantic");
+    localStorage.removeItem("search:semantic-test");
+  });
 
-    // GetSearchData (catalog read on Elasticsearch) answers by meaning.
-    GetSearchData.mockResolvedValue({
-      products: [{ product_id: 3, name: "Red dress", color: "Red" }],
-      total_size: 1,
-      searchMethod: "semantic",
-    });
-    const box = document.querySelector<HTMLInputElement>('[data-pw="semanticSearchSwitch"] input');
-    expect(box, "the search-by-meaning switch is missing").not.toBeNull();
-    await act(async () => fireEvent.click(box!));
-    await settle();
-    expect(sentSemantic(), "ticking the switch did not search by meaning").toBe(true);
-    expect(localStorage.getItem("search:semantic-test"), "the switch was not remembered in this browser").toBe("1");
-    expect(screen.getByText("product Red dress").dataset.openOnColor, "a result by meaning must open on its photo's color").toBe("true");
-    expect(fellBackNote(), "the fallback note showed while the search by meaning answered").toBeNull();
-
-    // GetSearchData fell back to the keyword search (model or catalogue failed).
-    GetSearchData.mockResolvedValue({ products: [], total_size: 0, searchMethod: "keyword" });
-    await type("red dress");
-    expect(fellBackNote(), "no note said the keyword search answered while the switch was on").not.toBeNull();
+  it("shows the red note only when meaning could not run", async () => {
+    const note = () => document.querySelector('[data-pw="semanticSearchFellBack"]');
+    await renderWithProviders(<SearchIcon language="en" country="sy" />, { store: store() });
+    await open();
+    for (const [index, value] of ["used", "used-none-close", "skipped-no-text"].entries()) {
+      GetSearchData.mockResolvedValue({ products: [], total_size: 0, meaning: value });
+      await type(`dress ${index}`);
+      expect(note(), `the red note shows for ${value}`).toBeNull();
+    }
+    for (const [index, value] of ["skipped-quota", "failed-search"].entries()) {
+      GetSearchData.mockResolvedValue({ products: [], total_size: 0, meaning: value });
+      await type(`shoe ${index}`);
+      expect(note(), `no red note for ${value}`).not.toBeNull();
+    }
+    await type("s");
+    expect(note(), "the red note shows for one character").toBeNull();
   });
 
   it("shows a toast when the color and size analysis fails, and the search still shows products", async () => {

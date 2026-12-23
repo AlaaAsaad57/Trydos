@@ -80,6 +80,17 @@ export const localeSettings = {
     page.getByTestId("country-change-confirm"),
 };
 
+/** A link to one product, by its exact slug. `Sports-31` must not match
+ *  `Sports-312`, so the slug has to end there or be followed by a query. */
+const linkToProduct = (page: Page, slug: string): Locator =>
+  page.locator(
+    `a[href$="/products/${slug}"], a[href*="/products/${slug}?"]`,
+  );
+
+/** The AI mark: search by meaning found this product. */
+export const meaningMark = (card: Locator): Locator =>
+  card.getByTestId("found-by-meaning");
+
 export const search = {
   /** Opens the search. The input exists in the DOM before this is clicked, but
    *  renders `disabled` — so a spec that goes straight for the input waits
@@ -89,6 +100,46 @@ export const search = {
   // just as language-independent.
   input: (page: Page): Locator => page.locator("#search-element"),
   resultLink: (page: Page): Locator => page.getByTestId("product-result-link"),
+  /** The result row of one product. The box draws rows for its own page only,
+   *  so no hidden copy exists. */
+  resultRow: (page: Page, slug: string): Locator =>
+    search.resultLink(page).and(linkToProduct(page, slug)),
+  /** Everything under the input: history, results and buttons. It is drawn only
+   *  while the search is open. */
+  box: (page: Page): Locator => page.getByTestId("searchContainer"),
+  /** The X in the input: it empties the word, and closes an empty box. */
+  clearOrClose: (page: Page): Locator => page.getByTestId("SearchInputCloseIcon"),
+  /** The "Search" button **as a link**. While a search is loading, the same
+   *  hook is on a plain box that leads nowhere. */
+  submit: (page: Page): Locator =>
+    page.locator('a[data-pw="apply-filters-search"]'),
+  /** The "Search" button in both forms. */
+  submitAny: (page: Page): Locator => page.getByTestId("apply-filters-search"),
+  reset: (page: Page): Locator => page.getByTestId("reset-filters-search"),
+  /** The message "We could not read the color and size from your search…". It
+   *  is matched by its words, because every message uses the same hook. */
+  analyserMessage: (page: Page): Locator =>
+    page
+      .getByTestId("notification-text")
+      .filter({ hasText: "We could not read the color and size" }),
+  /** The red note "Search by meaning is not available now…". */
+  meaningNote: (page: Page): Locator =>
+    page.getByTestId("semanticSearchFellBack"),
+  /** One category chip. It carries its slug. */
+  categoryChip: (page: Page, slug: string): Locator =>
+    page.locator(`[data-pw="category-result"][data-id="${slug}"]`),
+  /** The chips the shopper picked, shown above the buttons. */
+  pickedChips: (page: Page): Locator => page.getByTestId("mainFilter"),
+  historyWord: (page: Page): Locator =>
+    page.getByTestId("search-history-option"),
+  historyWordRemove: (word: Locator): Locator =>
+    word.getByTestId("search-history-remove"),
+  /** Opens the full history list, where "Clear All" is. */
+  historyOpen: (page: Page): Locator => page.getByTestId("SearchHistoryIcon"),
+  historyRow: (page: Page): Locator => page.getByTestId("search-history-row"),
+  historyClear: (page: Page): Locator => page.getByTestId("clearAll"),
+  popularWord: (page: Page): Locator =>
+    page.getByTestId("search-trending-option"),
 };
 
 export const listing = {
@@ -103,6 +154,16 @@ export const listing = {
   cardLink: (page: Page): Locator =>
     page.locator('a[data-pw="product_link"][href*="/products/"]'),
   cardName: (page: Page): Locator => page.getByTestId("product-name"),
+  /** The visible card of one product. Visible only: after a move inside the app
+   *  the previous page stays in the document, hidden. */
+  cardOf: (page: Page, slug: string): Locator =>
+    listing
+      .cardLink(page)
+      .and(linkToProduct(page, slug))
+      .filter({ visible: true }),
+  /** The listing page's own search input. */
+  searchInput: (page: Page): Locator =>
+    page.locator("#filter-search").filter({ visible: true }),
   /** Every entry in the home page's category bar
    *  (`components/Home/CategoryNavMobile.tsx`). Each carries its slug in
    *  `data-id`.

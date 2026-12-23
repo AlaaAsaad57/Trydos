@@ -8,13 +8,25 @@ import {
   extractFilters,
   normalizeCustomProducts,
   buildAggregations,
-  getChildrenAndGrandchildren,
+  buildChildCategoryAggregations,
+  buildMeaningFirstSort,
   shapeSearchChips,
   sortColorsByFilteredColor,
   sortSyncColorImagesByFilteredColor,
 } from "services/elastic/helpers";
+import { errorSummary, publicAnalysis } from "services/elastic/errorSummary";
 import { catalog_index } from "services/elastic/INDEXES";
-import { semanticTextSearch } from "services/elastic/semanticTextSearch";
+import type { MeaningOutcome } from "services/elastic/meaningOutcome";
+import {
+  buildMeaningListQuery,
+  buildPhotoPickQuery,
+  cleanSearchText,
+  keptMeaningIds,
+  meaningOutcomeOfError,
+  putMatchedPhotoFirst,
+  searchTextVector,
+  TextVectorSkipped,
+} from "services/elastic/semanticTextSearch";
 import { LogServerError } from "utils/serverErrorReporter";
 // Full path, never a `utils/server` barrel — the barrel reaches the client
 // graph, and this module calls `next/headers`.
@@ -126,9 +138,8 @@ export async function GetSearchSuggestion({
     LogServerError({
       language,
       country,
-      error: error,
-      error_text: `Search suggestion ${error}`,
-      filters: JSON.stringify({ search_text }),
+      // Never the typed words, and never the raw error (it can quote them).
+      error: errorSummary(error),
       scenario: "Error In GetSearchSuggestion in serverRequest/Search",
     });
     // Suggestions are best-effort; never break typing.
@@ -136,285 +147,315 @@ export async function GetSearchSuggestion({
   }
 }
 
+/** What each card of the box needs. */
+const BOX_SOURCE = [
+  "id",
+  "status",
+  "seller_status",
+  "added_by",
+  "countries_iso",
+  "images",
+  "videos",
+  "thumbnail",
+  "flash_deal_status",
+  // "flash_deal_discount",
+  "offered_price",
+  "unit_price",
+  "country_offer_prices",
+  "extra_price_for_country",
+  "colors",
+  "text_colors",
+  "sync_color_images",
+  "discount",
+  "discount_type",
+  "redeem_discount_rate",
+  "current_stock",
+  "boutique_id",
+  // "available_size",
+  "category_ids",
+  "end_date",
+  "start_date",
+  "boutique.status",
+  "brand.status",
+  "brand.is_verified",
+  "categories.num_available_product",
+  "categories.status",
+  "categories.position",
+  "categories.id",
+  "categories.parent_id",
+  "categories.gender",
+  "categories.group_age",
+  "custom_brands.id",
+  "custom_brands.name",
+  "custom_brands.slug",
+  "custom_brands.icon",
+  "custom_brands.language_code",
+  "custom_boutiques.id",
+  "custom_boutiques.name",
+  "custom_boutiques.slug",
+  "custom_boutiques.banners",
+  "custom_boutiques.language_code",
+  "custom_categories.id",
+  "custom_categories.category_id",
+  "custom_categories.name",
+  "custom_categories.slug",
+  // "custom_categories.description",
+  // "custom_categories.bio",
+  "custom_categories.language_code",
+  "custom_categories.flat_photo_path",
+  "custom_categories.outline_photo_path",
+  "custom_categories.png_photo_path",
+  "custom_categories.fill_photo_path",
+  "custom_categories.banner_photo_path",
+  "custom_products.id",
+  "custom_products.product_id",
+  "custom_products.name",
+  "custom_products.slug",
+  "custom_products.status",
+  "custom_products.details",
+  "custom_products.language_code",
+  "custom_products.label_names",
+];
+
+/** One try of 1.5 s for each of the two extra searches by meaning. The client's
+ *  own limits (8 s, two more tries) are for the results query: the box must not
+ *  wait that long for something it can do without. */
+const MEANING_SEARCH_LIMITS = { requestTimeout: 1500, maxRetries: 0 };
+
+type MeaningList = {
+  vector: number[] | null;
+  /** The products close in meaning, nearest first. Empty: words only. */
+  ids: number[];
+  outcome: MeaningOutcome;
+};
+
+/** The products close in meaning to the shopper's text. Never throws: with no
+ *  list the box shows the word results, and `outcome` says why. */
+async function findMeaningList(
+  text: unknown,
+  country: string,
+  qaView: boolean,
+): Promise<MeaningList> {
+  const none = (outcome: MeaningOutcome): MeaningList => ({ vector: null, ids: [], outcome });
+  const clean = cleanSearchText(text);
+  if (!clean) return none("skipped-no-text");
+
+  let vector: number[];
+  try {
+    vector = await searchTextVector(clean);
+  } catch (error) {
+    // A skip is expected (a slow model, a failure less than 60 s ago).
+    if (!(error instanceof TextVectorSkipped)) {
+      LogServerError({
+        country,
+        error: errorSummary(error),
+        scenario: "GetSearchData: the search vector failed, words search only",
+      });
+    }
+    return none(meaningOutcomeOfError(error));
+  }
+
+  try {
+    const found: any = await client.search(
+      buildMeaningListQuery({ vector, country, qaView }) as any,
+      MEANING_SEARCH_LIMITS,
+    );
+    const ids = keptMeaningIds(found?.hits?.hits || []);
+    return { vector, ids, outcome: ids.length ? "used" : "used-none-close" };
+  } catch (error) {
+    LogServerError({
+      country,
+      error: errorSummary(error),
+      scenario: "GetSearchData: the meaning search failed, words search only",
+    });
+    return none("failed-search");
+  }
+}
+
+type AnalysedText = {
+  name?: string;
+  colors?: string[];
+  sizes?: string[];
+  isAnalyzed: any;
+};
+
+/** What the text analyser read in a search of two words or more. Never throws:
+ *  the search then runs on the shopper's own words. */
+async function analyseText(text: string | undefined): Promise<AnalysedText> {
+  if (!text || text.split(" ").length < 2) return { isAnalyzed: false };
+  const asList = (value: any): string[] | undefined =>
+    !value ? undefined : Array.isArray(value) ? value : [value];
+  try {
+    const found = await AnalyzeSearchText(text);
+    if (found?.error) {
+      // The analyser's own text: the short form of a plain text would be empty.
+      LogServerError({
+        scenario: "GetSearchData: the search analyser refused the text",
+        error: found.error,
+      });
+      return { isAnalyzed: publicAnalysis(found) };
+    }
+    return {
+      name: found?.name || undefined,
+      colors: asList(found?.color),
+      sizes: asList(found?.size),
+      isAnalyzed: publicAnalysis(found),
+    };
+  } catch (error) {
+    LogServerError({
+      scenario: "GetSearchData: the search analyser failed",
+      error: errorSummary(error),
+    });
+    return { isAnalyzed: publicAnalysis({ error }) };
+  }
+}
+
+/** The search box: one query for "matches the words OR is close in meaning", so
+ *  the cards, the total and every chip describe the same products, and the
+ *  listing page counts them the same way. */
 export async function GetSearchData({
   language,
   country,
   filters,
   noProducts,
   filters_offset,
-  semantic = false,
 }) {
-  // The "search by meaning" test switch in the search overlay
-  // (services/elastic/semanticTextSearch.ts). Any failure, or no result,
-  // falls back to the keyword search below with no error for the shopper
-  // (text-search-frontend-guide.md, section 7). No analyser call: the
-  // vector carries the colour words, and the photo pick shows the colour.
-  if (semantic && filters?.search_text) {
-    try {
-      const found = await semanticTextSearch({
-        text: filters.search_text,
-        language,
-        country,
-        filters,
-        filtersOffset: filters_offset,
-        qaView: await qaMode(),
-      });
-      if (found) {
-        return {
-          // The products near enough to the words, at most one page (`k`).
-          // So this is the number of cards, not of all matching products.
-          total_size: found.products.length,
-          // Each card shows the AI mark (components/products/MeaningBadge).
-          products: found.products.map((product) => ({
-            ...product,
-            found_by_meaning: true,
-          })),
-          related_categories: found.chips.related_categories,
-          brands: found.chips.brands,
-          boutiques: found.chips.boutiques,
-          categories: found.chips.categories,
-          isAnalyzed: false,
-          applied: filters,
-          searchMethod: "semantic",
-        };
-      }
-    } catch (error) {
-      LogServerError({
-        language,
-        country,
-        error: error,
-        error_text: `Semantic search ${error}`,
-        scenario: "GetSearchData: semantic search failed, keyword search used",
-      });
-    }
-  }
-
-  let isAnalyzed: any = false;
   try {
-    if (filters.search_text && filters.search_text?.split(" ")?.length > 1) {
-      let CleanSearchText = await AnalyzeSearchText(filters.search_text);
-      if (CleanSearchText?.error) {
-        LogServerError({
-          scenario: "GetSearchData: the search analyser refused the text",
-          error: CleanSearchText?.error || CleanSearchText?.message,
-        });
-        isAnalyzed = CleanSearchText?.error || CleanSearchText?.message;
-        throw new Error(CleanSearchText?.error || CleanSearchText?.message);
-      }
-      if (CleanSearchText?.name) {
-        filters = { ...filters, search_text: CleanSearchText?.name };
-      }
-      if (CleanSearchText?.color) {
-        let new_colors;
-        if (Array.isArray(CleanSearchText.color))
-          new_colors = CleanSearchText.color;
-        else {
-          new_colors = [CleanSearchText.color];
-        }
-        filters = {
-          ...filters,
-          colors: [...new Set([...(filters.colors || []), ...new_colors])],
-        };
-      }
-      if (CleanSearchText?.size) {
-        let new_sizes;
-        if (Array.isArray(CleanSearchText.size)) {
-          new_sizes = CleanSearchText.size;
-        } else {
-          new_sizes = [CleanSearchText.size];
-        }
-        filters = {
-          ...filters,
-          sizes: [...new Set([...(filters.sizes || []), ...new_sizes])],
-        };
-      }
-      isAnalyzed = CleanSearchText;
-    }
-  } catch (error) {
-    LogServerError({
-      language,
-      country,
-      error: error,
-      error_text: `Gemini Search Analyze ${error}`,
-      filters: JSON.stringify(filters),
-      scenario: "Error In GetSearchData in serverRequest/Search",
-    });
-    isAnalyzed?.length > 4 ? isAnalyzed : "failed to Analyze";
-  }
-
-  try {
-    const filtersSize = filters_offset * 10;
     // The one place in the app that may unfilter QA data, and only ever from
     // what the request proved — never from a literal. A literal `true` here
     // would show the QA shop to every customer who searched.
     //
-    // Only the **results** query takes it. The related-categories query below
-    // keeps the default, because its answer is a list of category names: a QA
-    // product must not put a category tab on a shopper's screen, and QA mode
-    // does not need one.
+    // The meaning list and the **results** query take it. The related-categories
+    // conditions below keep the default, because their answer is a list of
+    // category names: a QA product must not put a category tab on a shopper's
+    // screen, and QA mode does not need one.
     const qaView = await qaMode();
 
-    const baseConditions = buildBaseConditions(filters, country, qaView);
-    const { must: mustConditions, must_not: mustNotConditions } =
-      baseConditions;
+    const [analysed, meaning] = await Promise.all([
+      analyseText(filters.search_text),
+      findMeaningList(filters.search_text, country, qaView),
+    ]);
+    // The words part searches the analyser's name when it gave one. `applied`
+    // keeps the shopper's own input.
+    const queryFilters = { ...filters, search_text: analysed.name ?? filters.search_text };
 
-    const relatedBaseConditions = buildBaseConditions(
-      { ...filters, categories: [], related_categories: [] },
-      country,
-    );
-
-    // Build the main search query
-
-    const searchQuery = {
-      index: catalog_index,
-      _source: [
-        "id",
-        "status",
-        "seller_status",
-        "added_by",
-        "countries_iso",
-        "images",
-        "videos",
-        "thumbnail",
-        "flash_deal_status",
-        // "flash_deal_discount",
-        "offered_price",
-        "unit_price",
-        "country_offer_prices",
-        "extra_price_for_country",
-        "colors",
-        "text_colors",
-        "sync_color_images",
-        "discount",
-        "discount_type",
-        "redeem_discount_rate",
-        "current_stock",
-        "boutique_id",
-        // "available_size",
-        "category_ids",
-        "end_date",
-        "start_date",
-        "boutique.status",
-        "brand.status",
-        "brand.is_verified",
-        "categories.num_available_product",
-        "categories.status",
-        "categories.position",
-        "categories.id",
-        "categories.parent_id",
-        "categories.gender",
-        "categories.group_age",
-        "custom_brands.id",
-        "custom_brands.name",
-        "custom_brands.slug",
-        "custom_brands.icon",
-        "custom_brands.language_code",
-        "custom_boutiques.id",
-        "custom_boutiques.name",
-        "custom_boutiques.slug",
-        "custom_boutiques.banners",
-        "custom_boutiques.language_code",
-        "custom_categories.id",
-        "custom_categories.category_id",
-        "custom_categories.name",
-        "custom_categories.slug",
-        // "custom_categories.description",
-        // "custom_categories.bio",
-        "custom_categories.language_code",
-        "custom_categories.flat_photo_path",
-        "custom_categories.outline_photo_path",
-        "custom_categories.png_photo_path",
-        "custom_categories.fill_photo_path",
-        "custom_categories.banner_photo_path",
-        "custom_products.id",
-        "custom_products.product_id",
-        "custom_products.name",
-        "custom_products.slug",
-        "custom_products.status",
-        "custom_products.details",
-        "custom_products.language_code",
-        "custom_products.label_names",
-      ],
-      track_scores: true,
-      track_total_hits: true,
-      size: 20,
-      query: {
-        bool: {
-          must: mustConditions,
-          must_not: mustNotConditions,
+    const buildQuery = (meaningIds: number[]) => {
+      // The analyser's colour and size narrow the words part only: a product
+      // close in meaning may have no stored colour.
+      const textMatch = { colors: analysed.colors, sizes: analysed.sizes, meaningIds };
+      const { must, must_not, query } = buildBaseConditions(queryFilters, country, qaView, textMatch);
+      const related = buildBaseConditions(
+        { ...queryFilters, categories: [], related_categories: [] },
+        country,
+        false,
+        textMatch,
+      );
+      return {
+        index: catalog_index,
+        _source: BOX_SOURCE,
+        track_scores: true,
+        track_total_hits: true,
+        query,
+        // "Load More" and the first open read the chips only.
+        ...(noProducts ? { size: 0 } : { size: 20, sort: buildMeaningFirstSort(meaningIds) }),
+        aggs: {
+          ...buildAggregations(
+            must,
+            must_not,
+            language,
+            filters_offset * 10,
+            related.must,
+            related.must_not,
+          ),
+          // The sub-category chips ride in the same query, as on the listing.
+          child_categories: {
+            filter: { bool: { must, must_not } },
+            aggs: buildChildCategoryAggregations(language),
+          },
         },
-      },
-      sort: [{ _score: { order: "desc" } }, { id: { order: "asc" } }],
-      aggs: buildAggregations(
-        mustConditions,
-        mustNotConditions,
-        language,
-        filtersSize,
-        relatedBaseConditions.must,
-        relatedBaseConditions.must_not,
-      ),
+      };
     };
 
-    // Execute search with pagination
-    const customProducts: any[] = [];
+    let { ids: meaningIds, outcome } = meaning;
+    let response: any;
+    try {
+      response = await client.search(buildQuery(meaningIds) as any);
+    } catch (error) {
+      // Only when the index refused this query, and only once. A slow or busy
+      // index gets no second query: it would double the wait and the load.
+      const status = (error as any)?.meta?.statusCode;
+      if (!meaningIds.length || (status !== 400 && status !== 500)) throw error;
+      LogServerError({
+        language,
+        country,
+        error: errorSummary(error),
+        scenario: "GetSearchData: the joined query was refused, words search only",
+      });
+      meaningIds = [];
+      outcome = "failed-search";
+      response = await client.search(buildQuery(meaningIds) as any);
+    }
 
-    let response;
+    const customProducts = (response.hits?.hits || []).map((hit: any) => hit._source);
+    const productsWithFilters: any = extractFilters(customProducts, language, false, country);
 
-    response = await client.search(searchQuery);
-    const hits = response.hits.hits as any[];
-    let total_size = response.hits?.total?.value;
-    hits?.forEach((hit: any) => {
-      customProducts.push(hit._source);
-    });
-
-    // Process aggregations
-
-    const productsWithFilters: any = extractFilters(
-      customProducts,
-      language,
-      false,
-      country,
-    );
-
-    if (filters.colors?.length) {
+    // The colour rule first (the shopper's chips, then the analyser's colours).
+    // The photo nearest in meaning then goes before it, but never against a
+    // colour chip, as on the listing.
+    const colours = {
+      ...filters,
+      colors: [...new Set([...(filters.colors || []), ...(analysed.colors || [])])] as string[],
+    };
+    if (colours.colors.length) {
       productsWithFilters.custom_products = sortSyncColorImagesByFilteredColor(
         productsWithFilters.custom_products,
-        filters,
+        colours,
       );
-      sortColorsByFilteredColor(productsWithFilters.custom_products, filters);
+      sortColorsByFilteredColor(productsWithFilters.custom_products, colours);
     }
-    // Normalize products
+    const pageIds = customProducts
+      .map((product: any) => Number(product?.id))
+      .filter((id: number) => Number.isFinite(id));
+    let photoHits: any[] = [];
+    if (meaning.vector && meaningIds.length && pageIds.length && !filters.colors?.length) {
+      try {
+        const photos: any = await client.search(
+          buildPhotoPickQuery(meaning.vector, pageIds) as any,
+          MEANING_SEARCH_LIMITS,
+        );
+        photoHits = photos?.hits?.hits || [];
+      } catch (error) {
+        // The products stay; each card keeps its first photo.
+        LogServerError({
+          language,
+          country,
+          error: errorSummary(error),
+          scenario: "GetSearchData: the photo pick failed, first photos kept",
+        });
+      }
+    }
+    if (photoHits.length) {
+      productsWithFilters.custom_products = putMatchedPhotoFirst(
+        productsWithFilters.custom_products,
+        photoHits,
+      );
+    }
     const normalizedProducts = normalizeCustomProducts(productsWithFilters);
-    const aggregations = response.aggregations?.filtered_results || {};
-    const relatedAggregations =
-      response.aggregations?.global_related_scope?.related_filtered_results ||
-      {};
-    // Process filters
-    let CategoriesIds = (
-      aggregations as any
-    ).top_categories?.filtered_categories?.categories_by_id?.buckets.map(
-      (s) => s?.category_details.hits.hits[0]._source.category_id,
-    );
-    let categories_childs = await getChildrenAndGrandchildren(
-      client,
-      catalog_index,
-      CategoriesIds,
-      language,
-      country,
-      filters,
-    );
 
     // The same chip rules as photo search (services/elastic/similarProducts.ts).
     const chips = shapeSearchChips({
-      aggregations,
-      childAggregations: categories_childs,
-      relatedAggregations,
+      aggregations: response.aggregations?.filtered_results || {},
+      childAggregations: response.aggregations?.child_categories || {},
+      relatedAggregations:
+        response.aggregations?.global_related_scope?.related_filtered_results || {},
       selectedCategories: filters?.categories,
       filtersOffset: filters_offset,
     });
+    const closeInMeaning = new Set(meaningIds.map(String));
     return {
-      total_size: total_size,
-      products: normalizedProducts?.custom_products?.map((s) => ({
+      total_size: response.hits?.total?.value,
+      products: normalizedProducts?.custom_products?.map((s: any) => ({
+        product_id: s.product_id,
         categroy: s.category,
         name: s.name,
         slug: s.slug,
@@ -423,28 +464,29 @@ export async function GetSearchData({
         price: s.price,
         offer_price: s.offer_price,
         brand: s.brand,
+        // The AI mark on the card (components/products/MeaningBadge).
+        ...(closeInMeaning.has(String(s.product_id)) ? { found_by_meaning: true } : {}),
       })),
       related_categories: chips.related_categories,
       brands: chips.brands,
       boutiques: chips.boutiques,
       categories: chips.categories,
-      isAnalyzed: isAnalyzed,
+      isAnalyzed: analysed.isAnalyzed,
       applied: filters,
-      searchMethod: "keyword",
+      /** Meaning or a colour picked the photos, so a card opens on its photo's
+       *  colour. */
+      colorSearched: photoHits.length > 0 || colours.colors.length > 0,
+      /** What search by meaning did (services/elastic/meaningOutcome.ts). */
+      meaning: outcome,
     };
   } catch (error) {
     LogServerError({
       language,
       country,
-      error: error,
-      error_text: `Gemini Search Analyze ${error}`,
-      filters: JSON.stringify(filters),
+      error: errorSummary(error),
       scenario: "Error In GetSearchData in serverRequest/Search",
     });
-    throw new Error(
-      `Search failed: ${
-        error instanceof Error ? error.message : "Unknown error"
-      }`,
-    );
+    // One fixed sentence: the index's own message must not reach the browser.
+    throw new Error("Search failed");
   }
 }
