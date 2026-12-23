@@ -1468,6 +1468,106 @@ describe("search by meaning on the listing", () => {
     ).not.toContain("zqx");
   });
 
+  describe("the outcome handed to `onMeaning` (the x-search-meaning header)", () => {
+    /** One search with chips, and the values it reported. */
+    const outcomeOf = async (search_text: string | undefined, over: Record<string, any> = {}) => {
+      const { getProductsAndFiltersFromElastic } = await load();
+      const told: string[] = [];
+      await getProductsAndFiltersFromElastic({
+        filters: search_text === undefined ? {} : { search_text },
+        onMeaning: (value) => told.push(value),
+        ...over,
+      });
+      return told;
+    };
+    /** A listing answer that says how many products of the meaning list it holds. */
+    const listingWithMatches = (doc_count: number) => {
+      const reply: any = facetReply();
+      reply.aggregations.meaning_matches = { doc_count };
+      return reply;
+    };
+
+    it("reports what the meaning step did", async () => {
+      embed.mockResolvedValue(VECTOR);
+      answers["meaning-knn"] = knnReply([21]);
+      answers.listing = listingWithMatches(1);
+      expect(await outcomeOf("shirt"), "products by meaning are in the answer, but it did not say 'used'").toEqual(["used"]);
+      expect(sent.listing.aggs.meaning_matches, "the proof of 'used' does not count the meaning list").toEqual({
+        filter: { terms: { id: [21] } },
+      });
+
+      answers.listing = listingWithMatches(0);
+      expect(await outcomeOf("shirt"), "the filters removed every product found by meaning, but it said 'used'").toEqual([
+        "used-none-close",
+      ]);
+
+      answers["meaning-knn"] = { hits: { hits: [] } };
+      expect(await outcomeOf("shirt"), "an empty meaning list was not 'used-none-close'").toEqual(["used-none-close"]);
+
+      answers["meaning-knn"] = new Error("illegal_argument_exception");
+      expect(await outcomeOf("shirt"), "a failed meaning search (search backend) was not 'failed-search'").toEqual([
+        "failed-search",
+      ]);
+
+      embed.mockRejectedValue(Object.assign(new Error("busy"), { kind: "quota" }));
+      expect(await outcomeOf("a hat"), "a busy AI model (429) was not 'skipped-quota'").toEqual(["skipped-quota"]);
+      expect(await outcomeOf("a hat"), "a repeat after a 429 was not 'skipped-recent-quota'").toEqual([
+        "skipped-recent-quota",
+      ]);
+
+      rateLimit.mockImplementation(async () => ({ allowed: true, remaining: 20, ttl: 0 }));
+      expect(await outcomeOf("a coat"), "a limiter that is down was not 'skipped-limiter-down'").toEqual([
+        "skipped-limiter-down",
+      ]);
+    });
+
+    it("no text, or 1 character, gives skipped-no-text", async () => {
+      answers.listing = facetReply();
+      expect(await outcomeOf(undefined), "a request with no text gave another value").toEqual(["skipped-no-text"]);
+      expect(await outcomeOf("x"), "a 1-character text gave another value").toEqual(["skipped-no-text"]);
+    });
+
+    it("a request with no onMeaning gets no extra count", async () => {
+      embed.mockResolvedValue(VECTOR);
+      answers["meaning-knn"] = knnReply([21]);
+      answers.listing = facetReply();
+      await outcomeOf("shirt", { onMeaning: undefined });
+      expect(sent.listing.aggs.meaning_matches, "a web listing request pays for a count nobody reads").toBeUndefined();
+    });
+
+    it("a failed search reports nothing, so the route keeps its own start value", async () => {
+      embed.mockResolvedValue(VECTOR);
+      answers["meaning-knn"] = knnReply([21]);
+      answers.listing = new Error("down");
+      const { getProductsAndFiltersFromElastic } = await load();
+      const onMeaning = vi.fn();
+      await getProductsAndFiltersFromElastic({ filters: { search_text: "shirt" }, onMeaning }).catch(() => undefined);
+      expect(onMeaning, "a search that failed said what meaning did").not.toHaveBeenCalled();
+    });
+  });
+
+  it("isAnalyzed names no model and holds no raw error", async () => {
+    answers.listing = gridReply();
+    const { getProductsAndFiltersFromElastic } = await load();
+    const analysedAs = async (reply: any, params: any = {}) => {
+      analyze.mockResolvedValueOnce(reply);
+      const result = await getProductsAndFiltersFromElastic({ filters: { search_text: "a red shirt" }, noFilters: true, ...params });
+      return result.isAnalyzed;
+    };
+
+    expect(await analysedAs({ name: "shirt", color: ["#ff0000"], model: "some-model", analyzeTime: 3 }), "the later-page answer names the AI model").toEqual({
+      name: "shirt",
+      color: ["#ff0000"],
+    });
+    expect(await analysedAs({ error: "Some AI: 500 raw" }), "the later-page answer holds the raw AI error").toBe(
+      "The text could not be analysed.",
+    );
+    answers.listing = facetReply();
+    expect(await analysedAs({ name: "shirt", model: "some-model" }, { noFilters: false }), "the answer with chips names the AI model").toEqual({
+      name: "shirt",
+    });
+  });
+
   it("AC-16 a failed photo pick keeps the same products", async () => {
     embed.mockResolvedValue(VECTOR);
     answers["meaning-knn"] = knnReply([11]);
@@ -1619,6 +1719,23 @@ describe("with snapshot paging and the price facet switched on", () => {
       '"terms":{"id":[22]}',
     );
     expect(result.pit_id, "the reopened snapshot id was not handed back").toBe("pit-new");
+  });
+
+  it("after a reopen, the reported outcome comes from the rerun", async () => {
+    embed.mockResolvedValue(VECTOR);
+    answers["meaning-knn"] = inTurn(knnReply([21]), new Error("illegal_argument_exception"));
+    answers[PIT_SEARCH] = inTurn(snapshotMissing(), facetReply([], 0));
+    esOpenPit.mockResolvedValueOnce({ id: "pit-new" });
+    const onMeaning = vi.fn();
+
+    await unit.getProductsAndFiltersFromElastic({
+      usePit: true,
+      pit_id: "pit-old",
+      filters: { search_text: "dress" },
+      onMeaning,
+    });
+
+    expect(onMeaning.mock.calls, "the value is not the one of the run that made the answer").toEqual([["failed-search"]]);
   });
 
   it("after one reopen, a second failure is not retried", async () => {

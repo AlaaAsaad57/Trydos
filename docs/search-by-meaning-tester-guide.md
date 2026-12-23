@@ -53,7 +53,7 @@ The AI mark shows which products the meaning search found.
 | Where | What you see |
 |---|---|
 | Listing card (main listing, featured, flash deals) | A sparkle icon in a small white circle, on the top corner of the photo. The corner is **top-left** in `en` and `tr`, and **top-right** in `ar` and `ku`. |
-| Search box list (switch **Search by meaning (test)** on) | The same sparkle icon, smaller, right after the product name. |
+| Search box list | The same sparkle icon, smaller, right after the product name. |
 
 The mark has a label. You see the label when you hold the mouse over the
 icon (desktop only). A screen reader also reads it. A phone shows no label.
@@ -254,23 +254,24 @@ that finds nothing more than the words search.
 **Expected:** the page looks and works exactly as before. No card has the
 AI mark.
 
-### SBM-16 — The search box test switch
+### SBM-16 — The search box shows meaning matches first
 
-The search box still has its own switch: **Search by meaning (test)**.
+The old switch **Search by meaning (test)** is gone. The box always uses both
+searches.
 
-1. Open the search box. Turn on **Search by meaning (test)**.
+1. Open the search box. Check that there is no switch.
 2. Type `فستان احمر`.
-3. Turn the switch off. Look at the results again.
+3. Look at the rows from top to bottom.
+4. Type one letter only, for example `d`.
 
 **Expected:**
-- Switch on: the list in the search box uses the meaning search. Every row
-  has the AI mark after the product name.
-- Switch off: the list in the search box uses words only. No row has the AI
-  mark.
+- Rows with the AI mark come first. Rows without the mark come after them.
+- No product shows twice.
 - If the meaning search is not available, a red line shows:
   `Search by meaning is not available now. Showing word search results.`
-- The switch changes **only** the list inside the search box. The listing page
-  always uses the new search, with the switch on or off.
+  The rows are then word matches, and no row has the AI mark.
+- With one letter, no row has the AI mark and no red line shows.
+- The listing page has another order: there, word matches come first.
 
 ### SBM-17 — Speed
 
@@ -338,10 +339,10 @@ Do not report these as bugs. Report them only if the test lead asks.
 - **Arabic dialect words and Arabic in Latin letters** (for example
   "fustan") are not tested yet. Test them and write down what you see, but
   they are not failures.
-- **The total in the search box can differ from the listing page.** With the
-  test switch off, the **Search** button in the search box counts words
-  matches only. The listing page also counts meaning matches. So the page can
-  show more products than the button said.
+- **The total in the search box can differ from the listing page, but rarely.**
+  Both count words and meaning matches the same way. They differ when the
+  meaning search fails for one of them, or when a product changes between the
+  two.
 - **Rare: the meaning list can change between pages.** If the meaning search
   fails on one page (a timeout), that page shows words matches only. The next
   page can have meaning matches again. You see this only when Gemini or the

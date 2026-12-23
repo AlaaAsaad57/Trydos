@@ -46,8 +46,8 @@ export type SearchResultsState = {
   products: any[];
   total_size: number;
   related_categories: any[];
-  /** The search read a color from the words ("red dress"). GetSearchData then
-   *  puts that color first in each product, so a text result opens on it. */
+  /** Meaning, or a color in the words ("red dress"), picked each card's photo.
+   *  The product page then opens on that photo's color. */
   colorSearched: boolean;
 };
 
@@ -104,6 +104,9 @@ export function useSearch({
     if (value.length > 0) setPhotoResults(null);
   }, [value]);
   const [results, setResults] = useState<SearchResultsState>(EMPTY_RESULTS);
+  // What search by meaning did for the last results
+  // (services/elastic/meaningOutcome.ts). It decides on the red note.
+  const [meaning, setMeaning] = useState<string>("skipped-no-text");
   const [appliedFilters, setAppliedFilters] = useState<AppliedSearchFilters>({
     categories: [],
     brands: [],
@@ -239,8 +242,9 @@ export function useSearch({
             products: isInitial ? [] : res.products || [],
             total_size: res.total_size,
             related_categories: res.related_categories || [],
-            colorSearched: (res.applied?.colors?.length ?? 0) > 0,
+            colorSearched: res.colorSearched ?? false,
           });
+          setMeaning(res.meaning ?? "skipped-no-text");
           setHasMore({
             brands: (res.brands?.length || 0) >= 10,
             categories: (res.categories?.length || 0) >= 10,
@@ -431,6 +435,7 @@ export function useSearch({
     setValue,
     loading: inPhotoMode ? photoLoading : loading,
     results,
+    meaning,
     chips,
     photoResults,
     photoLoading,

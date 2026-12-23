@@ -217,4 +217,53 @@ describe("AppSearch (the search page /[lang]/search)", () => {
     expect(box, "the results body is missing from the search page").not.toBeNull();
     expect(box.style.position, "the results body is not in the page's flow").toBe("relative");
   });
+
+  /** Types a word and waits until its search has answered. */
+  const search = async (word: string) => {
+    fireEvent.change(input(), { target: { value: word } });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(600);
+    });
+  };
+
+  it("shows the red note only when search by meaning could not run", async () => {
+    vi.useFakeTimers();
+    try {
+      await open();
+      const note = () => document.querySelector('[data-pw="semanticSearchFellBack"]');
+      for (const [index, meaning] of ["used", "used-none-close", "skipped-no-text"].entries()) {
+        GetSearchData.mockResolvedValue({ ...empty, meaning });
+        await search(`dress ${index}`);
+        expect(note(), `the red note shows for ${meaning}`).toBeNull();
+      }
+      for (const [index, meaning] of ["skipped-quota", "failed-search"].entries()) {
+        GetSearchData.mockResolvedValue({ ...empty, meaning });
+        await search(`shoe ${index}`);
+        expect(note(), `no red note for ${meaning}`).not.toBeNull();
+      }
+      await search("s");
+      expect(note(), "the red note shows for one character").toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("opens a product on its photo's colour only when the search picked the photo", async () => {
+    const link = () =>
+      document.querySelector('[data-pw="product-result-link"]')?.getAttribute("href") ?? "no product link";
+    const products = [{ product_id: 3, name: "Red dress", slug: "red-dress", color: "Red" }];
+    vi.useFakeTimers();
+    try {
+      await open();
+      // No `applied.colors`: meaning picked the photo, not a colour word.
+      GetSearchData.mockResolvedValue({ ...empty, products, total_size: 1, applied: {}, colorSearched: true });
+      await search("party dress");
+      expect(link(), "the product does not open on the photo's colour").toContain("color=");
+      GetSearchData.mockResolvedValue({ ...empty, products, total_size: 1, applied: {}, colorSearched: false });
+      await search("dress");
+      expect(link(), "a search that picked no photo must open on the product's first colour").not.toContain("color=");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

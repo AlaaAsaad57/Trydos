@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getProductsAndFiltersFromElastic } from "services/elastic/elasticSearch";
 import { GetSearchSuggestion } from "serverRequests/Search";
+import {
+  MEANING_HEADER,
+  meaningBeforeAnswer,
+  type MeaningOutcome,
+} from "services/elastic/meaningOutcome";
 import { LogServerError } from "utils/serverErrorReporter";
 
 export async function GET(req: NextRequest) {
@@ -15,6 +20,7 @@ export async function GET(req: NextRequest) {
     return new NextResponse(null, { status: 204, headers });
   }
   const filters: any = {};
+  let meaning: MeaningOutcome = "skipped-no-text";
   try {
     const country = req.headers.get("country")?.trim() || "sy";
     let language = req.headers.get("language")?.trim();
@@ -81,6 +87,10 @@ export async function GET(req: NextRequest) {
       // Mobile parity: same `?sort=` keys as web; undefined ⇒ relevance default.
       sort: searchParams.get("sort") || undefined,
       fullSource: true,
+      // What search by meaning did, for the `x-search-meaning` header.
+      onMeaning: (outcome: MeaningOutcome) => {
+        meaning = outcome;
+      },
       // ── Point-in-Time pagination (ADR-009) ────────────────────────────
       // Opt-in per request so the mobile rollout is independent of web: the
       // app sends `use_pit=true` to page a browsing session against one frozen
@@ -111,10 +121,9 @@ export async function GET(req: NextRequest) {
       {  data: result,
          appliedFilters: filters,
           suggestion: suggestionRes.suggestion },
-      { headers },
+      { headers: { ...headers, [MEANING_HEADER]: meaning } },
     );
   } catch (error: any) {
-    let errorDesc = JSON.stringify(filters);
     LogServerError({
       error,
       type: "search products api route",
@@ -125,12 +134,14 @@ export async function GET(req: NextRequest) {
     });
     return NextResponse.json(
       {
-        error: `${
-          error.message || "error in getting products from elastic"
-        }----${errorDesc}`,
+        // One neutral sentence: the full error is in the server log only.
+        error: "Search is not available now.",
         appliedFilters: filters,
       },
-      { status: 500, headers },
+      {
+        status: 500,
+        headers: { ...headers, [MEANING_HEADER]: meaningBeforeAnswer(filters.search_text) },
+      },
     );
   }
 }

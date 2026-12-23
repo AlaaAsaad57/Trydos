@@ -52,6 +52,23 @@ describe("SearchHistory", () => {
     expect(setOptions, "removing a word also searched it").not.toHaveBeenCalled();
   });
 
+  it("the remove icon and each full-list row have a test label", async () => {
+    const deleteOption = vi.fn();
+    const { container } = await renderWithProviders(
+      <SearchHistory options={["shoes", "bags"]} setOptions={() => {}} deleteOption={deleteOption} clearOptions={() => {}} />,
+    );
+    const inRow = container.querySelector('[data-pw="search-history-option"] [data-pw="search-history-remove"]');
+    expect(inRow, "the X on a word has no test label").not.toBeNull();
+    fireEvent.click(inRow!);
+    expect(deleteOption, "the labelled X does not remove its word").toHaveBeenCalledWith("shoes");
+
+    openMenu();
+    const rows = [...container.querySelectorAll('[data-pw="search-history-row"]')];
+    expect(rows.map((row) => row.textContent?.trim()), "the rows of the full list have no test label").toEqual(["shoes", "bags"]);
+    fireEvent.click(rows[1].querySelector('[data-pw="search-history-row-remove"]')!);
+    expect(deleteOption, "the labelled X of a full-list row does not remove its word").toHaveBeenLastCalledWith("bags");
+  });
+
   it("drags the row sideways with the mouse", async () => {
     const { container } = await renderWithProviders(
       <SearchHistory options={["shoes"]} setOptions={() => {}} deleteOption={() => {}} clearOptions={() => {}} />,

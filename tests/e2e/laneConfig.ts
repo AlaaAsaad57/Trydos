@@ -112,6 +112,9 @@ export const SOLO_LANE = [
   // The new bottom bar on the real pages. One throwaway guest per case, and
   // every case runs closed: it only moves between pages and writes nothing.
   "shell.scripted.spec.ts",
+  // New guests only. It writes to the search log, and every row is marked as a
+  // test search (`SEARCH_LOG_TEST_MARK` in harness/server.ts).
+  "search.live.spec.ts",
 ];
 
 /** How many workers a lane may use.

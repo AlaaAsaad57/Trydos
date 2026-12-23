@@ -5,6 +5,7 @@ import Image from "next/image";
 import { useParams } from "next/navigation";
 import { getConfiguredImage, translateFunction } from "utils/functions";
 import { buildParamsFromFilters, GetImageUrl } from "utils/tinyUtils";
+import { isMeaningUnavailable } from "services/elastic/meaningOutcome";
 import Spinner from "components/global/Spinner";
 import HortiznalScrollBar from "components/global/HortiznalScrollBar";
 import NextLink from "components/global/NextLink";
@@ -36,6 +37,7 @@ export const SearchContainer = ({
   photoResults = null,
   photoLoading = false,
   clearPhotoResults = () => {},
+  meaning = "skipped-no-text",
   products,
   colorSearched = false,
   brands,
@@ -168,6 +170,23 @@ export const SearchContainer = ({
         className="search-results-container flex-col  overflow-y-scroll pb-[115px]"
         data-pw="searchResults_body"
       >
+        {/* Search by meaning could not run: these are word results only. */}
+        {!photoResults &&
+          !loading &&
+          value.trim().length >= 2 &&
+          isMeaningUnavailable(meaning) && (
+            <div
+              className={`flex-row items-center px-2 pb-2 text-[13px] text-[#f85555] ${
+                isRtl ? "flex-row-reverse" : ""
+              }`}
+              data-pw="semanticSearchFellBack"
+            >
+              {translateFunction(
+                "Search by meaning is not available now. Showing word search results.",
+                language,
+              )}
+            </div>
+          )}
         {/* Photo search: products whose photos look like the shopper's */}
         {value.length === 0 && photoResults && (
           <div

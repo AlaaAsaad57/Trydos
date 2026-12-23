@@ -12,7 +12,7 @@
 //   5. A case that can fail is a separate `attempt*` function returning an
 //      outcome, not a flag on the happy one.
 
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 import { LIVE_ORIGIN } from "../harness/env";
 import { openPage } from "../harness/pageOpen";
@@ -393,15 +393,8 @@ export const gotoAbout = async (
   await expect(shell.tab(page, "home")).toBeVisible();
 };
 
-/** Type a term into the storefront search and wait for results.
- *
- *  Returns how many result links came back. Zero is a legitimate answer for a
- *  term staging has nothing for — the caller decides whether that is a failure,
- *  because that judgement belongs to the spec and not here. */
-export const searchFor = async (
-  page: Page,
-  options: { term: string },
-): Promise<{ results: number }> => {
+/** Open the storefront search box, and return its input ready for typing. */
+export const openSearchBox = async (page: Page): Promise<Locator> => {
   // Search opens rather than sitting there ready. The input is in the DOM from
   // the start but renders `disabled`; clicking the icon is what sets
   // `searchEnabled` (components/Home/Search/SearchIcon.tsx). Going straight for
@@ -446,6 +439,19 @@ export const searchFor = async (
     )
     .toBe(true);
 
+  return input;
+};
+
+/** Type a term into the storefront search and wait for results.
+ *
+ *  Returns how many result links came back. Zero is a legitimate answer for a
+ *  term staging has nothing for — the caller decides whether that is a failure,
+ *  because that judgement belongs to the spec and not here. */
+export const searchFor = async (
+  page: Page,
+  options: { term: string },
+): Promise<{ results: number }> => {
+  const input = await openSearchBox(page);
   await input.fill(options.term);
 
   // The result list is debounced and fetched, so the first link appearing is the

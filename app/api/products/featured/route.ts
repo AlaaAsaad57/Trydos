@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getProductsAndFiltersFromElastic } from "services/elastic/elasticSearch";
+import {
+  MEANING_HEADER,
+  meaningBeforeAnswer,
+  type MeaningOutcome,
+} from "services/elastic/meaningOutcome";
 import { LogServerError } from "utils/serverErrorReporter";
 
 export async function GET(req: NextRequest) {
@@ -14,6 +19,7 @@ export async function GET(req: NextRequest) {
     return new NextResponse(null, { status: 204, headers });
   }
   const filters: any = {};
+  let meaning: MeaningOutcome = "skipped-no-text";
   try {
     const country = req.headers.get("country")?.trim() || "sy";
     let language = req.headers.get("language")?.trim();
@@ -67,15 +73,18 @@ export async function GET(req: NextRequest) {
       country,
       language_code: language,
       fullSource: true,
+      // What search by meaning did, for the `x-search-meaning` header.
+      onMeaning: (outcome: MeaningOutcome) => {
+        meaning = outcome;
+      },
     };
     const result = await getProductsAndFiltersFromElastic(params);
 
     return NextResponse.json(
       { data: result, appliedFilters: filters },
-      { headers },
+      { headers: { ...headers, [MEANING_HEADER]: meaning } },
     );
   } catch (error: any) {
-    let errorDesc = JSON.stringify(filters);
     LogServerError({
       error,
       type: "get featured products api route",
@@ -86,12 +95,14 @@ export async function GET(req: NextRequest) {
     });
     return NextResponse.json(
       {
-        error: `${
-          error.message || "error getting featured product data from elestic"
-        }----${errorDesc}`,
+        // One neutral sentence: the full error is in the server log only.
+        error: "Search is not available now.",
         appliedFilters: filters,
       },
-      { status: 500, headers },
+      {
+        status: 500,
+        headers: { ...headers, [MEANING_HEADER]: meaningBeforeAnswer(filters.search_text) },
+      },
     );
   }
 }
