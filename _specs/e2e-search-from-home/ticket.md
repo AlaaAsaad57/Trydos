@@ -13,7 +13,7 @@ created_at: 2026-12-21
 updated_at: 2026-12-23
 links:
   clickup: ""
-  github: ""
+  github: "https://github.com/AlaaAsaad57/Trydos/pull/158"
 ---
 
 # Ticket Record — e2e-search-from-home
