@@ -47,6 +47,7 @@ import {
   recommendation_cold_index,
   recommendation_index,
 } from "services/elastic/INDEXES";
+import { qaShopMustNot } from "services/elastic/qaFilter";
 
 vi.setConfig({ testTimeout: 5000, hookTimeout: 5000 });
 
@@ -115,8 +116,12 @@ let order: string[] = [];
  * like the children query. These are the fields that really separate them.
  */
 function markerOf(query: any): string {
-  // The two kNN requests of search by meaning. Checked before the index rule,
-  // because a kNN inside a snapshot carries no index.
+  // The requests of search by meaning. Checked before the index rule, because
+  // a request inside a snapshot carries no index. The sample request is the
+  // only one with a random order; the sample kNN is the text kNN that runs
+  // over a fixed id list.
+  if (query?.query?.function_score?.random_score) return "sample-ids";
+  if (query?.knn?.field === "text_vectors.vector" && query?.knn?.filter?.terms?.id) return "sample-knn";
   if (query?.knn?.field === "text_vectors.vector") return "meaning-knn";
   if (query?.knn?.field === "color_image_vectors.vector") return "photo-pick";
   const index = query?.index;
@@ -232,11 +237,43 @@ const load = async () => await import("services/elastic/elasticSearch");
 /** A search vector (the model's answer). */
 const VECTOR = Array.from({ length: 768 }, (_, i) => (i === 0 ? 1 : 0));
 
-/** The meaning kNN's answer (search backend): fewer than 20 hits, so the
+/** The meaning kNN's answer (search backend), in the id-only form: the id
+ *  comes in `fields.id` and there is no `_id`. Fewer than 20 hits, so the
  *  noise floor keeps all of them. */
 const knnReply = (ids: number[]) => ({
-  hits: { hits: ids.map((id, i) => ({ _id: String(id), _score: 0.95 - i * 0.001 })) },
+  hits: { hits: ids.map((id, i) => ({ fields: { id: [id] }, _score: 0.95 - i * 0.001 })) },
 });
+
+/** An id-only hit with a cosine. A cosine field's `_score` is (1 + cosine) / 2. */
+const cosineHit = (id: number, cosine: number) => ({ fields: { id: [id] }, _score: (1 + cosine) / 2 });
+/** The products a big shop has close to the search: ids 400 … 429. */
+const CLOSE_IDS = Array.from({ length: 30 }, (_, i) => 400 + i);
+/** 25 products far from the search (cosine near 0.63): ids 600 … 624. */
+const farHits = () => Array.from({ length: 25 }, (_, i) => cosineHit(600 + i, 0.632 - 0.0001 * i));
+/** A full meaning kNN answer (search backend): the 30 close products
+ *  (cosine 0.81 … 0.781), then the 25 far ones. */
+const fullKnnReply = () => ({
+  hits: { hits: [...CLOSE_IDS.map((id, i) => cosineHit(id, 0.81 - 0.001 * i)), ...farHits()] },
+});
+/** The sample request's answer (search backend): `count` sample ids. */
+const sampleIdsReply = (count: number) => ({
+  hits: { hits: Array.from({ length: count }, (_, i) => ({ fields: { id: [5000 + i] } })) },
+});
+/** The sample kNN's answer (search backend) for a sample of `count`: its
+ *  closest fifth, ending at `lastCosine`, which is the noise floor. */
+const sampleKnnReply = (count: number, lastCosine = 0.63) => {
+  const asked = Math.ceil(count / 5);
+  return {
+    hits: {
+      hits: Array.from({ length: asked }, (_, i) => cosineHit(9000 + i, i === asked - 1 ? lastCosine : 0.7)),
+    },
+  };
+};
+/** The `terms` text the listing query holds for a meaning list. */
+const termsTextOf = (ids: number[]) => `"terms":{"id":[${ids.join(",")}]}`;
+/** The log texts that name the sample, in the order they were logged. */
+const sampleLogTexts = () =>
+  LogServerError.mock.calls.map((call) => String(call[0]?.scenario)).filter((text) => text.includes("sample"));
 
 /** A product with two colours and a photo group for each. */
 const twoColourProduct = (id = 11) =>
@@ -263,7 +300,10 @@ const photoReply = (id: number, image: string) => ({
 });
 
 beforeEach(async () => {
-  answers = {};
+  // The sample request of search by meaning finds no product by default. An
+  // empty sample sends no sample kNN, and a meaning list under 20 products
+  // never reads the sample, so a case with a short list needs no sample.
+  answers = { "sample-ids": { hits: { hits: [] } } };
   sent = {};
   order = [];
   embed.mockReset();
@@ -1293,7 +1333,7 @@ describe("the listing flow's remaining inputs and filter lists", () => {
 // ===========================================================================
 
 describe("search by meaning on the listing", () => {
-  it("AC-1 a search text sends one meaning kNN of 200 products before the listing query", async () => {
+  it("AC-1 a search text sends one meaning kNN of 1,000 products before the listing query", async () => {
     embed.mockResolvedValue(VECTOR);
     answers["meaning-knn"] = knnReply([21, 22]);
     answers.listing = gridReply();
@@ -1305,7 +1345,167 @@ describe("search by meaning on the listing", () => {
       order.filter((m) => m === "meaning-knn" || m === "listing"),
       "the search backend did not get exactly one meaning kNN, before the listing query",
     ).toEqual(["meaning-knn", "listing"]);
-    expect(sent["meaning-knn"].knn.k, "the meaning kNN did not ask for 200 products").toBe(200);
+    expect(sent["meaning-knn"].knn.k, "the meaning kNN did not ask for 1,000 products").toBe(1000);
+  });
+
+  it("a big shop: the listing query holds exactly the close products", async () => {
+    embed.mockResolvedValue(VECTOR);
+    answers["meaning-knn"] = fullKnnReply();
+    answers["sample-ids"] = sampleIdsReply(1000);
+    answers["sample-knn"] = sampleKnnReply(1000);
+    answers.listing = gridReply();
+    const { getProductsAndFiltersFromElastic } = await load();
+
+    await getProductsAndFiltersFromElastic({ noFilters: true, filters: { search_text: "dress" } });
+
+    expect(
+      JSON.stringify(sent.listing.query),
+      "the listing query does not hold exactly the 30 close products of the meaning list",
+    ).toContain(termsTextOf(CLOSE_IDS));
+    expect(
+      sent["meaning-knn"].knn.num_candidates,
+      "the meaning kNN (search backend) did not look at 10,000 candidates",
+    ).toBe(10000);
+    expect(
+      sent["sample-knn"].knn.filter.terms.id,
+      "the sample kNN (search backend) did not run over the ids of the sample request",
+    ).toEqual(Array.from({ length: 1000 }, (_, i) => 5000 + i));
+  });
+
+  it("the listing gives each sample request its own short limits, and the kNN the client's own", async () => {
+    embed.mockResolvedValue(VECTOR);
+    answers["meaning-knn"] = fullKnnReply();
+    answers["sample-ids"] = sampleIdsReply(1000);
+    answers["sample-knn"] = sampleKnnReply(1000);
+    answers.listing = gridReply();
+    const { getProductsAndFiltersFromElastic } = await load();
+
+    await getProductsAndFiltersFromElastic({ noFilters: true, filters: { search_text: "dress" } });
+
+    /** The limits the search client got with the request of this marker. */
+    const limitsOf = (marker: string) =>
+      (esSearch.mock.calls as any[][]).find((call) => markerOf(call[0]) === marker)?.[1];
+    expect(
+      limitsOf("sample-ids"),
+      "the sample request (search backend) can hold the listing for longer than one try of 0.5 s",
+    ).toEqual({ requestTimeout: 500, maxRetries: 0 });
+    expect(
+      limitsOf("sample-knn"),
+      "the sample kNN (search backend) can hold the listing for longer than one try of 1 s",
+    ).toEqual({ requestTimeout: 1000, maxRetries: 0 });
+    expect(
+      limitsOf("meaning-knn"),
+      "the listing's meaning kNN did not keep the search client's own limits",
+    ).toBeUndefined();
+  });
+
+  it("a list under 20 products is kept when the sample request fails, with no log line", async () => {
+    embed.mockResolvedValue(VECTOR);
+    answers["meaning-knn"] = knnReply([21]);
+    answers["sample-ids"] = new Error("down");
+    answers.listing = gridReply();
+    const { getProductsAndFiltersFromElastic } = await load();
+
+    await getProductsAndFiltersFromElastic({ noFilters: true, filters: { search_text: "shirt" } });
+
+    expect(
+      JSON.stringify(sent.listing.query),
+      "a short meaning list was lost because the sample request (search backend) failed",
+    ).toContain(termsTextOf([21]));
+    expect(sampleLogTexts(), "a sample failure that changed nothing was logged").toEqual([]);
+  });
+
+  it("the listing's sample request hides the QA shop", async () => {
+    embed.mockResolvedValue(VECTOR);
+    answers["meaning-knn"] = knnReply([21]);
+    answers.listing = gridReply();
+    const { getProductsAndFiltersFromElastic } = await load();
+
+    await getProductsAndFiltersFromElastic({ noFilters: true, filters: { search_text: "shirt" } });
+
+    expect(JSON.stringify(sent["sample-ids"]), "the listing's sample request showed QA shops").toContain(
+      JSON.stringify(qaShopMustNot()),
+    );
+  });
+
+  describe("a full meaning list with a sample that fails", () => {
+    const words = "zqx velvet";
+    const refused = () => Object.assign(new Error("refused"), { name: "ResponseError", meta: { statusCode: 503 } });
+    const timedOut = () => Object.assign(new Error("slow"), { name: "TimeoutError" });
+    /** One search with a full meaning list; the caller sets the sample answers first. */
+    const run = async () => {
+      embed.mockResolvedValue(VECTOR);
+      answers["meaning-knn"] = fullKnnReply();
+      answers.listing = facetReply();
+      const { getProductsAndFiltersFromElastic } = await load();
+      const told: string[] = [];
+      await getProductsAndFiltersFromElastic({
+        filters: { search_text: words },
+        onMeaning: (value) => told.push(value),
+      });
+      return { query: JSON.stringify(sent.listing.query), told };
+    };
+    /** The checks every failure shares, then its own log text. */
+    const expectWordsOnly = (result: { query: string; told: string[] }, failure: string, logText: string) => {
+      expect(result.query, `${failure}: the listing query still asked for a meaning list`).not.toContain(
+        '"terms":{"id"',
+      );
+      expect(result.told, `${failure}: the outcome was not 'failed-search'`).toEqual(["failed-search"]);
+      expect(sampleLogTexts(), `${failure}: the log does not hold its own fixed text, once`).toEqual([logText]);
+      expect(
+        JSON.stringify(LogServerError.mock.calls),
+        `${failure}: a log line sent the shopper's words to the error reporter`,
+      ).not.toContain("zqx");
+    };
+
+    it("a failed sample request gives today's words query and its own log text", async () => {
+      answers["sample-ids"] = refused();
+      expectWordsOnly(
+        await run(),
+        "a refused sample request (search backend, 503)",
+        "elasticSearch: the meaning sample request failed, words search only",
+      );
+      expect(
+        LogServerError.mock.calls.find((call) => String(call[0]?.scenario).includes("sample"))?.[0]?.error?.status,
+        "the log does not carry the status of the refused sample request (search backend)",
+      ).toBe(503);
+    });
+
+    it("a failed sample kNN gives today's words query and its own log text", async () => {
+      answers["sample-ids"] = sampleIdsReply(1000);
+      answers["sample-knn"] = refused();
+      expectWordsOnly(
+        await run(),
+        "a refused sample kNN (search backend, 503)",
+        "elasticSearch: the meaning sample kNN failed, words search only",
+      );
+    });
+
+    it("a sample time-out gives today's words query, and two within a minute give one log line", async () => {
+      answers["sample-ids"] = sampleIdsReply(1000);
+      answers["sample-knn"] = timedOut();
+      expectWordsOnly(
+        await run(),
+        "a sample kNN time-out (search backend)",
+        "elasticSearch: the meaning sample kNN failed, words search only",
+      );
+
+      const second = await run();
+      expect(second.told, "the second time-out did not give 'failed-search'").toEqual(["failed-search"]);
+      expect(sampleLogTexts(), "two sample time-outs within a minute gave two log lines").toEqual([
+        "elasticSearch: the meaning sample kNN failed, words search only",
+      ]);
+    });
+
+    it("a sample under 20 products turns the meaning list off", async () => {
+      answers["sample-ids"] = sampleIdsReply(19);
+      answers["sample-knn"] = sampleKnnReply(19);
+      expectWordsOnly(
+        await run(),
+        "a sample of 19 products",
+        "elasticSearch: the meaning sample gave no floor, words search only",
+      );
+    });
   });
 
   it("AC-2 a listing with no search text, or one character, sends no kNN, calls no model and reads no headers", async () => {
@@ -1504,6 +1704,19 @@ describe("search by meaning on the listing", () => {
       answers["meaning-knn"] = { hits: { hits: [] } };
       expect(await outcomeOf("shirt"), "an empty meaning list was not 'used-none-close'").toEqual(["used-none-close"]);
 
+      // A thing the shop does not sell: a full list of far products, and a working sample.
+      answers["meaning-knn"] = { hits: { hits: farHits() } };
+      answers["sample-ids"] = sampleIdsReply(1000);
+      answers["sample-knn"] = sampleKnnReply(1000);
+      expect(
+        await outcomeOf("shirt"),
+        "a full list of far products was not cut to nothing ('used-none-close')",
+      ).toEqual(["used-none-close"]);
+      expect(JSON.stringify(sent.listing.query), "a far product reached the listing query").not.toContain(
+        '"terms":{"id"',
+      );
+      answers["sample-ids"] = { hits: { hits: [] } };
+
       answers["meaning-knn"] = new Error("illegal_argument_exception");
       expect(await outcomeOf("shirt"), "a failed meaning search (search backend) was not 'failed-search'").toEqual([
         "failed-search",
@@ -1646,6 +1859,8 @@ describe("with snapshot paging and the price facet switched on", () => {
     esOpenPit.mockResolvedValueOnce({ id: "pit-1" });
     embed.mockResolvedValue(VECTOR);
     answers["meaning-knn"] = knnReply([21]);
+    answers["sample-ids"] = sampleIdsReply(1000);
+    answers["sample-knn"] = sampleKnnReply(1000);
     answers[PIT_SEARCH] = gridReply([], 0);
 
     const pending = unit.getProductsAndFiltersFromElastic({
@@ -1664,17 +1879,27 @@ describe("with snapshot paging and the price facet switched on", () => {
 
     expect(sent[PIT_SEARCH]?.pit?.id, "the listing did not run in the snapshot the kNN used").toBe("pit-1");
     expect("index" in sent["meaning-knn"], "the snapshot kNN still named an index").toBe(false);
+    expect(sent["sample-ids"]?.pit?.id, "the sample request ran outside the snapshot of the kNN").toBe("pit-1");
+    expect("index" in sent["sample-ids"], "the snapshot sample request still named an index").toBe(false);
+    expect(sent["sample-knn"]?.pit?.id, "the sample kNN ran outside the snapshot of the kNN").toBe("pit-1");
+    expect("index" in sent["sample-knn"], "the snapshot sample kNN still named an index").toBe(false);
   });
 
   it("a facets-only request runs the kNN on the index, with no snapshot", async () => {
     embed.mockResolvedValue(VECTOR);
     answers["meaning-knn"] = knnReply([21]);
+    answers["sample-ids"] = sampleIdsReply(1000);
+    answers["sample-knn"] = sampleKnnReply(1000);
     answers.listing = facetReply([], 0);
 
     await unit.getProductsAndFiltersFromElastic({ noProducts: true, filters: { search_text: "shirt" } });
 
     expect(sent["meaning-knn"]?.index, "the facets-only kNN did not search the index").toBe(catalog_index);
     expect(sent["meaning-knn"]?.pit, "the facets-only kNN used a snapshot").toBeUndefined();
+    expect(sent["sample-ids"]?.index, "the facets-only sample request did not search the index").toBe(catalog_index);
+    expect(sent["sample-ids"]?.pit, "the facets-only sample request used a snapshot").toBeUndefined();
+    expect(sent["sample-knn"]?.index, "the facets-only sample kNN did not search the index").toBe(catalog_index);
+    expect(sent["sample-knn"]?.pit, "the facets-only sample kNN used a snapshot").toBeUndefined();
     expect(JSON.stringify(sent.listing.query), "the facets-only request lost search by meaning").toContain(
       '"terms":{"id":[21]}',
     );
@@ -1699,6 +1924,35 @@ describe("with snapshot paging and the price facet switched on", () => {
       '"terms":{"id":[21]}',
     );
     expect(result.pit_id, "the reopened snapshot id was not handed back").toBe("pit-new");
+  });
+
+  it("snapshot missing on the sample reopens once and runs the whole step again", async () => {
+    embed.mockResolvedValue(VECTOR);
+    answers["meaning-knn"] = fullKnnReply();
+    answers["sample-ids"] = inTurn(snapshotMissing(), sampleIdsReply(1000));
+    answers["sample-knn"] = sampleKnnReply(1000);
+    esOpenPit.mockResolvedValueOnce({ id: "pit-new" });
+    answers[PIT_SEARCH] = gridReply([], 0);
+
+    const result: any = await unit.getProductsAndFiltersFromElastic({
+      noFilters: true,
+      usePit: true,
+      pit_id: "pit-old",
+      filters: { search_text: "dress" },
+    });
+
+    expect(sent["meaning-knn"]?.pit?.id, "the kNN was not run again in the reopened snapshot").toBe("pit-new");
+    expect(sent["sample-ids"]?.pit?.id, "the sample request was not run again in the reopened snapshot").toBe(
+      "pit-new",
+    );
+    expect(sent["sample-knn"]?.pit?.id, "the sample kNN did not run in the reopened snapshot").toBe("pit-new");
+    expect(sent[PIT_SEARCH]?.pit?.id, "the listing did not run in the reopened snapshot").toBe("pit-new");
+    expect(
+      JSON.stringify(sent[PIT_SEARCH].query),
+      "the listing lost the 30 close products of the meaning list after the reopen",
+    ).toContain(termsTextOf(CLOSE_IDS));
+    expect(result.pit_id, "the reopened snapshot id was not handed back").toBe("pit-new");
+    expect(sampleLogTexts(), "a snapshot that was reopened with success was logged as a sample failure").toEqual([]);
   });
 
   it("an expired snapshot on the listing query reopens once and runs the kNN again in the new snapshot", async () => {

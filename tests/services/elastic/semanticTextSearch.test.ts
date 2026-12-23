@@ -32,30 +32,54 @@ vi.mock("serverRequests/radis", () => ({
 vi.mock("utils/serverErrorReporter", () => ({ LogServerError: io.logServerError }));
 vi.mock("next/headers", () => ({ headers: vi.fn() }));
 
+import { errorSummary } from "services/elastic/errorSummary";
 import { buildBaseConditions } from "services/elastic/helpers";
 import { qaShopMustNot } from "services/elastic/qaFilter";
 import {
   buildMeaningListQuery,
   buildPhotoPickQuery,
+  buildSampleFloorQuery,
+  buildSampleIdsQuery,
   cleanSearchText,
   forgetTextVectorCalls,
+  idsOfHits,
   keptMeaningIds,
   listingTextVector,
+  MeaningStepFailed,
+  type MeaningStepPart,
+  meaningStepFailureLog,
   noiseCut,
   noiseMargin,
   putMatchedPhotoFirst,
+  runMeaningStep,
+  type SampleFloor,
   searchTextVector,
 } from "services/elastic/semanticTextSearch";
 
 const vector = Array.from({ length: 768 }, (_, i) => (i === 0 ? 1 : 0));
 
-/** The answer of the floor kNN (search backend): `count` products, the
- *  20th at `score20`. A cosine field's `_score` is (1 + cosine) / 2. */
-const floorAnswer = (count = 20, score20 = 0.8) => ({
-  hits: {
-    hits: Array.from({ length: count }, (_, i) => ({ _id: String(100 + i), _score: i === 19 ? score20 : 0.9 })),
-  },
+/** A hit of an id-only kNN (search backend): the id comes in `fields.id`, and
+ *  there is no `_id`. A cosine field's `_score` is (1 + cosine) / 2. */
+const idHit = (id: number, cosine: number) => ({ fields: { id: [id] }, _score: (1 + cosine) / 2 });
+
+/** The sample step's answer: the sample request returned `size` ids; the
+ *  sample kNN's hits end at `lastCosine`. */
+const sampleOf = (size: number, lastCosine = 0.63, count = Math.ceil(size / 5)): SampleFloor => ({
+  size,
+  hits: Array.from({ length: count }, (_, i) => idHit(9000 + i, i === count - 1 ? lastCosine : 0.7)),
 });
+
+/** 30 close products (cosine 0.81 … 0.781), then 25 far ones (near 0.63). */
+const close = Array.from({ length: 30 }, (_, i) => idHit(400 + i, 0.81 - 0.001 * i));
+const far = Array.from({ length: 25 }, (_, i) => idHit(600 + i, 0.632 - 0.0001 * i));
+const closeIds = Array.from({ length: 30 }, (_, i) => 400 + i);
+
+/** The id-only keys every request of the meaning step must carry. */
+const expectIdOnly = (query: any, request: string) => {
+  expect(query.stored_fields, `${request} opened the stored product`).toBe("_none_");
+  expect(query.docvalue_fields, `${request} did not ask for the id field`).toEqual(["id"]);
+  expect("_source" in query, `${request} still carries a _source key`).toBe(false);
+};
 
 /** The photo of a product picked by the photo kNN (search backend). */
 const photoHit = (id: number, image: string) => ({
@@ -82,17 +106,26 @@ describe("cleanSearchText", () => {
 });
 
 describe("the noise cut", () => {
-  it("is the 20th product's cosine plus 0.05 by default", () => {
-    // _score 0.8 = cosine 0.6, so the cut is 0.65.
-    expect(noiseCut(floorAnswer(20, 0.8).hits.hits), "the cut is not floor cosine + 0.05").toBeCloseTo(0.65, 6);
+  it("the cut is the sample kNN's last cosine plus the margin", () => {
+    expect(
+      noiseCut(sampleOf(1000, 0.6).hits, 0.05),
+      "with a sample of 1,000 the cut is not the last sample cosine + the margin",
+    ).toBeCloseTo(0.65, 6);
+    expect(
+      noiseCut(sampleOf(116, 0.6).hits, 0.05),
+      "with a sample of 116 the cut is not the last sample cosine + the margin",
+    ).toBeCloseTo(0.65, 6);
+    expect(noiseCut(sampleOf(1000, 0.6).hits), "the default margin is not 0.05").toBeCloseTo(0.65, 6);
   });
 
-  it("is off when fewer than 20 products have a text vector", () => {
-    expect(noiseCut(floorAnswer(19).hits.hits), "a cut was made with no 20th product").toBeNull();
+  it("gives no cut when the last sample hit has no number as its score", () => {
+    const broken = [...sampleOf(1000).hits.slice(0, -1), { fields: { id: [1] } }];
+    expect(noiseCut(broken, 0.05), "a cut was made from a hit with no score").toBeNull();
+    expect(noiseCut([], 0.05), "a cut was made from an empty sample answer").toBeNull();
   });
 
   it("never asks for more than a cosine of 1", () => {
-    expect(noiseCut(floorAnswer(20, 1).hits.hits, 0.5), "the cut is above the highest cosine").toBe(1);
+    expect(noiseCut(sampleOf(1000, 1).hits, 0.5), "the cut is above the highest cosine").toBe(1);
   });
 
   it("takes the margin from TEXT_SEARCH_NOISE_MARGIN, and 0.05 for an empty or wrong value", () => {
@@ -104,6 +137,12 @@ describe("the noise cut", () => {
     expect(noiseMargin(), "a wrong env margin did not give 0.05").toBe(0.05);
     vi.stubEnv("TEXT_SEARCH_NOISE_MARGIN", "2");
     expect(noiseMargin(), "a margin above 1 was used").toBe(0.05);
+    vi.stubEnv("TEXT_SEARCH_NOISE_MARGIN", "   ");
+    expect(noiseMargin(), "an env margin of spaces only did not give 0.05").toBe(0.05);
+    vi.stubEnv("TEXT_SEARCH_NOISE_MARGIN", " 0.08 ");
+    expect(noiseMargin(), "an env margin with spaces around it was ignored").toBe(0.08);
+    vi.stubEnv("TEXT_SEARCH_NOISE_MARGIN", "0");
+    expect(noiseMargin(), "an env margin of 0 was replaced").toBe(0);
   });
 });
 
@@ -132,13 +171,15 @@ describe("the photo pick query", () => {
 // ===========================================================================
 
 describe("the listing's meaning list query", () => {
-  it("asks for 200 products from 1000 candidates with the visibility rules only, QA shops hidden", () => {
+  it("asks for 1,000 products from 10,000 candidates, id only, with the visibility rules only, QA shops hidden", () => {
     const query: any = buildMeaningListQuery({ vector, country: "sy" });
     const visibility = buildBaseConditions({}, "sy");
 
-    expect([query.size, query.knn.k, query.knn.num_candidates], "the meaning kNN did not ask for 200 of 1000").toEqual([
-      200, 200, 1000,
-    ]);
+    expect(
+      [query.size, query.knn.k, query.knn.num_candidates],
+      "the meaning kNN did not ask for 1,000 products from 10,000 candidates",
+    ).toEqual([1000, 1000, 10000]);
+    expectIdOnly(query, "the meaning kNN");
     expect(query.knn.field, "the meaning kNN did not search the product texts").toBe("text_vectors.vector");
     expect(query.knn.filter, "the meaning kNN used more than the listing's visibility rules").toEqual({
       bool: { must: visibility.must, must_not: visibility.must_not },
@@ -146,7 +187,6 @@ describe("the listing's meaning list query", () => {
     expect(JSON.stringify(query.knn.filter), "the meaning kNN showed QA shops").toContain(
       JSON.stringify(qaShopMustNot()),
     );
-    expect(query._source, "the meaning kNN loaded the stored product source").toBe(false);
   });
 
   it("sees the QA shop only when it is told to", () => {
@@ -157,18 +197,397 @@ describe("the listing's meaning list query", () => {
   });
 });
 
-describe("the kept meaning ids", () => {
-  /** 25 hits; hit n (1-based) has cosine 0.90 - 0.01 * (n - 1). */
-  const hits = Array.from({ length: 25 }, (_, i) => ({ _id: String(300 + i), _score: (1 + (0.9 - 0.01 * i)) / 2 }));
+describe("the sample requests of the noise floor", () => {
+  const hasTextVector = { nested: { path: "text_vectors", query: { exists: { field: "text_vectors.vector" } } } };
 
-  it("keeps exactly the ids at or above the 20th cosine plus the margin, and all ids under 20 hits", () => {
-    // 20th cosine = 0.71, cut = 0.76: hits 1..15 (cosine 0.90..0.76) stay.
-    expect(keptMeaningIds(hits, 0.05), "the noise floor kept the wrong products").toEqual(
+  it("the sample request: 1,000 random products with a vector, same rules as the kNN, id only", () => {
+    const query: any = buildSampleIdsQuery({ country: "sy" });
+    const again: any = buildSampleIdsQuery({ country: "sy" });
+    const visibility = buildBaseConditions({}, "sy");
+    const sample = query.query.function_score;
+
+    expect(query.size, "the sample is not 1,000 products").toBe(1000);
+    expect(sample.random_score.field, "the random order is not tied to the product id").toBe("id");
+    expect(typeof sample.random_score.seed, "the sample has no fixed seed").toBe("number");
+    expect(
+      again.query.function_score.random_score.seed,
+      "two requests use different seeds, so two pages would get different samples",
+    ).toBe(sample.random_score.seed);
+    expect(sample.boost_mode, "the random score does not replace the query score").toBe("replace");
+    expect(
+      sample.query.bool.filter,
+      "the sample does not hold exactly the visible products that have a text vector",
+    ).toEqual([...visibility.must, hasTextVector]);
+    expect(sample.query.bool.must_not, "the sample uses other hide rules than the meaning kNN").toEqual(
+      visibility.must_not,
+    );
+    expect(JSON.stringify(query), "the sample showed QA shops").toContain(JSON.stringify(qaShopMustNot()));
+    expect(query.track_total_hits, "the sample request counts every match").toBe(false);
+    expectIdOnly(query, "the sample request");
+  });
+
+  it("in QA mode the sample sees the QA shop", () => {
+    expect(
+      JSON.stringify(buildSampleIdsQuery({ country: "sy", qaView: true })),
+      "in QA mode the sample still hides the QA shop",
+    ).not.toContain(JSON.stringify(qaShopMustNot()));
+  });
+
+  it("the sample kNN asks for the closest fifth of the sample, over the sample's ids only", () => {
+    const ids = (count: number) => Array.from({ length: count }, (_, i) => 5000 + i);
+    const query: any = buildSampleFloorQuery(vector, ids(1000));
+
+    expect(
+      [query.size, query.knn.k, query.knn.num_candidates],
+      "for a sample of 1,000 the sample kNN did not ask for 200 from 1,000 candidates",
+    ).toEqual([200, 200, 1000]);
+    expect(
+      (buildSampleFloorQuery(vector, ids(116)) as any).knn.k,
+      "for a sample of 116 the sample kNN did not ask for 24",
+    ).toBe(24);
+    expect(
+      (buildSampleFloorQuery(vector, ids(35)) as any).knn.k,
+      "for a sample of 35 the sample kNN did not ask for 7",
+    ).toBe(7);
+    expect(query.knn.filter, "the sample kNN can return a product outside the sample").toEqual({
+      terms: { id: ids(1000) },
+    });
+    expect(query.knn.field, "the sample kNN did not search the product texts").toBe("text_vectors.vector");
+    expect(query.knn.query_vector, "the sample kNN did not use the search vector").toBe(vector);
+    expectIdOnly(query, "the sample kNN");
+  });
+});
+
+describe("the kept meaning ids", () => {
+  it("a big shop keeps every close product and drops every far one, named by id", () => {
+    expect(
+      keptMeaningIds([...close, ...far], sampleOf(1000), 0.05),
+      "the 30 close products were not kept, or a far product was kept",
+    ).toEqual(closeIds);
+  });
+
+  it("keeps a product exactly at the cut and drops the next one below it", () => {
+    /** 25 hits; hit n (1-based) has cosine 0.90 - 0.01 * (n - 1). */
+    const hits = Array.from({ length: 25 }, (_, i) => idHit(300 + i, 0.9 - 0.01 * i));
+    // Sample floor 0.705, cut 0.755: hits 1..15 (cosine 0.90 … 0.76) stay.
+    expect(keptMeaningIds(hits, sampleOf(1000, 0.705), 0.05), "the noise floor kept the wrong products").toEqual(
       Array.from({ length: 15 }, (_, i) => 300 + i),
     );
-    expect(keptMeaningIds(hits.slice(0, 19), 0.05), "with under 20 hits a product was cut").toEqual(
-      Array.from({ length: 19 }, (_, i) => 300 + i),
+  });
+
+  it("a search for a thing the shop does not sell keeps no id", () => {
+    expect(keptMeaningIds(far, sampleOf(1000), 0.05), "a far product was kept").toEqual([]);
+  });
+
+  it("a margin of 1 keeps no product", () => {
+    expect(
+      keptMeaningIds([...close, ...far], sampleOf(1000), 1),
+      "a margin of 1 did not turn the meaning list off",
+    ).toEqual([]);
+  });
+
+  it("a kNN list under 20 products is kept whole, with no sample", () => {
+    expect(keptMeaningIds(close.slice(0, 19), null), "with under 20 hits a product was cut").toEqual(
+      closeIds.slice(0, 19),
     );
+  });
+
+  it("a full kNN list with a broken sample gives no list", () => {
+    const full = [...close, ...far];
+    const noLastScore: SampleFloor = {
+      size: 1000,
+      hits: [...sampleOf(1000).hits.slice(0, -1), { fields: { id: [1] } }],
+    };
+
+    expect(keptMeaningIds(full, null, 0.05), "a full list was kept with no sample").toBeNull();
+    expect(keptMeaningIds(full, sampleOf(19), 0.05), "a sample of 19 products gave a cut").toBeNull();
+    expect(
+      keptMeaningIds(full, sampleOf(1000, 0.63, 199), 0.05),
+      "a sample kNN answer that is one hit short gave a cut",
+    ).toBeNull();
+    expect(
+      keptMeaningIds(full, noLastScore, 0.05),
+      "a sample whose last hit has no score kept the whole list",
+    ).toBeNull();
+    expect(
+      keptMeaningIds(close.slice(0, 20), null, 0.05),
+      "a list of exactly 20 products was kept with no sample",
+    ).toBeNull();
+  });
+
+  it("a sample of exactly 20 products gives a cut", () => {
+    expect(
+      keptMeaningIds([...close, ...far], sampleOf(20), 0.05),
+      "a sample of 20 products did not keep the 30 close products only",
+    ).toEqual(closeIds);
+  });
+
+  it("reads the id from the id field and drops a hit without one", () => {
+    expect(
+      keptMeaningIds([idHit(1, 0.9), { _score: 0.95 }], null),
+      "a hit with no id field was kept, or the hit with one was lost",
+    ).toEqual([1]);
+    expect(idsOfHits([{ _id: "7", _score: 0.9 }]), "the id was read from _id, which the id-only answer does not have").toEqual([]);
+  });
+});
+
+describe("the meaning step", () => {
+  type Kind = "list" | "sampleIds" | "sampleFloor";
+  /** A stand-in search backend for the step: it answers per kind of request
+   *  and records each call. An Error is thrown; a function is called. */
+  const sender = (answers: { list: any; sampleIds?: any; sampleFloor?: any }) => {
+    const calls: { kind: Kind; query: any; limits?: any }[] = [];
+    const send = async (query: any, limits?: any) => {
+      const kind: Kind = query?.query?.function_score ? "sampleIds" : query?.knn?.filter?.terms ? "sampleFloor" : "list";
+      calls.push({ kind, query, limits });
+      const answer = answers[kind] ?? { hits: { hits: [] } };
+      if (answer instanceof Error) throw answer;
+      return typeof answer === "function" ? answer() : answer;
+    };
+    return { send, calls, callOf: (kind: Kind) => calls.find((call) => call.kind === kind) };
+  };
+  const answerOf = (hits: any[]) => ({ hits: { hits } });
+  /** The sample request's answer (search backend): `count` sample ids. */
+  const sampleIdsOf = (count: number) =>
+    answerOf(Array.from({ length: count }, (_, i) => ({ fields: { id: [5000 + i] } })));
+  /** A full kNN list: 30 close products, then 25 far ones. */
+  const full = answerOf([...close, ...far]);
+  /** A sample of 1,000 that gives a floor of 0.63. */
+  const working = { sampleIds: sampleIdsOf(1000), sampleFloor: answerOf(sampleOf(1000).hits) };
+  const run = (send: any, qaView?: boolean) => runMeaningStep({ vector, country: "sy", qaView, send });
+  /** The error the step rejected with, or the text "answered". */
+  const failureOf = (step: Promise<any>) =>
+    step.then(
+      () => "answered" as any,
+      (error) => error,
+    );
+
+  it("the step keeps the close products of a big shop and hands back the kNN's own answer", async () => {
+    const step = await run(sender({ list: full, ...working }).send);
+
+    expect(step.ids, "the step did not keep exactly the 30 close products").toEqual(closeIds);
+    expect(step.answer, "the step did not hand back the meaning kNN's own answer (search backend)").toBe(full);
+  });
+
+  it("the sample kNN runs over the ids the sample request returned, each with its own limits", async () => {
+    const { send, callOf } = sender({ list: full, ...working });
+    await run(send);
+
+    expect(
+      callOf("sampleFloor")?.query.knn.filter.terms.id,
+      "the sample kNN did not run over the ids of the sample request",
+    ).toEqual(Array.from({ length: 1000 }, (_, i) => 5000 + i));
+    expect(
+      callOf("list")?.limits,
+      "the step set limits for the meaning kNN; the caller must pick them",
+    ).toBeUndefined();
+    expect(callOf("sampleIds")?.limits, "the sample request does not get one try of 0.5 s").toEqual({
+      requestTimeout: 500,
+      maxRetries: 0,
+    });
+    expect(callOf("sampleFloor")?.limits, "the sample kNN does not get one try of 1 s").toEqual({
+      requestTimeout: 1000,
+      maxRetries: 0,
+    });
+  });
+
+  it("the kNN and the sample request both hide the QA shop, and both see it in QA mode", async () => {
+    const normal = sender({ list: full, ...working });
+    await run(normal.send);
+    const qa = sender({ list: full, ...working });
+    await run(qa.send, true);
+    const qaShop = JSON.stringify(qaShopMustNot());
+
+    expect(JSON.stringify(normal.callOf("list")?.query), "the meaning kNN showed QA shops").toContain(qaShop);
+    expect(JSON.stringify(normal.callOf("sampleIds")?.query), "the sample request showed QA shops").toContain(qaShop);
+    expect(JSON.stringify(qa.callOf("list")?.query), "in QA mode the meaning kNN hides the QA shop").not.toContain(qaShop);
+    expect(
+      JSON.stringify(qa.callOf("sampleIds")?.query),
+      "in QA mode the sample request hides the QA shop",
+    ).not.toContain(qaShop);
+  });
+
+  it("the sample requests are sent while the kNN is still running", async () => {
+    let answerList: (answer: any) => void = () => {};
+    const { send, calls } = sender({ list: () => new Promise((resolve) => (answerList = resolve)), ...working });
+
+    const step = run(send);
+    await vi.waitFor(() =>
+      expect(
+        calls.map((call) => call.kind),
+        "the sample kNN waited for the meaning kNN to answer",
+      ).toContain("sampleFloor"),
+    );
+    answerList(full);
+
+    expect((await step).ids, "the step did not keep the close products").toEqual(closeIds);
+  });
+
+  it("a list under 20 products is kept whole when the sample request fails", async () => {
+    const { send } = sender({ list: answerOf(close.slice(0, 19)), sampleIds: new Error("down") });
+
+    expect((await run(send)).ids, "a short list was lost because the sample failed").toEqual(closeIds.slice(0, 19));
+  });
+
+  it("a list under 20 products does not wait for the sample", async () => {
+    // The sample request (search backend) never answers.
+    const { send } = sender({ list: answerOf(close.slice(0, 19)), sampleIds: () => new Promise(() => {}) });
+
+    const outcome = await Promise.race([
+      run(send).then((step) => step.ids),
+      new Promise((resolve) => setTimeout(() => resolve("still waiting for the sample"), 200)),
+    ]);
+
+    expect(outcome, "a short list waited for a sample it does not need").toEqual(closeIds.slice(0, 19));
+  });
+
+  it("a failed sample request fails the step with a full list", async () => {
+    const down = new Error("down");
+    const failure = await failureOf(run(sender({ list: full, sampleIds: down }).send));
+
+    expect(failure?.part, "a failed sample request (search backend) did not fail the step as sample-ids").toBe(
+      "sample-ids",
+    );
+    expect(failure?.cause, "the step lost the search backend's own error").toBe(down);
+  });
+
+  it("a failed sample kNN fails the step with a full list", async () => {
+    const down = new Error("down");
+    const failure = await failureOf(
+      run(sender({ list: full, sampleIds: sampleIdsOf(1000), sampleFloor: down }).send),
+    );
+
+    expect(failure?.part, "a failed sample kNN (search backend) did not fail the step as sample-floor").toBe(
+      "sample-floor",
+    );
+    expect(failure?.cause, "the step lost the search backend's own error").toBe(down);
+  });
+
+  it("no sample id sends no sample kNN", async () => {
+    const { send, calls } = sender({ list: full, sampleIds: answerOf([]) });
+    const failure = await failureOf(run(send));
+
+    expect(failure?.part, "an empty sample did not fail the step as sample-broken").toBe("sample-broken");
+    expect(
+      calls.map((call) => call.kind).sort(),
+      "a sample kNN was sent with no sample id",
+    ).toEqual(["list", "sampleIds"]);
+  });
+
+  it("a sample under 20 products, or a short sample kNN answer, fails the step", async () => {
+    const small = await failureOf(
+      run(sender({ list: full, sampleIds: sampleIdsOf(19), sampleFloor: answerOf(sampleOf(19).hits) }).send),
+    );
+    expect(small?.part, "a sample of 19 products did not fail the step as sample-broken").toBe("sample-broken");
+
+    const short = await failureOf(
+      run(
+        sender({ list: full, sampleIds: sampleIdsOf(1000), sampleFloor: answerOf(sampleOf(1000, 0.63, 199).hits) })
+          .send,
+      ),
+    );
+    expect(short?.part, "a sample kNN answer one hit short did not fail the step as sample-broken").toBe(
+      "sample-broken",
+    );
+  });
+
+  it("hits with no readable id fail the step, and no hit is an empty list", async () => {
+    const noIds = answerOf([{ _score: 0.9 }, { _score: 0.8 }, { _score: 0.7 }]);
+    const failure = await failureOf(run(sender({ list: noIds, ...working }).send));
+    expect(failure?.part, "hits with no id field did not fail the step as unreadable-ids").toBe("unreadable-ids");
+
+    const none = await run(sender({ list: answerOf([]), ...working }).send);
+    expect(none.ids, "a kNN with no hit did not give an empty list").toEqual([]);
+  });
+
+  it("a failed kNN fails the step with the kNN's own error, also when the sample fails after it", async () => {
+    const knnDown = new Error("kNN down");
+    const sampleDown = new Error("sample down");
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    try {
+      const { send } = sender({
+        list: knnDown,
+        sampleIds: () => new Promise((_, reject) => setTimeout(() => reject(sampleDown), 0)),
+      });
+
+      expect(await failureOf(run(send)), "the step did not fail with the meaning kNN's own error").toBe(knnDown);
+      // Give the late sample failure time to arrive.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(unhandled, "the late sample failure was left as an unhandled rejection").not.toHaveBeenCalled();
+    } finally {
+      process.off("unhandledRejection", unhandled);
+    }
+  });
+
+  it("the step's own error text holds no text of the cause", () => {
+    expect(
+      new MeaningStepFailed("sample-floor", new Error("zqx velvet")).message,
+      "the step's error text quotes the cause, which can quote the request",
+    ).not.toContain("zqx");
+  });
+});
+
+describe("the meaning step's log line", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  const refused = Object.assign(new Error("refused"), { name: "ResponseError", meta: { statusCode: 503 } });
+  const timedOut = Object.assign(new Error("slow"), { name: "TimeoutError" });
+
+  it("each broken part has its own fixed log text", () => {
+    const cases: [MeaningStepPart, unknown, string][] = [
+      ["sample-ids", refused, "elasticSearch: the meaning sample request failed, words search only"],
+      ["sample-floor", refused, "elasticSearch: the meaning sample kNN failed, words search only"],
+      ["sample-broken", undefined, "elasticSearch: the meaning sample gave no floor, words search only"],
+      ["unreadable-ids", undefined, "elasticSearch: the meaning kNN gave no readable product id, words search only"],
+    ];
+    for (const [part, cause, scenario] of cases) {
+      const line = meaningStepFailureLog("elasticSearch", new MeaningStepFailed(part, cause));
+      expect(line?.scenario, `the log text of a ${part} failure is not its fixed text`).toBe(scenario);
+      expect(line?.error, `the log of a ${part} failure does not carry the short summary of its cause`).toEqual(
+        errorSummary(cause),
+      );
+    }
+    expect(
+      meaningStepFailureLog("GetSearchData", new MeaningStepFailed("sample-ids", refused))?.scenario,
+      "the log text does not start with the caller's own name",
+    ).toBe("GetSearchData: the meaning sample request failed, words search only");
+  });
+
+  it("two sample time-outs within a minute give one log line, and the next minute logs again", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-23T10:00:00Z"));
+    const line = () => meaningStepFailureLog("elasticSearch", new MeaningStepFailed("sample-floor", timedOut));
+
+    expect(line()?.scenario, "the first sample time-out was not logged").toBe(
+      "elasticSearch: the meaning sample kNN failed, words search only",
+    );
+    vi.setSystemTime(new Date("2026-12-23T10:00:30Z"));
+    expect(line(), "a second sample time-out 30 s later was logged again").toBeNull();
+    vi.setSystemTime(new Date("2026-12-23T10:01:01Z"));
+    expect(line()?.scenario, "a sample time-out 61 s after the first was not logged").toBe(
+      "elasticSearch: the meaning sample kNN failed, words search only",
+    );
+  });
+
+  it("a sample failure that is not a time-out is logged every time", () => {
+    const line = () => meaningStepFailureLog("elasticSearch", new MeaningStepFailed("sample-ids", refused));
+
+    expect(line()?.error, "the first refused sample request was not logged").toEqual(errorSummary(refused));
+    expect(line()?.error, "the second refused sample request was not logged").toEqual(errorSummary(refused));
+  });
+
+  it("a broken sample is logged once per minute", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-23T10:00:00Z"));
+    const line = () => meaningStepFailureLog("elasticSearch", new MeaningStepFailed("sample-broken"));
+
+    expect(line()?.scenario, "the first broken sample was not logged").toBe(
+      "elasticSearch: the meaning sample gave no floor, words search only",
+    );
+    vi.setSystemTime(new Date("2026-12-23T10:00:10Z"));
+    expect(line(), "a second broken sample 10 s later was logged again").toBeNull();
   });
 });
 

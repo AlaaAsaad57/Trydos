@@ -7,18 +7,21 @@
 // and the search box (serverRequests/Search.tsx) put them together the same way:
 //
 // 1. `searchTextVector` (listing: `listingTextVector`): the words → a vector.
-// 2. `buildMeaningListQuery` + `keptMeaningIds`: the vector → the ids of the
-//    products close in meaning, nearest first.
+// 2. `runMeaningStep`: the vector → the ids of the products close in meaning,
+//    nearest first. It sends three requests: the meaning kNN, and beside it
+//    the sample request and then the sample kNN.
 //    kNN always returns its top `k`, even for words the catalogue does not
 //    sell, so far products must be cut. One fixed cut does not work: on
 //    2026-12-12, 31 searches on staging had their unrelated products at
-//    0.60–0.66 cosine, and that band moves with the words. So the cut is the
-//    cosine of the 20th nearest product (the floor) plus
-//    `TEXT_SEARCH_NOISE_MARGIN` (default 0.05). In that test the rule kept 61
-//    of 64 right products and dropped 4 of 5 searches for things the catalogue
-//    does not sell. A fixed 0.68 kept 59 and let twice as many wrong products
-//    through. The numbers come from a catalogue of 96 products. A bigger
-//    catalogue lifts the floor, so measure again.
+//    0.60–0.66 cosine, and that band moves with the words. So the floor is
+//    measured for each search: the same vector is compared with a random
+//    sample of 1,000 visible products, and the floor is the cosine where the
+//    closest fifth of that sample ends. The cut is the floor plus
+//    `TEXT_SEARCH_NOISE_MARGIN` (default 0.05).
+//    The floor cannot come from the kNN list itself. In a big catalogue the
+//    20th nearest product is a right product, not an unrelated one. On a copy
+//    with 10,080 products (2026-12-23) that old rule kept 0 products in 18 of
+//    18 searches; the sample rule kept 271 dresses for "فستان".
 // 3. One query, "matches the words OR is in that list" (`buildBaseConditions`).
 // 4. `buildPhotoPickQuery` + `putMatchedPhotoFirst`: the SAME vector against
 //    `color_image_vectors`, for the products of the page, picks the photo of
@@ -33,27 +36,45 @@ import crypto from "crypto";
 import { fixedWindowRateLimit, getCachedVector, setCachedVector } from "serverRequests/radis";
 import { embedSearchText } from "utils/server/imageEmbedding";
 import { hashKey, normalizeIp } from "utils/server/otpIdentity";
+import { errorSummary } from "./errorSummary";
 import { buildBaseConditions } from "./helpers";
 import { catalog_index } from "./INDEXES";
 import type { MeaningOutcome } from "./meaningOutcome";
 import { colorOfImage } from "./similarProducts";
 
-/** Vector rows each kNN looks at, for every step. The guide says 10 × `k`
- *  (200), but on staging (2026-12-13) some products had hundreds of copies
- *  of the same vector. With 200 the search found 2 wrong products in 8 of 12
- *  searches. With 1000 it found the same 20 products as a full search in
+/** Vector rows the sample kNN and the photo pick look at. The guide says
+ *  10 × `k` (200), but on staging (2026-12-13) some products had hundreds of
+ *  copies of the same vector. With 200 the search found 2 wrong products in 8
+ *  of 12 searches. With 1000 it found the same 20 products as a full search in
  *  12 of 12. */
 const CANDIDATES = 1000;
 
-/** The floor is the cosine of this nearest product. The margin below was
- *  measured with the 20th, so keep 20. */
-const FLOOR_RANK = 20;
+/** Vector rows the meaning kNN looks at for its 1,000 products. On a copy of
+ *  the catalogue with 10,080 products (2026-12-23), 1,000 to 3,000 rows lost
+ *  86 of the 259 products of "dress". 5,000 and 10,000 rows gave one list. */
+const MEANING_CANDIDATES = 10000;
+
+/** Products in the random sample that gives the noise floor. A sample of 200
+ *  gave an unsteady number of kept products on that copy; 1,000 was steadier. */
+export const SAMPLE_SIZE = 1000;
+/** The seed of the sample. It is fixed, so every request and every page of
+ *  one search get the same sample, and so the same floor. */
+const SAMPLE_SEED = 42;
+/** A kNN list with fewer hits is kept whole. A sample with fewer products
+ *  gives no floor. */
+const MIN_FOR_CUT = 20;
+/** The floor is the cosine of the sample product at this position, closest
+ *  first: the closest fifth ends here. `n / 5`, not `n * 0.2`: in JavaScript
+ *  `35 * 0.2` is a little above 7, so it would round up to 8. */
+const floorPosition = (sampleSize: number) => Math.ceil(sampleSize / 5);
 export const DEFAULT_NOISE_MARGIN = 0.05;
 
 /** How far above the floor a product must be. `TEXT_SEARCH_NOISE_MARGIN`
- *  changes it without a code change; an empty or wrong value means 0.05. */
+ *  changes it without a code change; an empty or wrong value means 0.05. A
+ *  value of 1 cuts every list of 20 or more products to nothing. A list under
+ *  20 products has no cut, so it is still kept whole. */
 export const noiseMargin = () => {
-  const raw = process.env.TEXT_SEARCH_NOISE_MARGIN;
+  const raw = process.env.TEXT_SEARCH_NOISE_MARGIN?.trim();
   const value = Number(raw);
   return raw && Number.isFinite(value) && value >= 0 && value <= 1
     ? value
@@ -141,6 +162,7 @@ const remember = (key: string, entry: TextVectorCall) => {
 /** Tests only: forget every call in flight and every remembered failure. */
 export function forgetTextVectorCalls() {
   textVectorCalls.clear();
+  sampleLogQuietUntil = 0;
 }
 
 async function fetchTextVector(
@@ -240,14 +262,24 @@ export function listingTextVector(text: string, callerAddress: string) {
   });
 }
 
-/** Products the listing's meaning kNN may return. */
-export const MEANING_K = 200;
+/** Products the meaning kNN may return. */
+export const MEANING_K = 1000;
+
+/** The three requests of the meaning step open no stored product: the product
+ *  id comes from the `id` field's own column. Such an answer has no `_id`.
+ *  Checked on staging (2026-12-23): the same ids, order and scores as the
+ *  `_source: false` form in 18 of 18 searches, in a fifth of the time. */
+const ID_ONLY = { stored_fields: "_none_", docvalue_fields: ["id"] };
+
+/** The product ids of id-only hits, in order. A hit with no readable id is
+ *  dropped. */
+export function idsOfHits(hits: any[]): number[] {
+  return (hits || []).map((hit) => Number(hit?.fields?.id?.[0])).filter((id) => Number.isFinite(id));
+}
 
 /** The meaning list of the listing and of the search box: the products nearest
  *  in meaning, with the visibility rules only. QA shops are hidden, unless
- *  `qaView` (the box in QA mode; its value comes only from `qaMode()`). No source: the product id is the hit's `_id` (checked on
- *  staging 2026-12-13, 99 of 99), and a `_source` filter would still load
- *  each product's stored vectors. */
+ *  `qaView` (the box in QA mode; its value comes only from `qaMode()`). */
 export function buildMeaningListQuery({
   vector,
   country,
@@ -261,26 +293,190 @@ export function buildMeaningListQuery({
   return {
     index: catalog_index,
     size: MEANING_K,
-    _source: false,
+    ...ID_ONLY,
     knn: {
       field: "text_vectors.vector",
       query_vector: vector,
       k: MEANING_K,
-      num_candidates: CANDIDATES,
+      num_candidates: MEANING_CANDIDATES,
       filter: { bool: { must, must_not } },
     },
   };
 }
 
-/** The product ids of the meaning kNN that pass the noise floor (the 20th
- *  hit's cosine plus the margin), in kNN order. All of them when there are
- *  fewer than 20 hits. */
-export function keptMeaningIds(hits: any[], margin = noiseMargin()): number[] {
-  const cut = noiseCut(hits || [], margin);
-  return (hits || [])
-    .filter((hit) => cut === null || 2 * (hit?._score ?? 0) - 1 >= cut)
-    .map((hit) => Number(hit?._id))
-    .filter((id) => Number.isFinite(id));
+const HAS_TEXT_VECTOR = {
+  nested: { path: "text_vectors", query: { exists: { field: "text_vectors.vector" } } },
+};
+
+/** The sample of the noise floor: up to 1,000 random products that the
+ *  meaning kNN could return (the same visibility rules, and a text vector).
+ *  The rules sit in `filter`, so nothing is scored but the random order. */
+export function buildSampleIdsQuery({ country, qaView = false }: { country: string; qaView?: boolean }) {
+  const { must, must_not } = buildBaseConditions({}, country, qaView);
+  return {
+    index: catalog_index,
+    size: SAMPLE_SIZE,
+    ...ID_ONLY,
+    track_total_hits: false,
+    query: {
+      function_score: {
+        query: { bool: { filter: [...must, HAS_TEXT_VECTOR], must_not } },
+        random_score: { seed: SAMPLE_SEED, field: "id" },
+        boost_mode: "replace",
+      },
+    },
+  };
+}
+
+/** The sample kNN: the same vector against the sample's products only. It
+ *  asks for the closest fifth, so its last hit is the floor. */
+export function buildSampleFloorQuery(vector: number[], sampleIds: number[]) {
+  const k = floorPosition(sampleIds.length);
+  return {
+    index: catalog_index,
+    size: k,
+    ...ID_ONLY,
+    knn: {
+      field: "text_vectors.vector",
+      query_vector: vector,
+      k,
+      num_candidates: CANDIDATES,
+      // These products already passed the visibility rules.
+      filter: { terms: { id: sampleIds } },
+    },
+  };
+}
+
+/** What the sample step gave: how many ids the sample request returned, and
+ *  the sample kNN's hits. */
+export type SampleFloor = { size: number; hits: any[] };
+
+/** The product ids of the meaning kNN that pass the noise floor, in kNN
+ *  order. A list under 20 hits is kept whole, and the sample is not read.
+ *  Null: the list has 20 or more hits and the sample cannot give a cut (no
+ *  sample, a sample under 20 products, a short sample kNN answer, or a last
+ *  hit with no score). */
+export function keptMeaningIds(
+  hits: any[],
+  sample: SampleFloor | null,
+  margin = noiseMargin(),
+): number[] | null {
+  const list = hits || [];
+  if (list.length < MIN_FOR_CUT) return idsOfHits(list);
+  if (!sample || sample.size < MIN_FOR_CUT || sample.hits.length < floorPosition(sample.size)) return null;
+  const cut = noiseCut(sample.hits, margin);
+  if (cut === null) return null;
+  return idsOfHits(list.filter((hit) => 2 * (hit?._score ?? 0) - 1 >= cut));
+}
+
+/** The time limit and the retries of one search request. */
+export type SearchLimits = { requestTimeout: number; maxRetries: number };
+
+/** The sample requests take 3 to 8 ms on the search backend. One slow sample
+ *  must not hold the page, so each gets one short try. */
+const SAMPLE_IDS_LIMITS: SearchLimits = { requestTimeout: 500, maxRetries: 0 };
+const SAMPLE_FLOOR_LIMITS: SearchLimits = { requestTimeout: 1000, maxRetries: 0 };
+
+/** Which part broke, when the meaning kNN itself answered. */
+export type MeaningStepPart = "sample-ids" | "sample-floor" | "sample-broken" | "unreadable-ids";
+
+/** The meaning step failed after the kNN answered. `cause` is the search
+ *  backend's own error for "sample-ids" and "sample-floor", and undefined for
+ *  the other two. The message is a fixed text plus `part`, never the cause's
+ *  text: an Elasticsearch error can quote the request. */
+export class MeaningStepFailed extends Error {
+  constructor(
+    public part: MeaningStepPart,
+    public cause?: unknown,
+  ) {
+    super(`The meaning step failed: ${part}`);
+    this.name = "MeaningStepFailed";
+  }
+}
+
+/** The whole meaning step: the meaning kNN beside (the sample request, then
+ *  the sample kNN), then the noise floor rule.
+ *  - Resolves with the kept ids (maybe none) and the kNN's own answer.
+ *  - Rejects with the kNN's own error when the kNN fails.
+ *  - Rejects with `MeaningStepFailed` when the list has 20 or more hits and
+ *    the sample gives no cut, or when hits came back and no id could be read.
+ *  `send` gets no limits for the kNN (the caller picks them) and the fixed
+ *  limits for the two sample requests. */
+export async function runMeaningStep({
+  vector,
+  country,
+  qaView = false,
+  send,
+}: {
+  vector: number[];
+  country: string;
+  qaView?: boolean;
+  send: (query: any, limits?: SearchLimits) => Promise<any>;
+}): Promise<{ ids: number[]; answer: any }> {
+  // The sample branch starts now, so it runs beside the kNN. It never
+  // rejects: it hands its failure over as a value. So only a failed kNN
+  // rejects below, and no late failure is left uncaught.
+  const sampling = (async (): Promise<SampleFloor | MeaningStepFailed> => {
+    let part: MeaningStepPart = "sample-ids";
+    try {
+      const sampleIds = idsOfHits(
+        (await send(buildSampleIdsQuery({ country, qaView }), SAMPLE_IDS_LIMITS))?.hits?.hits,
+      );
+      if (!sampleIds.length) return new MeaningStepFailed("sample-broken");
+      part = "sample-floor";
+      const floor = await send(buildSampleFloorQuery(vector, sampleIds), SAMPLE_FLOOR_LIMITS);
+      return { size: sampleIds.length, hits: floor?.hits?.hits || [] };
+    } catch (error) {
+      return new MeaningStepFailed(part, error);
+    }
+  })();
+  const answer = await send(buildMeaningListQuery({ vector, country, qaView }));
+
+  const hits = answer?.hits?.hits || [];
+  if (hits.length && !idsOfHits(hits).length) throw new MeaningStepFailed("unreadable-ids");
+  // A list under 20 products is kept whole, so it does not wait for the
+  // sample: a slow sample must not hold a small shop.
+  const sample = hits.length < MIN_FOR_CUT ? null : await sampling;
+  const sampleFailed = sample instanceof MeaningStepFailed;
+  const ids = keptMeaningIds(hits, sampleFailed ? null : sample);
+  if (ids === null) throw sampleFailed ? sample : new MeaningStepFailed("sample-broken");
+  return { ids, answer };
+}
+
+const LOG_TEXT_OF_PART: Record<MeaningStepPart, string> = {
+  "sample-ids": "the meaning sample request failed",
+  "sample-floor": "the meaning sample kNN failed",
+  "sample-broken": "the meaning sample gave no floor",
+  "unreadable-ids": "the meaning kNN gave no readable product id",
+};
+
+/** Until this time, a sample time-out or a broken sample is not logged again.
+ *  One process, no sharing between servers. */
+let sampleLogQuietUntil = 0;
+
+/** The log line for a failed meaning step: a fixed text and the short summary
+ *  of the cause, never the shopper's words. `where` is the caller's own name
+ *  in the log ("elasticSearch" or "GetSearchData").
+ *  Null inside the quiet minute. A slow search backend makes every search
+ *  time out on the sample, and a broken sample breaks every search the same
+ *  way, so these two are logged at most once per minute. Every other failure
+ *  is logged each time. */
+export function meaningStepFailureLog(
+  where: string,
+  failure: MeaningStepFailed,
+): { scenario: string; error: ReturnType<typeof errorSummary> } | null {
+  const sampleTimedOut =
+    (failure.part === "sample-ids" || failure.part === "sample-floor") &&
+    (failure.cause as any)?.name === "TimeoutError";
+  if (sampleTimedOut || failure.part === "sample-broken") {
+    const now = Date.now();
+    if (now < sampleLogQuietUntil) return null;
+    sampleLogQuietUntil = now + FAILURE_MEMORY_MS;
+  }
+  return {
+    scenario: `${where}: ${LOG_TEXT_OF_PART[failure.part]}, words search only`,
+    error: errorSummary(failure.cause),
+  };
 }
 
 const asList = (value: unknown): any[] => {
@@ -328,13 +524,13 @@ export function putMatchedPhotoFirst<T extends Record<string, any>>(products: T[
   });
 }
 
-/** The lowest cosine a product may have: the floor plus the margin. Null,
- *  so no cut, when fewer than 20 products have a text vector. The `_score`
- *  of a cosine field is (1 + cosine) / 2, but `similarity` takes the
- *  cosine. */
-export function noiseCut(floorHits: any[], margin = noiseMargin()): number | null {
-  const floorScore = floorHits?.[FLOOR_RANK - 1]?._score;
-  if (typeof floorScore !== "number") return null;
+/** The lowest cosine a product may have: the floor plus the margin, never
+ *  above 1. The floor is the cosine of the LAST hit of the sample kNN. Null
+ *  when that hit has no number as its score. The `_score` of a cosine field
+ *  is (1 + cosine) / 2. */
+export function noiseCut(sampleHits: any[], margin = noiseMargin()): number | null {
+  const floorScore = sampleHits?.[sampleHits.length - 1]?._score;
+  if (!Number.isFinite(floorScore)) return null;
   return Math.min(2 * floorScore - 1 + margin, 1);
 }
 
