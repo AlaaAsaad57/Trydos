@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useLayoutEffect } from "react";
 
 interface InfoTooltipProps {
   message: string;
@@ -21,6 +21,26 @@ export default function InfoTooltip({
 }: InfoTooltipProps) {
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
+  /**
+   * How far the box moves to stay on the screen, in px (more than 0: towards
+   * the right). The box opens from its icon, so an icon near the screen's
+   * edge would push part of the words off the screen.
+   */
+  const [nudge, setNudge] = useState(0);
+  useLayoutEffect(() => {
+    if (!isOpen) return setNudge(0);
+    const icon = containerRef.current?.getBoundingClientRect();
+    // The layout width: the opening animation scales the box, so its drawn size is smaller for a moment.
+    const width = boxRef.current?.offsetWidth;
+    if (!icon || !width) return;
+    const EDGE = 8;
+    const left = isRtl ? icon.right + 12 - width : icon.left - 12;
+    const pastRight = left + width - (window.innerWidth - EDGE);
+    const pastLeft = EDGE - left;
+    if (pastRight > 0) setNudge(-pastRight);
+    else if (pastLeft > 0) setNudge(pastLeft);
+  }, [isOpen, isRtl]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -45,8 +65,10 @@ export default function InfoTooltip({
 
   const posClass =
     position === "top"
-      ? `bottom-full mb-[8px] ${isRtl ? "right-[-12px]" : "left-[-12px]"}`
-      : `top-full mt-[8px] ${isRtl ? "right-[-12px]" : "left-[-12px]"}`;
+      ? "bottom-full mb-[8px]"
+      : "top-full mt-[8px]";
+  // 12 px before the icon's own side, then the move that keeps it on the screen.
+  const sideStyle = isRtl ? { right: -12 - nudge } : { left: -12 + nudge };
 
   return (
     <div
@@ -75,9 +97,11 @@ export default function InfoTooltip({
 
       {isOpen && (
         <div
+          ref={boxRef}
           role="tooltip"
           dir={isRtl ? "rtl" : "ltr"}
           className={`price-tooltip-animated absolute ${posClass} z-[999999] w-max max-w-[240px]`}
+          style={sideStyle}
         >
           <div className="relative flex items-center gap-[8px] rounded-[12px] bg-white px-[10px] py-[7px] text-[#1D1D1D] shadow-[0_4px_16px_rgba(0,0,0,0.12)] border border-[#EBEBEB]">
             {/* Warning / info circle icon from prices row */}

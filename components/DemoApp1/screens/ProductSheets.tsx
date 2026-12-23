@@ -563,8 +563,8 @@ export function CardMenu({
               },
             ]
           : []),
-        // An answered question keeps its words: the answer was given to them.
-        ...(last.own && !answer
+        // A review or a question the seller replied to keeps its words: the reply was given to them.
+        ...(last.own && !answer && !last.replied
           ? [
               {
                 key: "edit",

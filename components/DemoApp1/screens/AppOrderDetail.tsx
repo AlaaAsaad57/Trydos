@@ -414,10 +414,15 @@ export default function AppOrderDetail() {
 
   const onFormDone = (result: OrderFormResult) => {
     switch (result.kind) {
-      case "refresh":
+      case "refresh": {
+        // The comment form saved its own stars: they replace the stars of an
+        // earlier tap on the row, which would stay on show over the new value.
+        const rated = result.rated;
+        if (rated) setPendingRatings((prev) => ({ ...prev, [String(rated.lineId)]: rated.stars }));
         closeAll();
         details.reload();
         return;
+      }
       case "returnDraft":
         setReturnConfirm({ pack: result.pack, draft: result.draft });
         return;

@@ -299,7 +299,9 @@ export default function PhotoScreen() {
               onPhoto={showDraft}
               onFail={(error) => {
                 LogError({ error, scenario: "PhotoScreen: the camera could not be opened" });
-                showToast(t("Something went wrong"));
+                // A refusal is not a fault: the shopper can allow the camera and try again.
+                const refused = (error as { name?: string } | null)?.name === "NotAllowedError";
+                showToast(t(refused ? "Camera access denied" : "Something went wrong"));
                 setStage(profile.photo ? "saved" : "empty");
               }}
             />

@@ -322,7 +322,7 @@ Funnel designs that use these: `funnels/chat-stories-funnels.md`.
 ### Product page
 | Event | Fires when | Props | File |
 |---|---|---|---|
-| `delivery_stats_viewed` | The "Expected Shipping & Delivery" bottom sheet first opens for a product (fires once per opened product, on the lazy delivery-time fetch) | `product_id`, `expected_days` (`starting_setting.shipping_duration_days` + product `shipping_days`) | `components/products/ExpectedDeleiveryModal.tsx` |
+| `delivery_stats_viewed` | The "Expected Shipping & Delivery" bottom sheet first opens for a product (fires once per opened product, on the lazy delivery-time fetch) | `product_id`, `expected_days` (`starting_setting.shipping_duration_days` + product `shipping_days`) | `DeliverySheet` in `components/DemoApp1/screens/ProductSheets.tsx` (the product page); `components/products/ExpectedDeleiveryModal.tsx` (the old modal) |
 
 ---
 

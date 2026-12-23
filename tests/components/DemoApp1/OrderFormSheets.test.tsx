@@ -72,6 +72,11 @@ describe("the comment sheet", () => {
       track.mock.calls.find(([e]) => e === "order_item_rated")?.[1],
       "the save should fire order_item_rated with the comment and one photo",
     ).toMatchObject({ star_rating: 5, has_comment: true, image_count: 1, is_edit: false });
-    await waitFor(() => expect(onDone, "after the save the details should read the order again").toHaveBeenCalledWith({ kind: "refresh" }));
+    await waitFor(() =>
+      expect(
+        onDone,
+        "after the save the details should read the order again, and the form should hand on the 5 stars it saved for line 11: without them the row keeps the stars of an earlier tap",
+      ).toHaveBeenCalledWith({ kind: "refresh", rated: { lineId: 11, stars: 5 } }),
+    );
   });
 });

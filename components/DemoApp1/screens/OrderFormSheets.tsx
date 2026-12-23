@@ -56,7 +56,8 @@ export type OrderForm =
 
 /** What a form hands back. */
 export type OrderFormResult =
-  | { kind: "refresh" }
+  /** `rated`: the stars the comment form just saved for a line. */
+  | { kind: "refresh"; rated?: { lineId: number; stars: number } }
   | { kind: "returnDraft"; pack: Pack; draft: ReturnDraft }
   | { kind: "cancelQty"; pack: Pack; line: Line; qty: number }
   | { kind: "variant"; line: Line; change: VariantChange }
@@ -839,7 +840,7 @@ function CommentForm({
     try {
       setBusy(true);
       await rateLine(pack, line, { stars, comment, images, ratingId: saved?.id ?? null });
-      onDone({ kind: "refresh" });
+      onDone({ kind: "refresh", rated: { lineId: line.id, stars } });
     } catch (error) {
       LogError({ error, scenario: "Error in submit in CommentForm" });
     } finally {

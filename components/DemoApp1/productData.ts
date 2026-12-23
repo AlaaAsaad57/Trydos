@@ -38,6 +38,8 @@ export type CardLike = {
 /** Whose card it is: the shopper's own can be changed or deleted. */
 export type CardOwner = {
   own?: boolean;
+  /** The seller has replied to it: its words can no longer change (the old menu's rule). */
+  replied?: boolean;
   /** What the comments backend asks for with a change. */
   owner?: { id: unknown; type: unknown; images: unknown[] };
   /**

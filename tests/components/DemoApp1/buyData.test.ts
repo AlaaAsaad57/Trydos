@@ -137,3 +137,35 @@ describe("toBuyView (the buy bar and the size sheet of a real product)", () => {
     expect(view(product()).card.colors[1].images, "the card's Red colour lost its photos").toEqual(["/photo-Red.webp"]);
   });
 });
+
+describe("toBuyView while the luck price is open", () => {
+  // The product page's call while the luck clock runs: Blue M is already in
+  // the bag, added at 150 before the offer (a bag line keeps its price).
+  const lucky = () =>
+    toBuyView({
+      product: product({ luck_price: 120 }),
+      colors: [color("Blue"), color("Red")],
+      words: ["Dress"],
+      mark: { name: "Zara" },
+      currency: "USD",
+      counts: { likes: "3", comments: "0", shares: "1" },
+      oneSize: "One Size",
+      round: (value) => String(value),
+      luckLeft: 30,
+      kept: (keys, size) => (keys.includes("Blue") && size === "M" ? { price: 200, offer_price: 150 } : null),
+    });
+
+  it("shows a size that is already in the bag at its bag line's price", () => {
+    expect(
+      lucky().sizes[0][1].price,
+      "Blue M is in the bag at 150 (old price 200), and one more piece costs the same: the bar must not show the luck price 120",
+    ).toEqual({ was: "200", now: "150" });
+  });
+
+  it("shows a size that is not in the bag at the luck price", () => {
+    expect(
+      lucky().sizes[0][2].price,
+      "Blue L is not in the bag, so the bar must show the luck price 120 over the offer price 160",
+    ).toEqual({ was: "160", now: "120", luck: true });
+  });
+});

@@ -258,6 +258,25 @@ describe("personal info on real data", () => {
     );
   });
 
+  it("asks a shopper with no gender to pick one, as the old form did", async () => {
+    useAppStore.setState({ userProfile: { ...SHOPPER, gender: null } } as any);
+    draw(<PersonalInfoScreen />);
+    edit();
+    type("demo-personal-name", "Sara A.");
+    await act(async () => fireEvent.click(document.querySelector('[data-pw="demo-personal-save"]')!));
+    expect(
+      document.querySelector('[data-pw="demo-personal-gender-error"]')?.textContent,
+      "the shopper has no gender and tapped save: the gender line must ask for one",
+    ).toBe("Please select your gender");
+    expect(auth.UpdateProfile, "a profile with no gender was sent to the core backend").not.toHaveBeenCalled();
+
+    fireEvent.click(document.querySelector('[data-pw="demo-gender-women"]')!);
+    expect(
+      document.querySelector('[data-pw="demo-personal-gender-error"]')?.textContent ?? "",
+      "a gender was picked, so the gender line must be empty again",
+    ).toBe("");
+  });
+
   /** The core backend's answer to a new e-mail with no code yet (PR #699). */
   const wantsCode = async () => {
     const { EmailVerificationRequiredError } = await import("services/customerEmail");

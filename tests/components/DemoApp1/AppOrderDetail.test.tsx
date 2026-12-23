@@ -200,6 +200,12 @@ describe("the order details on real data", () => {
         "chat_id should open pack 2's delivery chat on the chat backend",
       ).toContain('"order_id":2'),
     );
+    await waitFor(() =>
+      expect(
+        String(useAppStore.getState().activeChat?.id),
+        "the new delivery chat (participant 5) must not be named ch-5: a reload on that address reads 5 as a contact's user id and opens that person's chat",
+      ).toBe("ch-order-5"),
+    );
   });
 
   it("fires order_details_viewed once", async () => {

@@ -883,6 +883,8 @@ export const DEMO_KEYS = [
   "Foot size must be between 20 and 55",
   // The photo screen: the old photo form's refusal text.
   "File upload failed.",
+  // The photo screen's camera: the shopper or the browser refused it.
+  "Camera access denied",
   // The bag and the checkout (`Home Page – 50`, `– 56`).
   ...CART_KEYS,
   // The checkout's delivery method sheet (`Home Page – 72`, `– 77`).

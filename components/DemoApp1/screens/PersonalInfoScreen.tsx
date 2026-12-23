@@ -127,6 +127,7 @@ export default function PersonalInfoScreen() {
     if (!name.trim()) found.name = translateFunction("Full name is required");
     if (emailChanged && email.trim() !== "" && !EMAIL.test(email.trim()))
       found.email = translateFunction("Please enter a valid email address");
+    if (!gender) found.gender = translateFunction("Please select your gender");
     return found;
   };
 
@@ -320,7 +321,10 @@ export default function PersonalInfoScreen() {
                 disabled={!editing}
                 aria-pressed={on}
                 data-pw={`demo-gender-${g.id}`}
-                onClick={() => setGender(g.id)}
+                onClick={() => {
+                  setGender(g.id);
+                  clearError("gender");
+                }}
                 // The slot is the file's width, but it may shrink down to its
                 // word: on a phone narrower than 430 px the field is narrower,
                 // and the three words must still fit in it. On a 430 px phone

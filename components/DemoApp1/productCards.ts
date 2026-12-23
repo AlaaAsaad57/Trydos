@@ -36,6 +36,7 @@ export function toReviewCard(comment: any, words: CardWords): ReviewCardData {
     facts: facts.join(" | "),
     recommends: Boolean(comment?.recommendation),
     own: Boolean(comment?.isOwner),
+    replied: Boolean(comment?.has_reply),
     owner: {
       id: comment?.ownerId,
       type: comment?.ownerType,
@@ -70,6 +71,7 @@ export function toQuestionCard(comment: any, words: CardWords): QuestionCardData
     variant: comment?.variant ?? "",
     text: comment?.comment ?? "",
     own: Boolean(comment?.isOwner),
+    replied: Boolean(comment?.has_reply),
     owner: {
       id: comment?.ownerId,
       type: comment?.ownerType,

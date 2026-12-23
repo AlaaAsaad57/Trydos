@@ -151,7 +151,10 @@ export function useOrderDetails({
       } else {
         const chat = {
           order_chat_participant_id: response?.data.chat_participant?.id,
-          id: `ch-${response?.data.chat_participant?.id}`,
+          // "ch-order-", not "ch-<number>": a reload on a new chat's address reads
+          // the number as a contact's user id, and a participant id is not one.
+          // With this id the reload finds no contact and says the chat is lost.
+          id: `ch-order-${response?.data.chat_participant?.id}`,
           channel_members: [
             { ...getUserChat(), user: getUserChat(), user_id: getUserChat()?.id },
             {

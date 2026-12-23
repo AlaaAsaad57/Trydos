@@ -35,6 +35,7 @@ import {
   cancelReturnRequest,
   changeAddress,
   changeVariant,
+  draftReturnLines,
   hideLine,
   hidePack,
   rateLine,
@@ -219,6 +220,23 @@ describe("the returns", () => {
     expect(order.CancelReturnRequest, "Cancel Return Request should send the request ids").toHaveBeenCalledWith({
       return_request_id: [900],
     });
+  });
+
+  it("a return of 1 of 3 pieces keeps the bought quantity on its line", () => {
+    // The order's own line: 3 pieces for 300. The return form hands on a copy
+    // of it whose `qty` is the returned quantity (1).
+    const bought = { ...line, id: 12, qty: 3, offer_price: 300 };
+    const ordered = { ...pack, id: 3, details: [bought] };
+    const draft = { line: { ...bought, qty: 1 }, qty: 1, images: [], reason: { id: 4 }, update: false };
+
+    const [returned] = draftReturnLines([ordered], null, draft);
+
+    expect(
+      returned?.line.qty,
+      "the confirmation divides the line's 300 by the line's quantity: with the returned quantity (1) there, one piece shows the money of all 3 pieces",
+    ).toBe(3);
+    expect(returned?.qty, "the shopper returns 1 piece, so the confirmation must count 1").toBe(1);
+    expect(returned?.pack?.id, "the returned line lost its own pack, so its money has no currency").toBe(3);
   });
 });
 

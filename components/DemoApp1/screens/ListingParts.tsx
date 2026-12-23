@@ -1055,7 +1055,11 @@ function FlashWords({
     "ends" in label ? live : { days: label.days, time: label.time };
   return (
     <span ref={node}>
-      <span className="font-bold">{t("Flash Deal")} | </span>
+      {/* No time yet (the server's HTML) or the deal is over: the words alone, with no bar after them. */}
+      <span className="font-bold">
+        {t("Flash Deal")}
+        {left ? " | " : ""}
+      </span>
       {left && (
         <>
           {t("{n}d").replace("{n}", String(left.days))} | {left.time}
