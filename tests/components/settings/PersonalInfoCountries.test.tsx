@@ -81,11 +81,12 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-async function renderPicker(props: any = {}) {
+async function renderPicker({ userProfile, ...props }: any = {}) {
   const setSettings = vi.fn();
   const r = await renderWithProviders(
     <PersonalInfoCountries local="gb-en" {...props} />,
-    { store: { setSettings } },
+    // A signed-in shopper by default: a real phone on the profile.
+    { store: { setSettings, userProfile: userProfile ?? { id: 9, phone: "+963912345678" } } },
   );
   await waitFor(() => expect(row("SY"), "the country list did not load").not.toBeNull());
   return { ...r, setSettings };
@@ -150,6 +151,22 @@ describe("changing country from the settings page", () => {
     expect(setLocaizationCookies, "the new country was not written to the cookie").toHaveBeenCalledWith("sy", "en");
     expect(setSettings, "the new starter settings were not stored").toHaveBeenCalled();
     expect(sessionStorage.getItem("starttingSetting"), "the new starter settings were not cached").not.toBeNull();
+  });
+
+  // Item 3.4: the profile tab's page sends a guest to the login, so a guest
+  // lands on the Settings screen, which has no login gate.
+  it("moves a guest to the Settings screen of the new country, not to the profile tab", async () => {
+    const moves = stubAddress("/gb-en/settings/countries");
+    await renderPicker({ userProfile: { id: 9, phone: "0" } });
+    const user = userEvent.setup();
+    await user.click(row("SY"));
+    await user.click(screen.getByText("Confirm"));
+
+    await waitFor(() =>
+      expect(moves, "a guest was not moved to the Settings screen of the new country").toEqual([
+        "/sy-en/settings/preferences",
+      ]),
+    );
   });
 
   it("logs refused starter settings and does not move", async () => {

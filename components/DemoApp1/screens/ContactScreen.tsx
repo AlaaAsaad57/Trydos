@@ -6,7 +6,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import XdIcon from "../../DemoApp/XdIcon";
 import type { XdIconName } from "../../DemoApp/xdIcons";
 import { CHAT } from "../chat/chatTheme";
-import { chatOnScreen, contactOf } from "../chat/chatModel";
+import { chatOnScreen, contactOf, labelChoices } from "../chat/chatModel";
 import ChatWaiting from "../chat/ChatWaiting";
 import ChatGate from "../chat/ChatGate";
 import { mirrorFor, usePageDir } from "../rtl";
@@ -294,7 +294,8 @@ function Contact() {
       <MediaSheet
         open={media}
         messages={chat.messages}
-        categories={state.categories}
+        // The design's labels, then every other tag the chat's loaded messages carry (item 5.8).
+        categories={labelChoices(state.categories, chat.messages)}
         tagged={extras && ((label) => extras.tagged(chat.id, label))}
         media={extras && ((type, before) => extras.media(chat.id, type, before))}
         onPick={(id) => {

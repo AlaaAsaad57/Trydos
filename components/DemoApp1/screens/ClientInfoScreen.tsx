@@ -1,13 +1,24 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { motion } from "framer-motion";
+import auth from "services/auth";
+import { useAppStore } from "store";
+import { LogError, translateFunction } from "utils/functions";
+import { parseFieldErrors } from "utils/fieldErrors";
 import XdIcon from "../../DemoApp/XdIcon";
 import { useDemoNav } from "../screenNav";
 import { useProfileData } from "../useProfileData";
+import { phoneForSave } from "../changePhone";
+// Not lazy, as CheckoutVerify in the bag: its white full screen (AuthOverlay)
+// must be there at the tap, while the phone screens' own chunk loads.
+import ChangePhoneFlow from "./ChangePhoneFlow";
 import Toast, { useToast } from "../chat/Toast";
 import { C, SAFE_BOTTOM, fill, lineBox } from "../demo1Layout";
 import { Box, ScreenHeader, ScreenPage, Stroke, Txt } from "../ui";
+
+/** The names the core backend gives the phone when it refuses a save. */
+const PHONE_FIELDS = new Set(["phone", "mobile_phone"]);
 
 /** One card of a pair: half the row, less half the 4 px gap (201 of 406). */
 const HALF = "calc((100% - 4px) / 2)";
@@ -25,8 +36,20 @@ const HALF = "calc((100% - 4px) / 2)";
  *
  * At the bottom, two 406 x 56 request buttons (0.5 `#C3C3C3` line, text 14
  * Medium, centred), pinned to the bottom of the page like the login's buttons.
- * No service takes these requests yet: they say "Soon available" (A-8,
- * backend C-4).
+ *
+ * "Change my Phone Number Request" changes the number at once, the way the old
+ * personal info form did (item 8.7; the owner, 2026-12-24: "as development,
+ * keep this UI"). It needs no new backend:
+ *  1. ChangePhoneFlow: the new number, then a code by SMS or WhatsApp, checked
+ *     on the core backend's phone-update path. A right code gives an `id_token`.
+ *  2. `auth.UpdateProfile({ phone, id_token })` saves the number on the stories,
+ *     chat and core backends, then in the store and the profile cookie. The
+ *     phone card reads the store, so it shows the new number with no reload.
+ * A refused save (a number another account has) is shown by the request
+ * layer; the backend's reason for the phone also goes under the phone card.
+ *
+ * "Delete my account Request" has no service yet: it says "Soon available"
+ * (A-8, backend C-4).
  *
  * Real values (D-31, A-8): the id, the phone, and "Verified" for a shopper
  * whose phone is on record. Status, type and "client since" have no source in
@@ -37,9 +60,58 @@ const HALF = "calc((100% - 4px) / 2)";
  * file's 4 px gap. On a 430 px phone they are the file's 406 and 201.
  */
 export default function ClientInfoScreen() {
-  const { t, back, navigate } = useDemoNav();
+  const { t, back, navigate, locale } = useDemoNav();
+  const language = locale.split("-")[1];
   const profile = useProfileData();
   const [toast, showToast] = useToast();
+
+  /** The phone change is open (the sign-in's screens, over this page). */
+  const [changing, setChanging] = useState(false);
+  /** The profile save with the new number is out. */
+  const [saving, setSaving] = useState(false);
+  /** Why the core backend refused the new number, or "". */
+  const [refusal, setRefusal] = useState("");
+
+  // The global auth surfaces win (session expired, phone re-verify): they use
+  // the same scaled canvas, which can be on the page only once. Closed here,
+  // and not only hidden, so the flow does not come back when they close.
+  const loginOpen = useAppStore((s) => s.loginOpen);
+  const shouldAuthinticated = useAppStore((s) => s.shouldAuthinticated);
+  useEffect(() => {
+    if (loginOpen || shouldAuthinticated) setChanging(false);
+  }, [loginOpen, shouldAuthinticated]);
+
+  const openChange = () => {
+    if (saving) return;
+    // The real app shows this screen to a signed-in shopper only (S4-4). The
+    // /demo preview also draws it for a guest, who has no number to change.
+    if (!profile.signedIn) return showToast(t("Soon available"));
+    setRefusal("");
+    setChanging(true);
+  };
+
+  /** A right code: save the number it proved, with the code's `id_token`. */
+  const savePhone = async (idToken: string, phone: string) => {
+    setChanging(false);
+    setSaving(true);
+    try {
+      await auth.UpdateProfile(
+        { phone: phoneForSave(phone), id_token: idToken },
+        useAppStore.getState().userProfile,
+      );
+      showToast(translateFunction("Changes were saved", language));
+    } catch (error) {
+      // The request layer already showed the refusal, and UpdateProfile put
+      // the old number back on the backends that had taken the new one.
+      LogError({ error, scenario: "ClientInfoScreen: the new phone number was not saved" });
+      const reasons = (parseFieldErrors((error as Error)?.message) ?? [])
+        .filter(({ field }) => PHONE_FIELDS.has(field))
+        .flatMap(({ messages }) => messages);
+      setRefusal(reasons.join(" "));
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const since =
     profile.clientSince === null ? (
@@ -84,10 +156,16 @@ export default function ClientInfoScreen() {
             <motion.button
               key={label}
               type="button"
+              data-pw={i === 0 ? "demo-client-info-change-phone" : "demo-client-info-delete"}
               whileTap={{ scale: 0.98 }}
-              onClick={() => showToast(t("Soon available"))}
+              // The save takes a few seconds (three backends): the button
+              // waits, dimmed, as the save buttons of the other profile screens.
+              disabled={i === 0 && saving}
+              aria-busy={i === 0 && saving ? true : undefined}
+              onClick={i === 0 ? openChange : () => showToast(t("Soon available"))}
               className="relative shrink-0 cursor-pointer font-medium"
               style={{
+                opacity: i === 0 && saving ? 0.5 : 1,
                 marginTop: i === 0 ? 0 : 8,
                 width: "100%",
                 height: 56,
@@ -172,6 +250,33 @@ export default function ClientInfoScreen() {
         value={<bdi dir="ltr">{profile.phone}</bdi>}
         line
       />
+      {/* The backend's reason for a refused number: the red line of the
+          Personal Info fields (11 px, 5 under the card, 24 in). */}
+      {refusal && (
+        <p
+          role="alert"
+          data-pw="demo-client-info-phone-error"
+          className="shrink-0 font-normal"
+          style={{
+            marginTop: 5,
+            marginInlineStart: 24,
+            width: fill(24),
+            fontSize: 11,
+            lineHeight: `${lineBox(11)}px`,
+            color: C.red,
+          }}
+        >
+          {refusal}
+        </p>
+      )}
+      {changing && (
+        <ChangePhoneFlow
+          language={language}
+          currentPhone={profile.phoneRaw}
+          onClose={() => setChanging(false)}
+          onVerified={savePhone}
+        />
+      )}
       {/* Over the two request buttons. */}
       <Toast text={toast} bottom={36 + 56 * 2 + 8 + 24} fixed />
     </ScreenPage>

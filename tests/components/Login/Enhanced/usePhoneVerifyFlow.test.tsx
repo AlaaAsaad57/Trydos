@@ -535,7 +535,7 @@ describe("verifying the code", () => {
           onSuccess,
           "the host is only told the shopper is through by this callback — if " +
             "it never fires, the shopper is verified and the app does not know",
-        ).toHaveBeenCalledWith(outcome);
+        ).toHaveBeenCalledWith(outcome, PHONE);
       },
       { timeout: 2000 },
     );

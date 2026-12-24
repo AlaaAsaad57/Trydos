@@ -51,6 +51,7 @@ vi.mock("next/dynamic", async () => {
 });
 
 import AppScreens from "components/DemoApp1/AppScreens";
+import { useAppStore } from "store";
 
 const ROWS: AppScreenRow[] = [
   { path: "settings", screen: "settings" },
@@ -180,6 +181,46 @@ describe("the screen mount", () => {
       screen.queryByTestId("screen-settings/profile"),
       "the profile menu should show at once",
     ).not.toBeNull();
+  });
+
+  // Item 3.4: the Settings screen is open to a guest. The level above it is
+  // the profile tab, whose page sends a guest to the login.
+  it("sends a guest home, not to the profile tab, when Settings was opened straight", () => {
+    useAppStore.setState({ userProfile: { id: 5, phone: "0" } } as never);
+    try {
+      mount("/sy-en/settings/preferences", [
+        ...ROWS,
+        { path: "settings/preferences", screen: "settings/preferences" },
+      ]);
+      fireEvent.click(screen.getByText("back"));
+      expect(
+        router.replace,
+        "back on Settings sent a guest to the profile tab, which leads to the login",
+      ).not.toHaveBeenCalledWith("/sy-en/settings", { scroll: false });
+      expect(
+        router.replace,
+        "back on Settings, opened by its link, did not send a guest to the home page",
+      ).toHaveBeenCalledWith("/sy-en");
+    } finally {
+      useAppStore.setState({ userProfile: null } as never);
+    }
+  });
+
+  it("sends a signed-in shopper from Settings up to the profile tab", () => {
+    useAppStore.setState({ userProfile: { id: 5, phone: "+963912345678" } } as never);
+    try {
+      mount("/sy-en/settings/preferences", [
+        ...ROWS,
+        { path: "settings/preferences", screen: "settings/preferences" },
+      ]);
+      fireEvent.click(screen.getByText("back"));
+      expect(
+        router.replace,
+        "back on Settings did not send a signed-in shopper to the profile tab",
+      ).toHaveBeenCalledWith("/sy-en/settings", { scroll: false });
+    } finally {
+      useAppStore.setState({ userProfile: null } as never);
+    }
   });
 
   // Stage 7e part 3 (FR-3, AC-3): the list and one order are screens of the mount.

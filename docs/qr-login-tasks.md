@@ -452,17 +452,23 @@ they are, a QR login signs in to the market backend only, and `finishLogin` repo
 - Routes: `app/api/qr-login/**`. Shared server code: `utils/server/qrLogin.ts`.
 - OTP login and QR login share their sign-in steps in `utils/server/finishLogin.ts`.
 - Browser calls: `services/qrLogin/index.ts`.
-- Screens: `components/Login/Enhanced/screens/QrLoginScreen.tsx` (login) and
-  `components/Login/QrDeviceSheet.tsx` (Settings).
+- Screens, in the new design: `NewLoginDesign/QrBottomSheet.tsx` with
+  `NewLoginDesign/useQrLoginCode.ts` (the login's QR sheet), and
+  `components/DemoApp1/qr/QrLinkFlow.tsx` (the camera, the approve sheet and the
+  device's own code). `QrLinkFlow` opens from the profile's "Web" mark, and from
+  "Scan a code" on the login's QR sheet on a phone. The checkout's verify keeps
+  "Soon available" on its QR sheet.
 - **Short tokens:** the market access token lives 60 seconds. The routes never refresh
   the pair, because the refresh token is single-use. A 401 goes back to the browser,
   which runs the app's shared refresh once and sends the call again.
 - The service paths (`login_by_qr`, `exchange_qr_token`) are in `utils/fetch/Endpoints.ts`.
   Change them there if a service picks another path.
 - QR login does not sign in to the wallet.
-- **Hidden for now:** the QR buttons (login first screen, Settings profile card) show only
-  when `NEXT_PUBLIC_QR_LOGIN_ENABLED` is `"true"` (`isQrLoginEnabled` in
-  `services/qrLogin`). Turn it on when the backends in sections 1 and 2 are live.
+- **Switched off for now:** QR login works only when `NEXT_PUBLIC_QR_LOGIN_ENABLED`
+  is `"true"` (`isQrLoginEnabled` in `services/qrLogin`). The new design keeps its
+  buttons on show: with the switch off the login's QR sheet says "Soon available"
+  and the profile's "Web" mark does nothing. Turn it on when the backends in
+  sections 1 and 2 are live.
 
 The browser calls only these routes, never the market backend. Tokens and the secret
 never reach browser JavaScript.

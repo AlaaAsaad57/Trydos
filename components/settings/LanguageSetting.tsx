@@ -3,7 +3,7 @@ import InfoTooltip from "components/global/InfoTooltip";
 import { useState } from "react";
 import { translateFunction } from "utils/functions";
 import { FlagIcon } from "utils/tinyUtils";
-import { setLocaizationCookies } from "utils/cookies/cookie-manager";
+import { changeLanguage as changeAppLanguage } from "utils/changeLocale";
 import BackBar from "components/setting/BackBar";
 
 function LanguageSetting({
@@ -22,13 +22,10 @@ function LanguageSetting({
   const changeLanguage = async (language: any) => {
     try {
       setIsSettingLanguage(true);
-
-      setLocaizationCookies(null, language);
       setSelectedLanguage(language);
-      sessionStorage.removeItem("starttingSetting");
-      window.location.href = `/${
-        (local as string)?.split("-")[0]
-      }-${language}/settings`;
+      // The cookies, then one full load on the new language: a guest lands on
+      // the Settings screen, not on the login (item 3.4, utils/changeLocale).
+      changeAppLanguage((local as string)?.split("-")[0], language);
     } catch (error) {
       setIsSettingLanguage(false);
     }

@@ -101,7 +101,6 @@ const SCREEN_PAGES = [
   ["profile/address/new/page", "settings/profile/address/new"],
   ["profile/client-info/page", "settings/profile/client-info"],
   ["client-id/page", "settings/client-id"],
-  ["preferences/page", "settings/preferences"],
   ["wallet/page", "settings/wallet"],
 ] as const;
 
@@ -145,6 +144,25 @@ describe("the pages of the new screens", () => {
       expect(navigationSpies.redirect, `${file} redirected a signed-in shopper`).not.toHaveBeenCalled();
     },
   );
+});
+
+// Item 3.4: the Settings screen is open to a guest, who must be able to
+// change the country and the language. Its page has no login gate.
+describe("the page of the Settings screen", () => {
+  it.each([
+    ["a guest", { name: "guest", phone: "0" }],
+    ["a visitor with no profile cookie", null],
+    ["a signed-in shopper", { name: "Sara", phone: "963900000000" }],
+  ])("renders nothing and sends %s nowhere, so the mount draws the screen", async (_who, profile) => {
+    spies.profile.current = profile;
+    const { default: Page } = await load("preferences/page");
+
+    expect(await Page(), "preferences/page rendered content of its own").toBeNull();
+    expect(
+      navigationSpies.redirect,
+      "preferences/page sent the visitor away, but Settings has no login gate",
+    ).not.toHaveBeenCalled();
+  });
 });
 
 describe("the other settings pages", () => {

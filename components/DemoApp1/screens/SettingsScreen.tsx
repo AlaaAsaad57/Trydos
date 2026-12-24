@@ -31,6 +31,12 @@ const NotificationsPanel = dynamic(
  * notification topics, My Checklist, the country and the language pages.
  * Under the rows sits the old seller card as it is (become a seller, or the
  * sales link for a shopper with a shop), with its own loading and retry.
+ *
+ * A guest may open this screen too (item 3.4 of
+ * UI-MIGRATION-MISSING-FEATURES.md): its page has no login gate, so a guest
+ * can change the country and the language. The seller card draws nothing for
+ * a guest. No part of the design leads a guest here yet; the owner adds that
+ * entry later. The change itself is utils/changeLocale.ts.
  */
 export default function SettingsScreen() {
   const { t, back, locale } = useDemoNav();

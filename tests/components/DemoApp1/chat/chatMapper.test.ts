@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   statusOf,
+  timesOf,
   toBookContact,
   toChatState,
   toContact,
@@ -238,20 +239,58 @@ describe("chat mapper — one message", () => {
     expect(toMessage(msg({ type: "SomethingNew" }), ctx), "an unknown message type was not left out").toBeNull();
   });
 
-  it("takes only my own label, and only one of the design's 5", () => {
+  it("takes every tag still on the message: a design label, an old chat tag and own words, mine or not", () => {
     const m = toMessage(
       msg({
         tags: [
           { tag: "urgent", count: 1, user_ids: [ME] },
           { tag: "payment", count: 1, user_ids: [PEER] },
-          { tag: "shipping", count: 1, user_ids: [ME] },
+          { tag: "shipping", count: 2, user_ids: [ME, PEER] },
+          { tag: "ask Sara", count: 1, user_ids: [ME] },
+          { tag: "orders", count: 0, user_ids: [] },
         ],
       }),
       ctx,
     );
-    expect(m?.category, "the message did not take my design label, or took another user's or a non-design tag").toBe(
-      "shipping",
+    expect(
+      m?.tags,
+      "the message's tags are not every tag with a holder, each with 'mine' and its count (a tag nobody holds must be left out)",
+    ).toEqual([
+      { id: "urgent", mine: true, count: 1 },
+      { id: "payment", mine: false, count: 1 },
+      { id: "shipping", mine: true, count: 2 },
+      { id: "ask Sara", mine: true, count: 1 },
+    ]);
+  });
+
+  it("a message with no tag carries no tags list", () => {
+    const m = toMessage(msg({ tags: [{ tag: "orders", count: 0, user_ids: [] }] }), ctx);
+    expect(m && "tags" in m, "a message nobody tagged carries a tags list").toBe(false);
+  });
+
+  it("a message I sent carries its times: sent, and arrived and seen once they happened (3 hours added, as the old chat)", () => {
+    const seen = toMessage(
+      msg({ sender_user_id: ME, message_status: [status(ME), status(PEER, { received: true, watched: true })] }),
+      ctx,
     );
+    expect(seen?.info, "a seen message does not carry its sent, arrived and seen times").toEqual({
+      sent: "10:00",
+      received: "13:59",
+      seen: "14:00",
+    });
+    const sent = toMessage(msg({ sender_user_id: ME, message_status: [status(ME), status(PEER)] }), ctx);
+    expect(sent?.info, "a message that has not arrived carries more than its sent time").toEqual({ sent: "10:00" });
+    expect(timesOf(msg({ sender_user_id: ME, message_status: [status(ME, { watched: true }), status(PEER)] }), ME).seen,
+      "my own 'watched' was taken as the other member's seen time").toBeUndefined();
+  });
+
+  it("only a stored message I sent carries times: not theirs, not one still going out, not a call", () => {
+    const theirs = toMessage(msg({ message_status: [status(ME, { received: true, watched: true })] }), ctx);
+    expect(theirs && "info" in theirs, "a message from the other person carries times").toBe(false);
+    const going = toMessage(msg({ sender_user_id: ME, id: "", mid: "m-1" }), ctx);
+    expect(going && "info" in going, "a message still going out carries times").toBe(false);
+    const call = toMessage(msg({ type: "VoiceCall", sender_user_id: ME, duration_in_seconds: 60 }), ctx);
+    expect(call && "info" in call, "a call carries times").toBe(false);
   });
 
   it("takes the reminder time", () => {

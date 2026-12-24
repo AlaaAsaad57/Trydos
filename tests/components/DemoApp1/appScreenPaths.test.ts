@@ -4,6 +4,7 @@ import {
   appHrefFor,
   appScreenFromPath,
   isAppScreenOn,
+  needsAccount,
   type AppScreenRow,
 } from "components/DemoApp1/appScreenPaths";
 import { APP_SCREEN_VIEWS } from "components/DemoApp1/AppScreenView";
@@ -120,5 +121,24 @@ describe("the path table of the screen mount", () => {
       twice(APP_SCREENS.map((row) => row.screen)),
       "a screen with two paths would get a URL from the first row only",
     ).toEqual([]);
+  });
+});
+
+// Item 3.4: Settings is the one settings screen a guest may open.
+describe("the settings screens that need an account", () => {
+  it("counts the profile tab and the screens under it", () => {
+    expect(needsAccount("settings"), "the profile tab should need an account").toBe(true);
+    expect(
+      needsAccount("settings/profile/personal-info"),
+      "personal info should need an account",
+    ).toBe(true);
+  });
+
+  it("does not count Settings itself, nor a screen outside the profile", () => {
+    expect(
+      needsAccount("settings/preferences"),
+      "the Settings screen is open to a guest, so it should not need an account",
+    ).toBe(false);
+    expect(needsAccount("home"), "the home page should not need an account").toBe(false);
   });
 });

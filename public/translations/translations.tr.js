@@ -3519,6 +3519,13 @@ const translations = {
   "Found by meaning": "Anlama göre bulundu",
   "Store Collections": "Mağaza Koleksiyonları",
   "Zoom": "Yakınlaştır",
+  "Your own tag": "Kendi etiketiniz",
+  "Message info": "Mesaj bilgisi",
+  "Sent": "Gönderildi",
+  "Received": "İletildi",
+  "Seen": "Görüldü",
+  "Enter your new phone number": "Yeni telefon numaranızı girin",
+  "This is already your phone number.": "Bu zaten sizin telefon numaranız.",
 };
 
 export default translations;

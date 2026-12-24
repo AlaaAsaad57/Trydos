@@ -8,7 +8,8 @@ import { translateFunction } from "utils/functions";
 import { C, ROW, fill } from "../demo1Layout";
 import { Txt } from "../ui";
 import type { ChatReminder, MediaPage, MediaType, TaggedLine } from "./chatContext";
-import { reminderLabel, type Category, type ChatMessage } from "./chatModel";
+import { reminderLabel, type Category, type ChatMessage, type MessageTimes, type Status } from "./chatModel";
+import { CHAT } from "./chatTheme";
 import PageEdge from "./PageEdge";
 import PickSheet, { PickBox, PickRow } from "./PickSheet";
 
@@ -16,6 +17,68 @@ import PickSheet, { PickBox, PickRow } from "./PickSheet";
   Two sheets for old chat features with no XD board (D-36b), in the manner of
   the Archived sheet (PickSheet). The designer checks both.
 */
+
+/** The steps of a message I sent, in the order they happen, with the tick each one shows. */
+const INFO_STEPS: { key: keyof MessageTimes; word: string; status: Status }[] = [
+  { key: "sent", word: "Sent", status: "sent" },
+  { key: "received", word: "Received", status: "delivered" },
+  { key: "seen", word: "Seen", status: "read" },
+];
+
+/**
+ * "Message info": when a message I sent went out, arrived and was seen (the
+ * old chat's hover dates; item 5.12). It opens when the message is pulled
+ * the other way from a reply (MessageRow). One row per step that has
+ * happened: the step's tick, as the bubble draws it, on the sent bubble's
+ * purple, its word 14 Medium and its time 12 grey under it. The XD file has
+ * no board for it: it is built from the Remind me sheet's rows.
+ */
+export function InfoSheet({
+  open,
+  times,
+  onClose,
+}: {
+  open: boolean;
+  /** The message's times; the sheet keeps the last ones while it goes down. */
+  times?: MessageTimes;
+  onClose: () => void;
+}) {
+  const steps = INFO_STEPS.filter((step) => times?.[step.key]);
+  return (
+    <PickSheet open={open} title={translateFunction("Message info")} testId="demo-info-sheet" y={560} onClose={onClose}>
+      {steps.map((step, i) => (
+        <div
+          key={step.key}
+          data-pw={`demo-info-${step.key}`}
+          className="flex items-center shrink-0"
+          style={{
+            marginTop: i === 0 ? 16 : 2,
+            marginInlineStart: ROW.x,
+            width: fill(ROW.x),
+            height: 60,
+            borderRadius: ROW.radius,
+            background: C.card,
+          }}
+        >
+          <PickBox background={CHAT.sent}>
+            {/* The bubble's own ticks (`Mark` in messages.tsx): Bold, white, and blue once seen. */}
+            <Txt size={14} weight="bold" color={step.status === "read" ? CHAT.callBlue : C.white}>
+              {step.status === "sent" ? "|" : "||"}
+            </Txt>
+          </PickBox>
+          <span className="flex flex-col min-w-0 grow" style={{ marginInlineStart: 12 }}>
+            <Txt size={14} weight="medium">
+              {translateFunction(step.word)}
+            </Txt>
+            <Txt size={12} color={C.grey} data-pw={`demo-info-${step.key}-time`}>
+              {times?.[step.key]}
+            </Txt>
+          </span>
+        </div>
+      ))}
+    </PickSheet>
+  );
+}
 
 /**
  * My reminders, soonest first (the old Reminders folder). A tap opens the
@@ -104,7 +167,8 @@ export function MediaSheet({
 }: {
   open: boolean;
   messages: readonly ChatMessage[];
-  categories: readonly Category[];
+  /** The labels to pick from. `known: false` marks a shopper's own tag: its name shows as written. */
+  categories: readonly (Category & { known?: boolean })[];
   /** The chat's messages with a label; none on `/demo`, which has no labels list. */
   tagged?: (label: string) => Promise<TaggedLine[] | null>;
   /**
@@ -259,7 +323,17 @@ export function MediaSheet({
       <div className="flex overflow-x-auto shrink-0" style={{ marginTop: 16, paddingInline: ROW.x, scrollbarWidth: "none" }}>
         {chip("media", t("Media & Files"), label === null && kind === null, () => pickLabel(null))}
         {mediaOf && KINDS.map((k) => chip(k.id, translateFunction(k.word), kind === k.type, () => pickKind(k.type)))}
-        {tagged && categories.map((c) => chip(c.id, t(c.name as DemoKey), label === c.id, () => pickLabel(c.id), c.color))}
+        {tagged &&
+          categories.map((c) =>
+            // An own tag can be any word, "media" too: its chip gets its own key.
+            chip(
+              c.known === false ? `own-${c.id}` : c.id,
+              c.known === false ? c.name : t(c.name as DemoKey),
+              label === c.id,
+              () => pickLabel(c.id),
+              c.color,
+            ),
+          )}
       </div>
 
       {kind !== null ? (

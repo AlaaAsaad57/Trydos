@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useAppStore } from "store";
 import { translateFunction } from "utils/functions";
 import { openPage } from "components/ModalRoute/pageSlide";
+import { settingsHomePath } from "utils/changeLocale";
 
 const BackBar = ({
   local,
@@ -58,7 +59,11 @@ const BackBar = ({
     if (lastPathname) router.back();
     setLoading(true);
     if (preivous_page) {
-      openPage(preivous_page, () => router.push(preivous_page));
+      // The profile tab needs an account. A guest who goes "back" to it would
+      // land on the login, so a guest goes to the Settings screen (item 3.4).
+      const target =
+        preivous_page === `/${local}/settings` ? settingsHomePath(local) : preivous_page;
+      openPage(target, () => router.push(target));
       return;
     }
     if (pathname === `/${local}/settings` || !lastPathname) {

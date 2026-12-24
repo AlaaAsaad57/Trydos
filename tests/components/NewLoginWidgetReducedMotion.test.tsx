@@ -32,7 +32,8 @@ vi.mock("NewLoginDesign/QuickPreviewScreen", async (importOriginal) => {
 vi.mock("NewLoginDesign/NewGetStartedScreen", () => ({ default: () => null }));
 // The QR sheet asks for a session when it opens; here the answer never comes,
 // so the sheet stays on its first state.
-vi.mock("services/qrLogin", () => ({
+vi.mock("services/qrLogin", async (importOriginal) => ({
+  ...((await importOriginal()) as Record<string, unknown>),
   createQrSession: () => new Promise(() => {}),
   getQrStatus: () => new Promise(() => {}),
 }));

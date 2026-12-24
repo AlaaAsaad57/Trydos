@@ -18,6 +18,8 @@ import {
   type ChatThread,
   type Contact,
   type DeliveryMark,
+  type MessageLabel,
+  type MessageTimes,
   type InviteContact,
   type PreviewWords,
   type Side,
@@ -154,6 +156,50 @@ export function statusOf(m: Message, myId: string | number): Status {
   return "sent";
 }
 
+/**
+ * The chat backend's "arrived" and "seen" times read 3 hours early, and the
+ * store writes its own the same way (`getAdjustedDateString` in
+ * store/chat/reducer.ts). The old chat adds the 3 hours back when it shows
+ * them (`getMessageTime(…, false)` in store/chat/chatUtils.tsx); so does this.
+ */
+const STATUS_TIME_SHIFT_MS = 3 * 60 * 60 * 1000;
+
+/** A status time of the chat backend as a moment, with the 3 hours put back. */
+const statusMoment = (at: string) => new Date(new Date(at).getTime() + STATUS_TIME_SHIFT_MS);
+
+/**
+ * How one time of "Message info" reads (item 5.12). `at` is the moment; the
+ * page gives `locale` ("sy-en") and `now`. `dayPill` in chatModel.ts already
+ * knows "today", "yesterday" and how a date reads in the page's language.
+ */
+export function infoClock(at: Date, locale = "en", now = new Date()): string {
+  // TODO(human): decide what a time that is not from today shows.
+  // Now every time is the clock only ("14:05"), also for a message of last week.
+  return clockNow(at);
+}
+
+/**
+ * When a message I sent went out, arrived and was seen: the same three times,
+ * under the same conditions, as the old chat's hover dates
+ * (components/Chat/components/messages/MessageHoverDates.tsx on `development`).
+ */
+export function timesOf(
+  m: Message,
+  myId: string | number,
+  locale?: string,
+  now?: Date,
+): MessageTimes {
+  const theirs = Array.isArray(m.message_status)
+    ? m.message_status.find((s) => !sameId(s.user_id, myId))
+    : undefined;
+  const read = (at: Date) => infoClock(at, locale, now);
+  return {
+    sent: read(new Date(m.created_at)),
+    ...(theirs?.is_received === 1 && theirs.received_at ? { received: read(statusMoment(theirs.received_at)) } : {}),
+    ...(theirs?.is_watched && theirs.watched_at ? { seen: read(statusMoment(theirs.watched_at)) } : {}),
+  };
+}
+
 /** What a row or a quote says of a message. */
 export function wordsOf(m: Message, words: MapWords): string {
   if (isDeleted(m)) return words.deleted;
@@ -195,17 +241,22 @@ export function toMessage(
 
   const own = side === "out";
   const pending = !!m.mid;
-  const myLabel = m.tags?.find(
-    (tag) =>
-      tag.user_ids?.some((u) => sameId(u, ctx.myId)) &&
-      CHAT_LABELS.some((label) => label.id === tag.tag),
-  )?.tag;
+  // Every tag somebody still has on the message: a design label, a tag the
+  // old chat suggested, or free text. Several at once (the old chat's rule).
+  const tags: MessageLabel[] = (m.tags ?? [])
+    .filter((tag) => tag.count > 0)
+    .map((tag) => ({
+      id: tag.tag,
+      mine: !!tag.user_ids?.some((u) => sameId(u, ctx.myId)),
+      count: tag.count,
+    }));
   const parent = m.parent_message;
   const remindAt = m.reminder?.remind_at ? timeOf(m.reminder.remind_at) : NaN;
   const base = {
     id,
     time,
-    ...(myLabel ? { category: myLabel } : {}),
+    ...(tags.length > 0 ? { tags } : {}),
+    ...(own && !pending && !isCall(m) ? { info: timesOf(m, ctx.myId, ctx.locale, ctx.now) } : {}),
     ...(Number.isNaN(remindAt) ? {} : { reminderAt: remindAt }),
     ...(pending ? { pending: true } : {}),
     ...(m.is_forward === 1 ? { forwarded: true } : {}),

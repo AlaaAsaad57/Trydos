@@ -7,6 +7,15 @@ We move the features in batches. Tick a box when its feature is on `ui-migration
 They were checked with types, lint, unit tests, a compile build and pictures with sample data.
 They were **not** checked with real staging data or on a phone.
 
+**2026-12-24:** the owner answered 8 of the 13. Done in code: 3.4, 5.8, 5.12, 8.7, 8.10. Not needed: 6.20, 6.21, the rest of 8.12.
+The owner then left out the last 5 (3.9, 5.14, 6.17, 7.10, 8.11), so no box is open. Checked with types, lint, unit
+tests and a compile build. **Not** checked in a browser, on a phone, or with a real code, a real QR scan or a real chat.
+
+**2026-12-24, second look:** the 47 commits made on `development` after this list (`1e546316c..c0fbf7faa`) were compared
+with this branch. Only the real wallet (7 commits), the CI workflow files (4 commits) and one doc-only commit are not
+here. The two new features of those days, search by meaning in the box and the photo magnifier, are used by the new
+screens. No new missing feature was found.
+
 ## How this list was made
 
 - A script started from the real pages of both branches and followed the imports. It left out `/demo`,
@@ -33,12 +42,12 @@ Short paths: `D1/` = `components/DemoApp1/`, `SCR/` = `components/DemoApp1/scree
 |---|---|---|---|---|---|
 | 1 | Checkout is safe and correct | 9 | 6 | 0 | almost no design, no backend |
 | 2 | Ways to pay, prices, cart actions | 12 | 6 | 0 | a place in the design; code and backend are ready |
-| 3 | Quick fixes: home, search, orders, account | 16 | 6 | 2 (3.4, 3.9) | almost nothing |
+| 3 | Quick fixes: home, search, orders, account | 16 | 6 | 0 (3.9 left out) | almost nothing |
 | 4 | Chat: fixes with no design | 17 | 4 | 0 | nothing (4.4 needs a place in the header) |
-| 5 | Chat: parts that need a design | 14 | 4 | 3 (5.8, 5.12, 5.14) | design |
-| 6 | Product page | 22 | 6 | 3 (6.17, 6.20, 6.21) | mostly design; the backend is ready |
-| 7 | Home, listing and search | 10 | 4 | 1 (7.10) | design, and some owner answers |
-| 8 | Orders and account: the rest | 12 | 0 | 4 (8.7, 8.10, 8.11, half of 8.12) | design; backend for 8.7 and 8.10 |
+| 5 | Chat: parts that need a design | 14 | 4 | 0 (5.14 left out) | design |
+| 6 | Product page | 22 | 6 | 0 (6.17 left out) | mostly design; the backend is ready |
+| 7 | Home, listing and search | 10 | 4 | 0 (7.10 left out) | design, and some owner answers |
+| 8 | Orders and account: the rest | 12 | 0 | 0 (8.11 left out) | design; backend for 8.7 and 8.10 |
 
 ---
 
@@ -169,7 +178,8 @@ Short paths: `D1/` = `components/DemoApp1/`, `SCR/` = `components/DemoApp1/scree
   - From: `components/global/InfinteScroll.tsx:90-101`
   - To: `SCR/AppHome.tsx:57`
   - Why: lost. The plan lists it under "Events to keep". Needs: nothing.
-- [ ] **3.4 Country and language for a guest** — PARTIAL · S/M · high
+- [x] **3.4 Country and language for a guest** — PARTIAL · S/M · high
+  - Done 2026-12-24 (owner: Settings shows for a guest; the change code now, the entry later): the Settings screen (`settings/preferences`) has no login gate. The country and language change is `utils/changeLocale.ts`, with no UI of its own; the old pages call it. After a change, and on "back", a guest lands on the Settings screen, not on the login. Still open: no part of the design leads a guest to Settings yet.
   - Missing: Profile and Settings send a guest to the login. A guest who picked the wrong country or language has no button to change it. My Checklist, About and Share are closed too.
   - From: `components/Home/UserNavTopSection.tsx`, `components/Home/Menu.tsx`, `app/(client)/[lang]/settings/page.tsx:50-175`
   - To: `D1/AppShell.tsx:138-146`, `SCR/SettingsScreen.tsx:61-80`, `serverRequests/settings/screenPage.ts`
@@ -193,7 +203,8 @@ Short paths: `D1/` = `components/DemoApp1/`, `SCR/` = `components/DemoApp1/scree
   - From: `components/setting/orders/CancelOrderItemWrapper.tsx:149`
   - To: `SCR/OrderActionSheets.tsx:379, 505`, `SCR/OrderFormSheets.tsx:415, 540`
   - Why: lost. Needs: nothing.
-- [ ] **3.9 Contact Us entry** — MISSING · S · medium
+- [x] **3.9 Contact Us entry** — MISSING · S · medium
+  - Closed 2026-12-24: the owner leaves it out. Nothing was built.
   - Missing: the page `/contact` works, but nothing links to it.
   - From: `app/(client)/[lang]/settings/page.tsx:70`
   - To: `SCR/ProfileScreen.tsx:151-161`
@@ -346,7 +357,8 @@ Short paths: `D1/` = `components/DemoApp1/`, `SCR/` = `components/DemoApp1/scree
   - From: `Chat/components/messages/MessageReminderPicker.tsx:12-35`
   - To: `D1/chat/ReminderSheet.tsx`
   - Why: D-40. Needs: design.
-- [ ] **5.8 Own tags, and several per message** — PARTIAL · M · medium
+- [x] **5.8 Own tags, and several per message** — PARTIAL · M · medium
+  - Done 2026-12-24 (owner: do what development does): several tags per message, an own tag (30 characters), and older tags show. Same request as development (`ToggleMessageTag`). The look is the Remind me sheet's rows, not development's.
   - Missing: only 5 fixed labels, one per message. Older tags do not show.
   - From: `Chat/components/messages/MessageTagPicker.tsx`, `Chat/components/messages/messageExtras.ts`, `Chat/components/messages/MessageMarks.tsx`
   - To: `D1/chat/CategorySheet.tsx`, `D1/chat/chatActions.ts`
@@ -363,7 +375,8 @@ Short paths: `D1/` = `components/DemoApp1/`, `SCR/` = `components/DemoApp1/scree
   - From: `Chat/components/messages/MessageMarks.tsx`
   - To: `D1/chat/messages.tsx:269-525`
   - Why: lost. Needs: design.
-- [ ] **5.12 Sent, received and read times of a message** — MISSING · S · low
+- [x] **5.12 Sent, received and read times of a message** — MISSING · S · low
+  - Done 2026-12-24 (owner: yes, by swipe): a message I sent is pulled the other way from a reply (56 px) and opens the "Message info" sheet with the sent, received and seen times. No board: built from the design's sheet rows.
   - From: `Chat/components/messages/MessageHoverDates.tsx`
   - To: a row in `D1/chat/MessageMenu.tsx`
   - Why: the plan says "not back" (line 1050). Needs: an owner answer and a design.
@@ -371,7 +384,8 @@ Short paths: `D1/` = `components/DemoApp1/`, `SCR/` = `components/DemoApp1/scree
   - From: `Chat/components/NewChatsSide.tsx`
   - To: `SCR/ConversationScreen.tsx`
   - Why: lost. Needs: design.
-- [ ] **5.14 Blur while a missed file is being saved** — MISSING · S · low
+- [x] **5.14 Blur while a missed file is being saved** — MISSING · S · low
+  - Closed 2026-12-24: the owner leaves it out. Nothing was built.
   - From: `Chat/useIsAutoSaving.ts`, `Chat/components/messages/AutoSaveVeil.tsx`
   - To: `D1/chat/messages.tsx`
   - Why: the plan says no blur (line 1048). Needs: an owner answer.
@@ -452,7 +466,8 @@ Short paths: `D1/` = `components/DemoApp1/`, `SCR/` = `components/DemoApp1/scree
   - From: `components/products/ProductVideo.tsx`
   - To: `SCR/ProductPage.tsx:283`, `SCR/AppProduct.tsx:94`
   - Why: lost. Needs: nothing.
-- [ ] **6.17 Icons in the product information** — PARTIAL · S · low
+- [x] **6.17 Icons in the product information** — PARTIAL · S · low
+  - Closed 2026-12-24: the owner leaves it out. Nothing was built.
   - From: `components/Server/product/ProductDescriptorsWrapper.tsx:22, 39-45`
   - To: `components/Product/productView.ts:129`
   - Why: lost. Needs: an owner answer.
@@ -464,12 +479,14 @@ Short paths: `D1/` = `components/DemoApp1/`, `SCR/` = `components/DemoApp1/scree
   - From: `components/Server/product/ProductPrices/ProductPricesWrapper.tsx:47-80`
   - To: `SCR/ProductBuy.tsx:622` (the icon is there, but has no tap)
   - Why: lost. Needs: nothing.
-- [ ] **6.20 "Only This Piece" mark** — MISSING · S · low
+- [x] **6.20 "Only This Piece" mark** — MISSING · S · low
+  - Closed 2026-12-24: not needed (owner).
   - It is fixed text with no data on `development` too.
   - From: `components/products/ProductImageIndicator.tsx`
   - To: `SCR/ProductPage.tsx:329`
   - Why: A-33. Needs: an owner answer.
-- [ ] **6.21 Virtual try-on button** — MISSING · L · low
+- [x] **6.21 Virtual try-on button** — MISSING · L · low
+  - Closed 2026-12-24: not needed (owner).
   - It is not real on `development`: it waits 3 seconds and shows the same photo.
   - From: `components/products/TryOnModal.tsx:141-147`
   - To: `SCR/ProductPage.tsx:329`
@@ -524,7 +541,8 @@ Short paths: `D1/` = `components/DemoApp1/`, `SCR/` = `components/DemoApp1/scree
   - From: `components/Listing/BoutiqueHeader.tsx:26-128`, `components/clientWrapper/filtersPage/BoutiquePhotoSliderWrapper.tsx`
   - To: `SCR/StorePage.tsx:1000`, `components/Listing/FiltersPageContent.tsx:445`
   - Why: S7b-6. Needs: design.
-- [ ] **7.10 Open the product from the colour sheet** — PARTIAL · S · low
+- [x] **7.10 Open the product from the colour sheet** — PARTIAL · S · low
+  - Closed 2026-12-24: the owner leaves it out. Nothing was built.
   - Missing: a tap only picks the colour. One more tap on the card opens the product.
   - From: `components/ServerWrapper/ProductWrapper/ProductColorsCards.tsx:33-44`
   - To: `SCR/ListingColorSheet.tsx:145`, `SCR/StorePage.tsx:1072`
@@ -558,7 +576,8 @@ Short paths: `D1/` = `components/DemoApp1/`, `SCR/` = `components/DemoApp1/scree
   - From: `components/Orders/OrderRetailsReturnInfo.tsx:53-58, 240`
   - To: `SCR/OrderReturnPanel.tsx:32-39, 177`
   - Why: lost. Needs: design.
-- [ ] **8.7 Change the phone number in the profile** — SOON · M · medium
+- [x] **8.7 Change the phone number in the profile** — SOON · M · medium
+  - Done 2026-12-24 (owner: as development, keep this UI): "Change my Phone Number Request" opens the sign-in's phone and code screens, checks the code with `VerifyOtpForUpdatePhone` and saves with `auth.UpdateProfile`. No new backend.
   - From: `components/setting/profile/PersonalInfoForm.tsx:362-380`, `services/auth.ts:391` (`VerifyOtpForUpdatePhone`)
   - To: `SCR/ClientInfoScreen.tsx:80-88`
   - Why: D-26 / D-27. Needs: backend C-4 for the new request way. The old way needs no backend.
@@ -571,16 +590,19 @@ Short paths: `D1/` = `components/DemoApp1/`, `SCR/` = `components/DemoApp1/scree
   - From: `components/setting/profile/PersonalInfoForm.tsx:244, 285`
   - To: `SCR/PersonalInfoScreen.tsx:115, 124`
   - Why: lost. Needs: an error line in the design.
-- [ ] **8.10 QR login and QR scan** — SOON · L · low
+- [x] **8.10 QR login and QR scan** — SOON · L · low
+  - Done 2026-12-24 (owner: implement): the designed QR sheet shows a real code, and the profile's "Web" mark opens the scan and approve flow. Same services, routes and flag as development (`NEXT_PUBLIC_QR_LOGIN_ENABLED`). The flag is off in `.env.server` on this branch: with it off, both keep saying "Soon available".
   - It is behind a flag on `development` (`NEXT_PUBLIC_QR_LOGIN_ENABLED`). The env files in the repository keep it off.
   - From: `components/Login/Enhanced/screens/QrLoginScreen.tsx`, the `Qr*` files in `components/Login`, `services/qrLogin/index.ts`
   - To: `NewLoginDesign/QrBottomSheet.tsx:196`, `NewLoginDesign/NewLoginWidget.tsx:702`, `SCR/ProfileScreen.tsx`
   - Why: A-23, A-28, D-22. Needs: backend G-1, and a design for the profile part.
-- [ ] **8.11 Second phone in the profile** — MISSING · S · low
+- [x] **8.11 Second phone in the profile** — MISSING · S · low
+  - Closed 2026-12-24: the owner leaves it out. Nothing was built.
   - From: `components/setting/profile/PersonalInfoForm.tsx:38, 99, 126`
   - To: `SCR/PersonalInfoScreen.tsx`
   - Why: D-26 / D-27 (dropped). Needs: an owner answer.
-- [ ] **8.12 Two help texts** — MISSING · S · low
+- [x] **8.12 Two help texts** — MISSING · S · low
+  - Closed 2026-12-24: the other half ("Why We Know You?") is not needed (owner).
   - Half done 2026-12-23: the SMS help is on the code step. "Why We Know You?" waits for the guest entry of 3.4.
   - "Why We Know You?" for a guest, and "SMS delivery can take up to a minute" on the code step.
   - From: `components/Home/UserNavTopSection.tsx:200-225`, `components/Login/Enhanced/screens/EnterPinScreen.tsx:216-217`

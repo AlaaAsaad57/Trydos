@@ -3535,6 +3535,13 @@ const translations = {
   "Found by meaning": "بە گەڕان بەپێی واتا دۆزرایەوە",
   "Store Collections": "کۆلێکشنەکانی فرۆشگاکان",
   "Zoom": "گەورەکردن",
+  "Your own tag": "تاگی هەڵبژاردەی خۆت",
+  "Message info": "زانیاریی پەیام",
+  "Sent": "نێردرا",
+  "Received": "گەیشت",
+  "Seen": "بینرا",
+  "Enter your new phone number": "ژمارەی مۆبایلە نوێیەکەت بنووسە",
+  "This is already your phone number.": "ئەمە پێشتر ژمارەی مۆبایلەکەی خۆتە.",
 };
 
 export default translations;

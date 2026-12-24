@@ -56,8 +56,12 @@ type Base = {
    * `gapAbove`.
    */
   gap?: number;
-  /** The tag the shopper put on the message (a `Category` id), from the menu's Category. */
+  /** The tag the shopper put on the message (a `Category` id), from the menu's Category. `/demo` only: one per message. */
   category?: string;
+  /** Every tag the message carries in the real chat: mine and the other person's, several at once. */
+  tags?: MessageLabel[];
+  /** When a message I sent went out, arrived and was seen (the real chat only): the "Message info" sheet. */
+  info?: MessageTimes;
   /** When the shopper asked to be reminded of it, in ms since the epoch (the menu's Remind me). */
   reminderAt?: number;
   /** The emoji the shopper put on the message, from the bar over the held message. */
@@ -81,6 +85,85 @@ export const CHAT_LABELS: readonly Category[] = [
   { id: "question", name: "Question", color: "#F4780E" },
   { id: "important", name: "Important", color: "#FF0508" },
 ];
+
+/**
+ * One tag on a message, as the chat backend holds it: the id of one of the
+ * design's labels, or free text. A message can carry several, and either
+ * person can put one on.
+ */
+export type MessageLabel = {
+  id: string;
+  /** I put this tag on the message. */
+  mine: boolean;
+  /** How many people put it on the message. */
+  count: number;
+};
+
+/** The times of a message I sent, as clock words ("14:05"). A step that has not happened yet is not set. */
+export type MessageTimes = { sent: string; received?: string; seen?: string };
+
+/** The longest tag the chat backend accepts, in characters (an emoji counts as one). */
+export const MAX_TAG_LENGTH = 30;
+
+/** A typed tag, trimmed and cut to the allowed length; "" when nothing is left. */
+export const normalizeTag = (text: string) =>
+  Array.from(text.trim()).slice(0, MAX_TAG_LENGTH).join("");
+
+/**
+ * The tags the old chat suggested. Messages tagged there still carry them, so
+ * they keep a name that can be translated. ("important" is one of the
+ * design's 5 too.)
+ */
+const OLD_LABEL_NAMES: Record<string, string> = { urgent: "Urgent", todo: "To do", done: "Done" };
+
+/** The dot and the pill of a tag that is not one of the design's 5: the design's grey (`C.grey`). */
+export const OWN_LABEL_COLOR = "#8D8D8D";
+
+/** A tag as a row or a pill draws it. */
+export type ShownLabel = Category & {
+  /** `name` is a translation key. False for a shopper's own tag: it shows as it was written. */
+  known: boolean;
+};
+
+/** What a tag shows: a design label, a tag the old chat suggested, or a shopper's own words. */
+export function labelOf(id: string, categories: readonly Category[] = CHAT_LABELS): ShownLabel {
+  const label = categories.find((c) => c.id === id);
+  if (label) return { ...label, known: true };
+  const old = Object.prototype.hasOwnProperty.call(OLD_LABEL_NAMES, id) ? OLD_LABEL_NAMES[id] : undefined;
+  return { id, name: old ?? id, color: OWN_LABEL_COLOR, known: old !== undefined };
+}
+
+/** The tags a message shows, in the real chat and on `/demo` (its one `category`, which is the shopper's). */
+export const labelsOf = (m: Pick<Base, "tags" | "category">): MessageLabel[] =>
+  m.tags ?? (m.category ? [{ id: m.category, mine: true, count: 1 }] : []);
+
+/** Every tag the messages carry, each once, in the order they are met. */
+export function tagsIn(messages: readonly ChatMessage[]): string[] {
+  const ids = new Set<string>();
+  for (const m of messages) {
+    if (m.kind === "day" || m.kind === "deleted") continue;
+    for (const tag of labelsOf(m)) ids.add(tag.id);
+  }
+  return [...ids];
+}
+
+/**
+ * The rows the Category sheet offers for one message: the design's labels
+ * first, then every other tag the chat's loaded messages carry (the old
+ * chat's rule: there is no fixed list of own tags).
+ */
+export function labelChoices(
+  categories: readonly Category[],
+  messages: readonly ChatMessage[],
+): ShownLabel[] {
+  const known = new Set(categories.map((c) => c.id));
+  return [
+    ...categories.map((c) => ({ ...c, known: true })),
+    ...tagsIn(messages)
+      .filter((id) => !known.has(id))
+      .map((id) => labelOf(id, categories)),
+  ];
+}
 
 export type TextMessage = Base & {
   kind: "text";
@@ -360,8 +443,13 @@ export type ChatAction =
   | { type: "archive"; chat: string }
   | { type: "unarchive"; chat: string }
   | { type: "deleteChat"; chat: string }
-  /** Tags a message, or takes its tag off with `null`. */
-  | { type: "category"; chat: string; id: string; category: string | null }
+  /**
+   * Tags a message. On `/demo` the tag replaces the one before, and `null`
+   * takes it off. In the real chat a message carries several: the tag is put
+   * on, or taken off when I had it; `null` takes all of mine off. `add` only
+   * puts on (a typed tag I already have stays).
+   */
+  | { type: "category"; chat: string; id: string; category: string | null; add?: boolean }
   /** Sets a reminder on a message (ms since the epoch), or clears it with `null`. */
   | { type: "remind"; chat: string; id: string; at: number | null }
   /** Put an emoji on a message; the emoji it already carries takes it off. */

@@ -3,14 +3,9 @@ import InfoTooltip from "components/global/InfoTooltip";
 import { useEffect, useState } from "react";
 
 import { translateFunction } from "utils/functions";
-import { useAppStore } from "store";
 import { FlagIcon } from "utils/tinyUtils";
 import Spinner from "components/global/Spinner";
-import { fetchData } from "utils/fetchData"; // Make sure this is imported
-import { STARTER_SETTINGS } from "utils/endpointConfig";
-import { normaliseStartingSettings } from "utils/startingSettings";
-import { REQUESTS_DATA } from "utils/Requests";
-import { setLocaizationCookies } from "utils/cookies/cookie-manager";
+import { saveCountry, settingsHomePath } from "utils/changeLocale";
 import BackBar from "components/setting/BackBar";
 import { GetCountries } from "serverRequests/product";
 import { countryNameFromIso } from "utils/server/country";
@@ -21,7 +16,6 @@ function PersonalInfoCountries({
   hideTopBar = false,
   infoMessage = null,
 }) {
-  const { setSettings } = useAppStore.getState();
   const [countries, setCountries] = useState([]);
   const [loading, setLoading] = useState(false);
 
@@ -67,37 +61,20 @@ function PersonalInfoCountries({
 
   const changeCountry = async (country: any) => {
     setIsSettingCountry(true);
-    const current = window.location.pathname;
-    setLocaizationCookies(country.iso.toLowerCase(), language);
-
     setSelectedCountry(country);
+    const iso = country.iso.toLowerCase();
 
-    // Fetch and update starter settings for the new country
+    // The cookies and the new country's starter settings: utils/changeLocale.
     try {
-      const response = await fetchData({
-        url: STARTER_SETTINGS,
-        reqTitle: REQUESTS_DATA.GET_STARTER_SETTINGS,
-        method: "GET",
-        server: "market",
-        useCached: true,
-      });
-      if (!response.success) {
-        throw new Error(response.message);
-      }
-      // Same envelope-preserving normalisation as the boot service — this is the
-      // third writer of the store and the session cache.
-      const settings = normaliseStartingSettings(response.data);
-      sessionStorage.setItem("starttingSetting", JSON.stringify(settings));
-      setSettings(settings);
+      await saveCountry(iso, language);
       if (hideTopBar) {
         window.location.href =
           window.location.origin +
-          window.location.pathname.replace(
-            `/gb-${language}`,
-            `/${country.iso.toLowerCase()}-${language}`,
-          );
-      } else
-        window.location.pathname = `/${country.iso.toLowerCase()}-${language}/settings`;
+          window.location.pathname.replace(`/gb-${language}`, `/${iso}-${language}`);
+      } else {
+        // A guest lands on the Settings screen, not on the login (item 3.4).
+        window.location.pathname = settingsHomePath(`${iso}-${language}`);
+      }
     } catch (error) {
       LogError({ scenario: "PersonalInfoCountries: the starter settings did not update after a country change", error });
     }

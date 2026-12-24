@@ -1690,41 +1690,52 @@ export function Quote({
   );
 }
 
+/** The widest pill of one tag, in px: about 20 of a shopper's own 30 characters at 9 Medium. */
+const FLAG_MAX_W = 140;
+
 /**
- * The flags over a message: its category as a pill in the category's colour
+ * The flags over a message: each category as a pill in the category's colour
  * (white 9 Medium words), and its reminder as a grey pill with the menu's
  * bell mark and the time. A 16 px line on the message's side, 3 px over it;
  * nothing when the message carries neither.
+ *
+ * The real chat's message can carry several tags (item 5.8): the pills go
+ * side by side and onto a second line when the row is full, and a long tag
+ * of the shopper's own words is cut with "…" at FLAG_MAX_W.
  */
 export function FlagsLine({
   side,
-  category,
+  categories = [],
   reminder,
 }: {
   side: Side;
-  category?: Category;
+  /** The message's tags, with the names as the pills print them. */
+  categories?: readonly Category[];
   /** The reminder's time as the flag prints it. */
   reminder?: string;
 }) {
-  if (!category && !reminder) return null;
+  if (categories.length === 0 && !reminder) return null;
   const inn = side === "in";
   return (
     <span
       data-pw="demo-chat-flags"
-      className={`flex items-center shrink-0 ${inn ? "" : "justify-end"}`}
-      style={{ height: 16, marginBottom: 3, marginInlineStart: inn ? 12 : undefined, marginInlineEnd: inn ? undefined : 12, gap: 4 }}
+      className={`flex flex-wrap items-center shrink-0 min-w-0 max-w-full ${inn ? "" : "justify-end"}`}
+      style={{ minHeight: 16, marginBottom: 3, marginInlineStart: inn ? 12 : undefined, marginInlineEnd: inn ? undefined : 12, gap: 4 }}
     >
-      {category && (
+      {categories.map((category) => (
         <span
+          key={category.id}
           data-pw="demo-chat-flag-category"
-          className="flex items-center"
-          style={{ height: 16, padding: "0 7px", borderRadius: 8, background: category.color }}
+          className="flex items-center min-w-0"
+          style={{ height: 16, maxWidth: FLAG_MAX_W, padding: "0 7px", borderRadius: 8, background: category.color }}
         >
-          <Txt size={9} weight="medium" color={C.white} className="whitespace-nowrap">
-            {category.name}
-          </Txt>
+          <span className="flex flex-col min-w-0">
+            <Txt size={9} weight="medium" color={C.white} className="overflow-hidden" style={{ textOverflow: "ellipsis" }}>
+              {category.name}
+            </Txt>
+          </span>
         </span>
-      )}
+      ))}
       {reminder && (
         <span
           data-pw="demo-chat-flag-reminder"

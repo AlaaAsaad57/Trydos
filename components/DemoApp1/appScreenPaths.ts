@@ -70,6 +70,22 @@ export const APP_SCREENS: readonly AppScreenRow[] = [
  */
 export const APP_ID_SCREENS: readonly DemoStaticScreen[] = ["settings/orders"];
 
+/**
+ * The one settings screen a guest may open: Settings itself (item 3.4 of
+ * UI-MIGRATION-MISSING-FEATURES.md), where the country and the language
+ * change. Its page has no login gate.
+ */
+export const GUEST_SETTINGS_SCREEN: DemoStaticScreen = "settings/preferences";
+
+/**
+ * True for a settings screen that needs an account: the profile tab and
+ * everything under it, but not Settings itself. The page of such a screen
+ * sends a guest to the login (S4-4).
+ */
+export const needsAccount = (screen: DemoScreen): boolean =>
+  (screen === "settings" || screen.startsWith("settings/")) &&
+  screen !== GUEST_SETTINGS_SCREEN;
+
 /** The path without the locale part, without slashes at the ends. */
 const afterLocale = (pathname: string): string =>
   pathname.split("/").filter(Boolean).slice(1).join("/");

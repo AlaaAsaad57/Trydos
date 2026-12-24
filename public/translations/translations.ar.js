@@ -3486,6 +3486,13 @@ const translations = {
   "Found by meaning": "وُجد بالبحث بالمعنى",
   "Store Collections": "مجموعات المتاجر",
   "Zoom": "تكبير",
+  "Your own tag": "وسم من اختيارك",
+  "Message info": "معلومات الرسالة",
+  "Sent": "أُرسلت",
+  "Received": "وصلت",
+  "Seen": "شوهدت",
+  "Enter your new phone number": "أدخل رقم هاتفك الجديد",
+  "This is already your phone number.": "هذا هو رقم هاتفك الحالي بالفعل.",
 };
 
 export default translations;

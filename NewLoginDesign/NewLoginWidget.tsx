@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { useParams, useRouter } from 'next/navigation';
 import Page from 'scaling/Page';
 import { usePageDir } from 'components/DemoApp1/rtl';
@@ -44,6 +45,29 @@ import NewAlreadyExistScreen from './NewAlreadyExistScreen';
 import NewInputNameScreen from './NewInputNameScreen';
 import NewSuccessScreen, { SUCCESS_BG } from './NewSuccessScreen';
 import QrBottomSheet from './QrBottomSheet';
+import { isQrLoginEnabled } from 'services/qrLogin';
+
+/**
+ * The layer z of the phone's QR camera and its sheets. The login is over
+ * every usual layer (its own z is the highest a browser keeps), so the camera
+ * takes the same height and, as the later box, lies over it.
+ */
+const QR_SCAN_Z = 647;
+
+// The phone's camera for the code of a signed-in device (item 8.10). It loads
+// on the first tap on "Scan a code"; the reader loads when the camera opens.
+const QrLinkFlow = dynamic(() => import('components/DemoApp1/qr/QrLinkFlow'), {
+    ssr: false,
+    // The dimmed page the camera opens over, as the QR sheet's own backdrop.
+    loading: () => (
+        <div
+            aria-hidden="true"
+            data-pw="qr-link-loading"
+            className="fixed inset-0 z-[99999999999]"
+            style={{ backgroundColor: 'rgba(29, 29, 29, 0.9)' }}
+        />
+    ),
+});
 
 export type AuthStep =
     | 'quick-preview'
@@ -223,6 +247,10 @@ export default function NewLoginWidget({
      */
     const [previewExpanded, setPreviewExpanded] = useState<boolean>(false);
     const [isQrOpen, setIsQrOpen] = useState<boolean>(false);
+    // The phone's QR camera: `scanRun` counts its openings (0: never opened,
+    // so its code is not loaded), and each opening starts it fresh.
+    const [scanRun, setScanRun] = useState<number>(0);
+    const [scanOpen, setScanOpen] = useState<boolean>(false);
 
     /**
      * The Safari 26 splash fix (SafariSplashGapLab.tsx): while the column
@@ -571,6 +599,43 @@ export default function NewLoginWidget({
         goTo(authType === 'signUp' ? 'signup-success' : 'login-success', 1);
     };
 
+    /**
+     * The other device approved the QR login (item 8.10). Collect this
+     * browser's own tokens and sign in, the same way as after a code by SMS.
+     * When this throws, the QR sheet shows "Something went wrong" with "Show a
+     * new code".
+     * - 'web': the app approved the code on this screen.
+     * - 'app': this phone scanned the code of a signed-in device, and that
+     *   device approved it.
+     */
+    const handleQrApproved = async (requestId: string, side: 'web' | 'app' = 'web') => {
+        try {
+            const [, userName] = await AuthService.CompleteQrLogin(requestId, side);
+            GAevent({
+                action: GA_EVENT_NAMES.LOGIN,
+                params: { method_otp: 'qr', success: true },
+            });
+            refreshAfterAuth();
+            setIsQrOpen(false);
+            setScanOpen(false);
+            setAuthType('signIn');
+            // A-22: an account with no name gives the name first, then "Welcome back".
+            if (hasRealName(userName)) {
+                setName(userName);
+                goTo('login-success', 1);
+            } else {
+                goTo('input-name', 1);
+            }
+        } catch (e) {
+            GAevent({
+                action: GA_EVENT_NAMES.LOGIN,
+                params: { method_otp: 'qr', success: false },
+            });
+            LogError({ error: e, scenario: 'Error in handleQrApproved in NewLoginWidget' });
+            throw e;
+        }
+    };
+
     const handleBack = () => {
         if (step === 'enter-pin') goTo('select-method', -1);
         else if (step === 'select-method') goTo('enter-phone', -1);
@@ -643,12 +708,37 @@ export default function NewLoginWidget({
                     ringColor={logoColor.ring}
                     slot={activeSlot}
                     overlay={
-                        // QR Bottom Sheet Modal (slides up over GetStarted)
-                        <QrBottomSheet
-                            isOpen={isQrOpen}
-                            onClose={() => setIsQrOpen(false)}
-                            lang={langCode}
-                        />
+                        <>
+                            {/* QR Bottom Sheet Modal (slides up over GetStarted).
+                                With QR login switched off it has no `onApproved`,
+                                and says "Soon available" (A-23). */}
+                            <QrBottomSheet
+                                isOpen={isQrOpen}
+                                onClose={() => setIsQrOpen(false)}
+                                onApproved={
+                                    isQrLoginEnabled()
+                                        ? (requestId) => handleQrApproved(requestId, 'web')
+                                        : undefined
+                                }
+                                onScan={() => {
+                                    setIsQrOpen(false);
+                                    setScanRun((run) => run + 1);
+                                    setScanOpen(true);
+                                }}
+                                lang={langCode}
+                            />
+                            {scanRun > 0 && (
+                                <QrLinkFlow
+                                    key={scanRun}
+                                    open={scanOpen}
+                                    signedIn={false}
+                                    language={langCode}
+                                    z={QR_SCAN_Z}
+                                    onSignIn={(requestId) => handleQrApproved(requestId, 'app')}
+                                    onClose={() => setScanOpen(false)}
+                                />
+                            )}
+                        </>
                     }
                 >
                             {/* 1. Country Picker, then Quick Preview: one column */}

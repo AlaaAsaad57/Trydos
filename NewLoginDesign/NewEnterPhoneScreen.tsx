@@ -94,7 +94,10 @@ export default function NewEnterPhoneScreen({
                 className="absolute text-xd-16 font-normal text-[#1D1D1D]"
                 style={{ top: XD.head.line2, insetInlineStart: XD.textLeft }}
             >
-                {translate('Enter your phone number registered with us')}
+                {/* The phone change (item 8.7) asks for a number we do not have yet. */}
+                {authType === 'changePhone'
+                    ? translate('Enter your new phone number')
+                    : translate('Enter your phone number registered with us')}
             </p>
 
             <div

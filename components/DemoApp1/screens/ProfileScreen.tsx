@@ -4,6 +4,7 @@ import DeliveryDot from "../DeliveryDot";
 import type { DemoKey } from "../../DemoApp/demoKeys";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { animate, motion, useMotionValue } from "framer-motion";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useAppStore } from "store";
 // The old become-a-seller form (D-25): "Get trydos Business" opens it.
@@ -18,6 +19,17 @@ import { C, DESIGN_W, TAB_BAR, fill, gapTo, lineBox, textBottom } from "../demo1
 import { Box, Icon, MenuRow, ScreenPage, Stroke, Txt } from "../ui";
 import { XD_ICON_SIZE, type XdIconName } from "../../DemoApp/xdIcons";
 import { openPage as slideToPage } from "components/ModalRoute/pageSlide";
+import { isQrLoginEnabled } from "services/qrLogin";
+import { isValidPhone } from "utils/phone";
+import QrLinkLoader from "../qr/QrLinkLoader";
+
+// QR login for a signed-in shopper (item 8.10): the camera that approves a
+// browser, and this device's own code for a phone. It loads on the first tap
+// on "Web"; the camera's reader loads only when the camera opens.
+const QrLinkFlow = dynamic(() => import("../qr/QrLinkFlow"), {
+  ssr: false,
+  loading: () => <QrLinkLoader />,
+});
 
 /**
  * The profile tab — XD `Home Page – 9`, the one tall artboard (430 x 1129).
@@ -129,6 +141,24 @@ export default function ProfileScreen() {
   const address = profile.defaultAddress;
   const [toast, showToast] = useToast();
   const [sellerFormOpen, setSellerFormOpen] = useState(false);
+  // The QR screens: `qrRun` counts the openings (0: never opened, so their
+  // code is not loaded), and each opening starts them fresh.
+  const [qrRun, setQrRun] = useState(0);
+  const [qrOpen, setQrOpen] = useState(false);
+  /**
+   * "Web" (the login's QR sheet says: "choose Switch web", then read the
+   * code): sign in on another device with a QR code. Behind the same switch
+   * as on `development` (NEXT_PUBLIC_QR_LOGIN_ENABLED); with it off the mark
+   * has no effect, as before (D-24, A-8).
+   */
+  const openWeb = () => {
+    if (!isQrLoginEnabled()) return;
+    // A guest has no account to sign another device in to (/demo draws this
+    // screen for a guest too).
+    if (!isValidPhone(useAppStore.getState().userProfile?.phone)) return;
+    setQrRun((run) => run + 1);
+    setQrOpen(true);
+  };
   // A verified shopper does not see "Unverified account" (S4-6), unless the
   // chat or the stories account is missing: a new verify brings it back.
   const promos = PROMOS.filter(
@@ -177,7 +207,8 @@ export default function ProfileScreen() {
       tabBar
     >
       {/* 69.5 .. 113.5: the wordmark (43 tall) and the two 44 px switches.
-          The switches keep the file's 23.51 px to the end edge. They have no
+          The switches keep the file's 23.51 px to the end edge. "Web" opens
+          the QR login when it is switched on (item 8.10); "lock" has no
           effect until D-24 is answered (A-8). */}
       <div className="flex items-start shrink-0" style={{ marginTop: 19.5 }}>
         <Icon name="wordmark" ml={23.49} />
@@ -186,6 +217,8 @@ export default function ProfileScreen() {
             key={item.label}
             type="button"
             whileTap={{ scale: 0.92 }}
+            data-pw={`demo-profile-${item.icon}`}
+            onClick={item.icon === "web" ? openWeb : undefined}
             className="flex flex-col shrink-0 cursor-pointer text-start"
             style={{
               marginInlineStart:
@@ -432,6 +465,15 @@ export default function ProfileScreen() {
       <Toast text={toast} bottom={TAB_BAR.height + 24} fixed />
       {sellerFormOpen && (
         <BecomeSellerModal onClose={() => setSellerFormOpen(false)} />
+      )}
+      {qrRun > 0 && (
+        <QrLinkFlow
+          key={qrRun}
+          open={qrOpen}
+          signedIn
+          language={locale.split("-")[1] ?? "en"}
+          onClose={() => setQrOpen(false)}
+        />
       )}
     </ScreenPage>
   );

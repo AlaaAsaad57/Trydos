@@ -35,7 +35,11 @@ export interface UsePhoneVerifyFlowOptions {
     /** Injected so a caller can verify against a different endpoint (e.g. the
      *  settings flow's VerifyOtpForUpdatePhone instead of VerifyOtp). */
     verify: (code: string, verificationId: string) => Promise<unknown>;
-    onSuccess: (result: unknown) => void;
+    /**
+     * `phone`: the number the code was sent to, digits only. A host that let
+     * the shopper type the number (the phone change) reads it here.
+     */
+    onSuccess: (result: unknown, phone: string) => void;
     lang?: string;
     /**
      * Builds the message to show as `error` when a send is blocked by the
@@ -284,7 +288,7 @@ export function usePhoneVerifyFlow({
             // `setAddStory(true)` for "open Story", `ChatConroller(true)` for
             // "open chat", and the `expiredSessionPhone` cleanup — with no error
             // anywhere to flag it.
-            setTimeout(() => onSuccess(result), 600);
+            setTimeout(() => onSuccess(result, phone), 600);
         } catch (e) {
             setLoading('');
             const isUserNotFound = e instanceof Error && e.message === 'user not found';

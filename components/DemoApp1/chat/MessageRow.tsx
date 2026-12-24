@@ -19,6 +19,9 @@ import { usePageDir } from "../rtl";
 /** How far the message must be pulled to the right, in px, to answer it. */
 export const REPLY_PULL = 56;
 
+/** How far the message must be pulled the other way, in px, to show its times ("Message info"). */
+export const INFO_PULL = 56;
+
 /** How long a finger must rest on a message, in ms, to open its menu. */
 export const HOLD_MS = 360;
 
@@ -43,6 +46,12 @@ const HELD_GROW = 6;
  *    and grows with the pull. Past REPLY_PULL it fills purple (and the phone
  *    ticks, where it can); letting go there answers the message. The row
  *    springs back either way. An up-down finger scrolls the chat as before.
+ *  - **Swipe the other way for the times.** A message I sent (`onInfo`)
+ *    also follows a finger pulled to the left. A round mark with the read
+ *    ticks comes out from behind its other side; past INFO_PULL it fills
+ *    purple, and letting go there opens "Message info" (item 5.12, the old
+ *    chat's hover dates). WhatsApp opens a sent message's info the same way.
+ *    A mouse drags the message the same two ways.
  *  - **Hold to open the menu.** A finger that rests HOLD_MS without moving
  *    lifts the message and opens its menu (`menu`, drawn under the row).
  *
@@ -72,6 +81,7 @@ export default function MessageRow({
   flash = 0,
   canReply = true,
   onReply,
+  onInfo,
   onHold,
   menu,
   children,
@@ -97,6 +107,8 @@ export default function MessageRow({
   flash?: number;
   canReply?: boolean;
   onReply?: () => void;
+  /** Opens the message's times. Set only on a message that has them (one I sent, in the real chat). */
+  onInfo?: () => void;
   onHold?: () => void;
   menu?: React.ReactNode;
   children: React.ReactNode;
@@ -146,6 +158,9 @@ export default function MessageRow({
    * mark for a pull that was just past it.
    */
   const pulled = useRef(false);
+  /** The same for the pull the other way, past INFO_PULL. */
+  const pulledBack = useRef(false);
+  const canInfo = !!onInfo;
 
   // The reply mark: it rides out with the message for 44 px, then stays
   // while the message goes on; it fades and grows with the pull.
@@ -160,9 +175,18 @@ export default function MessageRow({
   const armed = useTransform(pull, (v) => (v >= REPLY_PULL ? 1 : 0));
   const idle = useTransform(armed, (a) => 1 - a);
 
+  // The times mark, the reply mark's mirror: the pull the other way (`back`)
+  // brings it out from behind the message's end side.
+  const back = useTransform(pull, (v) => Math.max(0, -v));
+  const infoX = useTransform(back, (v) => -sign * (Math.min(v, 44) - v));
+  const infoOpacity = useTransform(back, [0, 30], [0, 1]);
+  const infoScale = useTransform(back, [0, INFO_PULL], [0.5, 1]);
+  const infoArmed = useTransform(back, (v) => (v >= INFO_PULL ? 1 : 0));
+  const infoIdle = useTransform(infoArmed, (a) => 1 - a);
+
   // A short tick the moment the pull is far enough (Android; iOS ignores it).
   useMotionValueEvent(pull, "change", (v) => {
-    const over = v >= REPLY_PULL;
+    const over = v >= REPLY_PULL || (canInfo && -v >= INFO_PULL);
     if (over && !ticked.current) navigator.vibrate?.(8);
     ticked.current = over;
   });
@@ -175,7 +199,10 @@ export default function MessageRow({
 
   // The swipe reads the touch itself (see useHorizontalSwipe): Safari and
   // framer both read a thumb's arc as up-down, and the chat scrolled instead.
-  const swipe = useHorizontalSwipe(canReply);
+  const swipe = useHorizontalSwipe(canReply || canInfo);
+  // How far the message gives on each side: towards the reply, and towards
+  // the times. A side with nothing behind it does not move.
+  const give = { reply: canReply ? 0.75 : 0, info: canInfo ? 0.75 : 0 };
 
   const press = {
     onPointerDown: (e: React.PointerEvent) => {
@@ -256,24 +283,28 @@ export default function MessageRow({
         ref={swipe.ref}
         data-pw="demo-chat-swipe"
         className={`relative flex items-start w-full shrink-0 ${inn ? "" : "justify-end"}`}
-        drag={canReply ? "x" : false}
+        drag={canReply || canInfo ? "x" : false}
         dragListener={false}
         dragControls={swipe.controls}
         dragConstraints={{ left: 0, right: 0 }}
-        dragElastic={rtl ? { left: 0.75, right: 0 } : { left: 0, right: 0.75 }}
+        dragElastic={rtl ? { left: give.reply, right: give.info } : { left: give.info, right: give.reply }}
         dragSnapToOrigin
         dragTransition={{ bounceStiffness: 520, bounceDamping: 34 }}
         dragMomentum={false}
         onDragStart={() => {
           cancelHold();
           pulled.current = false;
+          pulledBack.current = false;
         }}
         onDrag={() => {
-          pulled.current = pull.get() >= REPLY_PULL;
+          pulled.current = canReply && pull.get() >= REPLY_PULL;
+          pulledBack.current = canInfo && -pull.get() >= INFO_PULL;
         }}
         onDragEnd={() => {
           if (pulled.current) onReply?.();
+          else if (pulledBack.current) onInfo?.();
           pulled.current = false;
+          pulledBack.current = false;
         }}
         style={{ x, touchAction: "pan-y" }}
       >
@@ -319,6 +350,40 @@ export default function MessageRow({
                 style={{ opacity: armed, borderRadius: 15, background: C.purple }}
               >
                 <XdIcon name="replyMarkWhite" size={14} />
+              </motion.span>
+            </motion.span>
+          )}
+          {canInfo && (
+            <motion.span
+              aria-hidden="true"
+              data-pw="demo-chat-info-mark"
+              className="absolute flex items-center justify-center pointer-events-none"
+              style={{
+                insetInlineEnd: -36,
+                top: "50%",
+                marginTop: -15,
+                width: 30,
+                height: 30,
+                borderRadius: 15,
+                x: infoX,
+                opacity: infoOpacity,
+                scale: infoScale,
+                background: CHAT.menu,
+                boxShadow: "0 2px 5px rgba(0,0,0,0.16)",
+              }}
+            >
+              {/* The read ticks of a bubble (`Mark` in messages.tsx), Bold: blue at rest, white once armed. */}
+              <motion.span
+                className="absolute inset-0 flex items-center justify-center font-bold"
+                style={{ opacity: infoIdle, fontSize: 12, color: CHAT.callBlue }}
+              >
+                ||
+              </motion.span>
+              <motion.span
+                className="absolute inset-0 flex items-center justify-center font-bold"
+                style={{ opacity: infoArmed, borderRadius: 15, background: C.purple, fontSize: 12, color: C.white }}
+              >
+                ||
               </motion.span>
             </motion.span>
           )}

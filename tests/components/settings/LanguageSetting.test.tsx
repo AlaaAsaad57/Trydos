@@ -41,7 +41,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function renderPicker() {
+/** A signed-in shopper by default: a real phone on the profile. */
+async function renderPicker(userProfile: object = { id: 9, phone: "+963912345678" }) {
   return renderWithProviders(
     <LanguageSetting
       local="gb-en"
@@ -49,6 +50,7 @@ async function renderPicker() {
       languages={["en", "ar", "tr", "ku", "xx"]}
       isRtl={false}
     />,
+    { store: { userProfile } },
   );
 }
 
@@ -104,6 +106,21 @@ describe("saving a new language", () => {
       setLocaizationCookies,
       "a second Save while switching sent the change again",
     ).toHaveBeenCalledTimes(1);
+  });
+
+  // Item 3.4: the profile tab's page sends a guest to the login, so a guest
+  // lands on the Settings screen, which has no login gate.
+  it("reloads a guest on the Settings screen of the new locale, not on the profile tab", async () => {
+    const { location, sentTo } = fakeLocation();
+    await renderPicker({ id: 9, phone: "0" });
+    await userEvent.setup().click(sel("language-ar"));
+    vi.stubGlobal("location", location);
+    fireEvent.click(screen.getByText("Save"));
+
+    expect(
+      sentTo,
+      "a guest was not sent to the Settings screen under the new locale",
+    ).toEqual(["/gb-ar/settings/preferences"]);
   });
 
   it("lets the shopper try again when writing the cookie throws", async () => {

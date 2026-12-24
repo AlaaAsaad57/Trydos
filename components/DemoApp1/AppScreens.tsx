@@ -11,6 +11,7 @@ import {
   appHrefFor,
   appScreenFromPath,
   isAppScreenOn,
+  needsAccount,
   type AppScreen,
   type AppScreenRow,
 } from "./appScreenPaths";
@@ -19,6 +20,8 @@ import type { Leave, Slide } from "./ScreenFrame";
 import ScreenSkeleton from "./ScreenSkeleton";
 import { pageKindFor, type PageKind } from "components/skeleton/pageKinds";
 import { openPage, restoreScroll } from "components/ModalRoute/pageSlide";
+import { useAppStore } from "store";
+import { isValidPhone } from "utils/phone";
 
 /** The skeleton of the screen on this address, while the mount's code loads. */
 function MountLoading() {
@@ -211,8 +214,15 @@ function AppScreensInner({
       window.history.back();
       return;
     }
-    // Opened straight on an inner screen: go up one level instead.
-    const up = shown ? parentOf(shown) : "home";
+    // Opened straight on an inner screen: go up one level instead. A guest
+    // on the Settings screen (open to guests, item 3.4) goes home: the level
+    // above is the profile tab, and its page would send them to the login.
+    const parent = shown ? parentOf(shown) : "home";
+    // A guest = the profile is known and has no valid phone (a guest has a
+    // numeric id too). Not known yet: the level above decides, as before.
+    const profile = useAppStore.getState().userProfile;
+    const guest = Boolean(profile) && !isValidPhone(profile?.phone);
+    const up = guest && needsAccount(parent) ? "home" : parent;
     if (isAppScreenOn(up, rows)) {
       trail.current = [up];
       go(up, -1, "replace");

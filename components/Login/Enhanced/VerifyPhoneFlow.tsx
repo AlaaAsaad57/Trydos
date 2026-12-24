@@ -23,7 +23,13 @@ export interface VerifyPhoneFlowProps {
     phoneLocked?: boolean;
     /** Injected so the settings flow can call VerifyOtpForUpdatePhone instead. */
     verify: (code: string, verificationId: string) => Promise<unknown>;
-    onSuccess: (result: unknown) => void;
+    /** `phone`: the number the code was sent to, digits only. */
+    onSuccess: (result: unknown, phone: string) => void;
+    /**
+     * The phone change (item 8.7): a reason to refuse the typed number before
+     * any code is sent, already translated, or "" to go on.
+     */
+    refusePhone?: (phone: string) => string;
     onClose: () => void;
     lang?: string;
     /** Picks the heading each screen shows — see `authHeadings.ts`. */
@@ -55,6 +61,7 @@ export default function VerifyPhoneFlow({
     phoneLocked = false,
     verify,
     onSuccess,
+    refusePhone,
     onClose,
     lang = 'en',
     // Every host of this component is confirming a number, not logging in —
@@ -128,6 +135,11 @@ export default function VerifyPhoneFlow({
 
     const handleSendPhone = () => {
         if (!phone || loading) return;
+        const refusal = refusePhone?.(phone);
+        if (refusal) {
+            setError(refusal);
+            return;
+        }
         goTo('select-method', 1);
     };
 
@@ -171,7 +183,12 @@ export default function VerifyPhoneFlow({
                 <NewEnterPhoneScreen
                     authType={authType}
                     phone={phone}
-                    setPhone={setPhone}
+                    // A refused number (`refusePhone`) is explained under the
+                    // field; the reason goes once the shopper types another.
+                    setPhone={(next) => {
+                        if (error) setError('');
+                        setPhone(next);
+                    }}
                     onSubmit={handleSendPhone}
                     loading={loading === 'send-phone'}
                     error={error}

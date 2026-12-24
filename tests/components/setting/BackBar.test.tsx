@@ -37,7 +37,11 @@ describe("the back arrow", () => {
         preivous_page="/gb-ar/settings"
         onBackIntercept={() => false}
       />,
-      { store: { lastPathname: "/gb-ar/settings" }, language: "ar" },
+      {
+        // A signed-in shopper: the profile tab is theirs to go back to.
+        store: { lastPathname: "/gb-ar/settings", userProfile: { id: 9, phone: "+963912345678" } },
+        language: "ar",
+      },
     );
     const user = userEvent.setup();
     await user.click(back());
@@ -49,6 +53,31 @@ describe("the back arrow", () => {
     await user.click(back());
     expect(routerSpies.push, "a second tap navigated again").toHaveBeenCalledTimes(1);
     screenEl.remove();
+  });
+
+  // Item 3.4: the profile tab's page sends a guest to the login.
+  it("sends a guest to the Settings screen when the previous page is the profile tab", async () => {
+    await renderWithProviders(
+      <BackBar local="gb-en" isRtl={false} preivous_page="/gb-en/settings" />,
+      { store: { userProfile: { id: 9, phone: "0" } } },
+    );
+    await userEvent.setup().click(back());
+    expect(
+      routerSpies.push,
+      "a guest was sent back to the profile tab, which leads to the login",
+    ).toHaveBeenCalledWith("/gb-en/settings/preferences");
+  });
+
+  it("keeps any other previous page as it is, for a guest too", async () => {
+    await renderWithProviders(
+      <BackBar local="gb-en" isRtl={false} preivous_page="/gb-en/cart" />,
+      { store: { userProfile: { id: 9, phone: "0" } } },
+    );
+    await userEvent.setup().click(back());
+    expect(
+      routerSpies.push,
+      "a previous page that is not the profile tab was changed",
+    ).toHaveBeenCalledWith("/gb-en/cart");
   });
 
   it("goes to the locale home from the settings root or with no history", async () => {

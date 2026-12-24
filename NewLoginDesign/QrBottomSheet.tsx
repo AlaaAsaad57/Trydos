@@ -9,21 +9,38 @@ import { DESIGN_H, DESIGN_W } from 'scaling/scale.config';
 import { XD } from './authLayout';
 import { translateFunction } from 'utils/functions';
 import { usePageDir } from 'components/DemoApp1/rtl';
+import { Skeleton } from 'components/Server/Skeleton';
+import { isQrLoginEnabled, isTouchPhone } from 'services/qrLogin';
+import { messageKeyFor, needsNewCode, useQrLoginCode } from './useQrLoginCode';
 
 interface QrBottomSheetProps {
     isOpen: boolean;
     onClose: () => void;
+    /**
+     * The app approved the code: sign this browser in with the request ID.
+     * When it throws, the sheet shows "Something went wrong" with "Show a new
+     * code". A host that gives none (the checkout's verify, A-28) keeps the
+     * fixed code with "Soon available".
+     */
+    onApproved?: (requestId: string) => Promise<void> | void;
+    /** Phones only: leave the sheet and open the camera to scan another device's code. */
+    onScan?: () => void;
     lang?: string;
 }
 
 /**
- * QR login has no backend yet (G-1 in BACKEND-REQUESTS.md). Until it ships the
- * sheet opens as designed with a fixed code that holds plain text, so a camera
- * that scans it opens nothing, and "Soon available" sits in the sheet's message
- * box over the code (A-23 in UI-MIGRATION-PLAN.md). The localStorage mock in
- * `services/qrLogin` is not called from here.
+ * The fixed code of a sheet that is not live: QR login is switched off
+ * (`NEXT_PUBLIC_QR_LOGIN_ENABLED` is not "true"), or the host cannot sign in
+ * with it. The sheet then opens as designed with a code that holds plain
+ * text, so a camera that scans it opens nothing, and "Soon available" sits in
+ * the sheet's message box over the code (A-23 in UI-MIGRATION-PLAN.md).
+ *
+ * A live sheet (item 8.10) shows a real code from `useQrLoginCode`.
  */
 const PLACEHOLDER_QR = 'Trydos';
+
+/** The room under the code, down to the title: the two links of a phone sit in it. */
+const UNDER_CODE = 70;
 
 /**
  * The sheet, from `Registration - 1`.
@@ -82,10 +99,20 @@ const SCALED_CANVAS: React.CSSProperties = {
 export default function QrBottomSheet({
     isOpen,
     onClose,
+    onApproved,
+    onScan,
     lang = 'en',
 }: QrBottomSheetProps) {
     const translate = (key: string) => translateFunction(key, lang);
     const pageDir = usePageDir();
+    // The same switch as on `development`: off, the sheet says "Soon available".
+    const live = isQrLoginEnabled() && Boolean(onApproved);
+    const { step, qrPayload, showNewCode } = useQrLoginCode(isOpen && live, onApproved);
+    const message = messageKeyFor(step);
+    const retry = needsNewCode(step);
+    // A phone cannot scan its own screen: it opens the same link in the app,
+    // or scans the code of a device that is signed in.
+    const onPhone = live && isTouchPhone();
 
     const [mounted, setMounted] = useState(false);
 
@@ -180,29 +207,166 @@ export default function QrBottomSheet({
                                         height: XD.qrSheet.code.size,
                                     }}
                                 >
-                                    <CustomQRCode
-                                        value={PLACEHOLDER_QR}
-                                        size={XD.qrSheet.code.size}
-                                        bg="#FFFFFF"
-                                    />
+                                    {!live && (
+                                        <>
+                                            <CustomQRCode
+                                                value={PLACEHOLDER_QR}
+                                                size={XD.qrSheet.code.size}
+                                                bg="#FFFFFF"
+                                            />
 
-                                    {/* The sheet's message box (the one the declined
-                                        state used), with no "Show a new code" link. */}
-                                    <div
-                                        data-pw="qr-soon-available"
-                                        className="flex flex-col items-center gap-xd-12 px-xd-24 text-center absolute bg-white/95 p-4 rounded-xd-16"
-                                    >
-                                        <p className="text-xd-14 font-medium text-[#1D1D1D] leading-[1.4]">
-                                            {translate('Soon available')}
-                                        </p>
-                                    </div>
+                                            {/* The sheet's message box (the one the declined
+                                                state uses), with no "Show a new code" link. */}
+                                            <div
+                                                data-pw="qr-soon-available"
+                                                className="flex flex-col items-center gap-xd-12 px-xd-24 text-center absolute bg-white/95 p-4 rounded-xd-16"
+                                            >
+                                                <p className="text-xd-14 font-medium text-[#1D1D1D] leading-[1.4]">
+                                                    {translate('Soon available')}
+                                                </p>
+                                            </div>
+                                        </>
+                                    )}
+
+                                    {/* The code is not here yet: its own shape, as a skeleton. */}
+                                    {live && step === 'loading' && (
+                                        <span data-pw="qr-code-loading" className="absolute inset-0">
+                                            <Skeleton
+                                                width={XD.qrSheet.code.size}
+                                                height={XD.qrSheet.code.size}
+                                                borderRadius={16}
+                                            />
+                                        </span>
+                                    )}
+
+                                    {/* The code stays once it is made. After a scan it
+                                        is only dimmed, never hidden. */}
+                                    {live &&
+                                        qrPayload &&
+                                        (step === 'pending' ||
+                                            step === 'scanned' ||
+                                            step === 'completing') && (
+                                            <div
+                                                data-pw="qr-code"
+                                                className={`transition-opacity duration-300 ${
+                                                    step === 'pending' ? 'opacity-100' : 'opacity-30'
+                                                }`}
+                                            >
+                                                <CustomQRCode
+                                                    value={qrPayload}
+                                                    size={XD.qrSheet.code.size}
+                                                    bg="#FFFFFF"
+                                                />
+                                            </div>
+                                        )}
+
+                                    {/* The app approved, and this browser signs in. */}
+                                    {live && step === 'completing' && (
+                                        <span
+                                            aria-hidden="true"
+                                            data-pw="qr-signing-in"
+                                            className="absolute block animate-spin rounded-full"
+                                            style={{
+                                                width: 28,
+                                                height: 28,
+                                                border: '2px solid #D3D3D3',
+                                                borderTopColor: '#1D1D1D',
+                                            }}
+                                        />
+                                    )}
+
+                                    {/* A line that runs over the dimmed code until the
+                                        shopper answers in the app. */}
+                                    {live && step === 'scanned' && (
+                                        <motion.div
+                                            className="absolute left-0 right-0 pointer-events-none"
+                                            style={{
+                                                height: 3,
+                                                background:
+                                                    'linear-gradient(90deg, transparent 0%, rgba(56,140,255,0.95) 50%, transparent 100%)',
+                                                boxShadow: '0 0 14px 3px rgba(56,140,255,0.6)',
+                                            }}
+                                            animate={{ top: ['0%', '100%', '0%'] }}
+                                            transition={{
+                                                duration: 2.4,
+                                                repeat: Infinity,
+                                                ease: 'easeInOut',
+                                            }}
+                                        />
+                                    )}
+
+                                    {/* The sheet's message box: a line, and under it
+                                        "Show a new code" when the code is of no use. */}
+                                    {live && step === 'scanned' && (
+                                        <div
+                                            data-pw="qr-scanned"
+                                            className="flex flex-col items-center gap-xd-12 px-xd-24 text-center absolute bg-white/95 p-4 rounded-xd-16"
+                                        >
+                                            <p className="text-xd-14 font-medium text-[#1D1D1D] leading-[1.4]">
+                                                {translate(message)}
+                                            </p>
+                                        </div>
+                                    )}
+                                    {live && retry && (
+                                        <button
+                                            type="button"
+                                            onClick={showNewCode}
+                                            data-pw="qr-show-new-code"
+                                            className="flex flex-col items-center gap-xd-12 px-xd-24 text-center absolute bg-white/95 p-4 rounded-xd-16 cursor-pointer"
+                                        >
+                                            {message && (
+                                                <p className="text-xd-14 font-medium text-[#1D1D1D] leading-[1.4]">
+                                                    {translate(message)}
+                                                </p>
+                                            )}
+                                            <span className="text-xd-13 font-medium text-[#388CFF] underline">
+                                                {translate('Show a new code')}
+                                            </span>
+                                        </button>
+                                    )}
                                 </div>
+
+                                {/* Phones only, in the room under the code: the
+                                    same link for the app, and the camera for the
+                                    code of a device that is signed in. */}
+                                {onPhone && (
+                                    <div
+                                        className="absolute inset-x-0 flex items-center justify-center gap-xd-20"
+                                        style={{
+                                            top:
+                                                XD.qrSheet.code.top -
+                                                XD.qrSheet.top +
+                                                XD.qrSheet.code.size,
+                                            height: UNDER_CODE,
+                                        }}
+                                    >
+                                        {step === 'pending' && qrPayload && (
+                                            <a
+                                                href={qrPayload}
+                                                data-pw="qr-open-in-app"
+                                                className="text-xd-14 font-medium text-[#388CFF] underline"
+                                            >
+                                                {translate('Open in app')}
+                                            </a>
+                                        )}
+                                        {onScan && (
+                                            <button
+                                                type="button"
+                                                onClick={onScan}
+                                                data-pw="qr-scan-a-code"
+                                                className="text-xd-14 font-medium text-[#388CFF] underline cursor-pointer"
+                                            >
+                                                {translate('Scan a code')}
+                                            </button>
+                                        )}
+                                    </div>
+                                )}
                             </div>
 
                             {/* Below the code, which ends at 421.5 on the
                                 artboard — 331.5 from the top of the sheet. */}
                             <FlexibleSpace
-                                size={XD.qrSheet.code.top - XD.qrSheet.top + XD.qrSheet.code.size + 70}
+                                size={XD.qrSheet.code.top - XD.qrSheet.top + XD.qrSheet.code.size + UNDER_CODE}
                             />
 
                             {/* Text Instructions Section */}

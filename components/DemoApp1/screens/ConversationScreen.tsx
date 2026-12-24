@@ -16,6 +16,9 @@ import {
   contactOf,
   gapAbove,
   isOpenable,
+  labelChoices,
+  labelOf,
+  labelsOf,
   previewOf,
   reminderLabel,
   searchMessages,
@@ -29,6 +32,7 @@ import { mirrorFor, usePageDir } from "../rtl";
 import PageEdge from "../chat/PageEdge";
 import { XD_ICON_SIZE } from "../../DemoApp/xdIcons";
 import CategorySheet from "../chat/CategorySheet";
+import { InfoSheet } from "../chat/ExtraSheets";
 import ReminderSheet from "../chat/ReminderSheet";
 import ReactionSheet from "../chat/ReactionSheet";
 import { ChevronDownIcon, ChevronUpIcon, CloseIcon } from "../chat/chatIcons";
@@ -76,6 +80,9 @@ import {
 } from "../chat/messages";
 import Toast, { useToast } from "../chat/Toast";
 import { launchReaction } from "../chat/reactionFly";
+
+/** How long the Category sheet waits for the chat backend's answer to a tag change, in ms, before its rows take taps again. */
+const TAG_WAIT_MS = 4000;
 
 /**
  * A conversation — XD `Home Page – 44` (430 x 2871; the page is `#FCFCFC`).
@@ -244,6 +251,10 @@ function Conversation() {
   const [toast, showToast] = useToast();
   /** The message whose Category sheet is up, and the one whose Remind me sheet is up. */
   const [tagging, setTagging] = useState<Holdable | null>(null);
+  /** The real chat: the tag whose change is on its way to the chat backend (the sheet's rows wait for it). */
+  const [tagBusy, setTagBusy] = useState<string | null>(null);
+  /** "Message info": the message that was pulled for its times; its id stays while the sheet goes down. */
+  const [info, setInfo] = useState<{ open: boolean; id: string | null }>({ open: false, id: null });
   const [reminding, setReminding] = useState<Holdable | null>(null);
   /** The message whose expanded reactions sheet is up (opened by "+" button). */
   const [reactingMore, setReactingMore] = useState<Holdable | null>(null);
@@ -289,6 +300,25 @@ function Conversation() {
   // came in when the end of the chat was already in view.
   const messages = chat?.messages ?? [];
   const lastId = messages[messages.length - 1]?.id;
+
+  // The Category sheet reads the message as it is now, not as it was when its
+  // menu opened: in the real chat a pick changes its tags and the sheet stays up.
+  const tagged = tagging ? messages.find((m) => m.id === tagging.id) : undefined;
+  const taggedLabels = tagged && tagged.kind !== "day" && tagged.kind !== "deleted" ? labelsOf(tagged) : [];
+  const tagsKey = taggedLabels.map((x) => `${x.id}:${x.count}:${x.mine ? 1 : 0}`).join("|");
+  // The chat backend answered (the message's tags changed), or it took too
+  // long: the sheet's rows take taps again.
+  useEffect(() => {
+    setTagBusy(null);
+  }, [tagsKey, tagging?.id]);
+  useEffect(() => {
+    if (tagBusy === null) return;
+    const wait = setTimeout(() => setTagBusy(null), TAG_WAIT_MS);
+    return () => clearTimeout(wait);
+  }, [tagBusy]);
+  /** The times "Message info" shows: read from the message now, so a "seen" that comes in shows at once. */
+  const infoMessage = info.id ? messages.find((m) => m.id === info.id) : undefined;
+  const infoTimes = infoMessage && infoMessage.kind !== "day" ? infoMessage.info : undefined;
 
   // Older messages (step 4) come in above the ones on the page. They do not
   // pop in as new ones do, and the messages on the screen stay where they
@@ -848,27 +878,32 @@ function Conversation() {
     flash: flash?.id === m.id ? flash.n : 0,
     fresh: !settled(m.id),
     onReply: () => act("Reply", m),
+    // A message I sent, in the real chat: pulled the other way, it shows its times (item 5.12).
+    onInfo: m.info ? () => setInfo({ open: true, id: m.id }) : undefined,
     onHold: () => open(m),
     menu: menuOf(m),
   });
 
   /**
-   * The flags over a message (its category, its reminder), when it has any:
+   * The flags over a message (its categories, its reminder), when it has any:
    * the block goes into a column with the flags line over it, on its side.
    * A message with none keeps the row as it was.
    */
   const withFlags = (m: Holdable, wide: boolean, node: React.ReactNode) => {
-    const category = m.category
-      ? state.categories.find((c) => c.id === m.category)
-      : undefined;
+    // Every tag on the message, mine and the other person's. A design label
+    // and a tag the old chat suggested are translated; own words show as written.
+    const categories = labelsOf(m).map((tag) => {
+      const label = labelOf(tag.id, state.categories);
+      return { id: label.id, color: label.color, name: label.known ? t(label.name as DemoKey) : label.name };
+    });
     const reminder = m.reminderAt !== undefined ? reminderLabel(m.reminderAt, locale) : undefined;
-    if (!category && !reminder && !m.reaction) return node;
+    if (categories.length === 0 && !reminder && !m.reaction) return node;
     const inn = m.kind === "note" || m.side === "in";
     return (
       <div className={`flex flex-col min-w-0 max-w-full ${wide ? "w-full" : ""} ${inn ? "items-start" : "items-end"}`}>
         <FlagsLine
           side={inn ? "in" : "out"}
-          category={category && { ...category, name: t(category.name as DemoKey) }}
+          categories={categories}
           reminder={reminder}
         />
         {wide ? node : <div className="flex items-start min-w-0 max-w-full">{node}</div>}
@@ -1274,14 +1309,33 @@ function Conversation() {
       />
       <CategorySheet
         open={tagging !== null}
-        categories={state.categories}
-        chosen={tagging?.category}
+        labels={labelChoices(state.categories, messages)}
+        tags={taggedLabels}
+        busy={tagBusy}
         onPick={(category) => {
-          if (tagging) dispatch({ type: "category", chat: chat.id, id: tagging.id, category });
-          setTagging(null);
+          if (!tagging) return;
+          dispatch({ type: "category", chat: chat.id, id: tagging.id, category });
+          // `/demo` carries one label, and "None" ends the visit: the sheet goes
+          // down. In the real chat it stays up for the next tag (item 5.8).
+          if (!extras || category === null) setTagging(null);
+          else setTagBusy(category);
         }}
+        onAdd={
+          extras &&
+          ((tag) => {
+            // A tag I already have stays: a toggle would take it off.
+            if (!tagging || taggedLabels.some((x) => x.id === tag && x.mine)) return;
+            dispatch({ type: "category", chat: chat.id, id: tagging.id, category: tag, add: true });
+            setTagBusy(tag);
+          })
+        }
         onClose={() => setTagging(null)}
         t={t}
+      />
+      <InfoSheet
+        open={info.open}
+        times={infoTimes}
+        onClose={() => setInfo((now) => ({ ...now, open: false }))}
       />
       <ReminderSheet
         open={reminding !== null}

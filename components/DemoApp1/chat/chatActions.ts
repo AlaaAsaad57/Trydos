@@ -17,7 +17,7 @@ import { isPinLimitReached } from "store/chat/reducer";
 import { showErrorNotification } from "store/notifications/reducer";
 import { translateFunction } from "utils/functions";
 import type { Channel, Message } from "utils/types/chat";
-import { CHAT_LABELS, type ChatAction } from "./chatModel";
+import { normalizeTag, type ChatAction } from "./chatModel";
 import { peerOf, unreadOf } from "./chatMapper";
 
 /**
@@ -43,11 +43,11 @@ const findMessage = (chat: Channel | undefined, id: string): Message | undefined
 
 const myId = () => useAppStore.getState().userChat?.id;
 
-/** The label I put on a message, if it is one of the design's 5. */
-const myLabelOf = (m: Message | undefined) =>
-  m?.tags?.find(
-    (tag) => tag.user_ids?.some((u) => sameId(u, myId())) && CHAT_LABELS.some((l) => l.id === tag.tag),
-  )?.tag;
+/** The tags I put on a message: design labels, the old chat's tags and my own words alike. */
+const myTagsOf = (m: Message | undefined): string[] =>
+  (m?.tags ?? [])
+    .filter((tag) => tag.count > 0 && tag.user_ids?.some((u) => sameId(u, myId())))
+    .map((tag) => tag.tag);
 
 export type ActionHelpers = {
   /** Shows a short word to the shopper (the screens' toast). */
@@ -141,15 +141,26 @@ export async function runChatAction(action: ChatAction, { say }: ActionHelpers):
       return;
     }
     case "category": {
-      // One label per message (D-37): take the old one off, then put the new one on.
+      // As the old chat's tag picker (MessageTagPicker.tsx on `development`): a
+      // tag is free text, a message carries several, and one call toggles one
+      // tag. The chat backend answers with the message's tags, and the store
+      // takes them.
       const chat = findChannel(action.chat);
       const message = findMessage(chat, action.id);
       if (!message) return;
-      const current = myLabelOf(message);
-      if (current === (action.category ?? undefined)) return;
-      if (action.category !== null && !CHAT_LABELS.some((l) => l.id === action.category)) return;
-      if (current && !(await ToggleMessageTag(chat.id, message.id, current))) return;
-      if (action.category) await ToggleMessageTag(chat.id, message.id, action.category);
+      const mine = myTagsOf(message);
+      if (action.category === null) {
+        // "None": every tag I put on goes, one call each. A failed call stops the rest.
+        for (const tag of mine) {
+          if (!(await ToggleMessageTag(chat.id, message.id, tag))) return;
+        }
+        return;
+      }
+      const tag = normalizeTag(action.category);
+      if (!tag) return;
+      // A toggle would take my own tag off, so a typed tag I already have is left alone.
+      if (action.add && mine.includes(tag)) return;
+      await ToggleMessageTag(chat.id, message.id, tag);
       return;
     }
     case "remind": {

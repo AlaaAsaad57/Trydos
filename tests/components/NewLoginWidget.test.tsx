@@ -13,9 +13,17 @@ import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("services/auth", () => ({
-  default: { SendOtp: vi.fn(), VerifyOtp: vi.fn(), UpdateName: vi.fn() },
+  default: { SendOtp: vi.fn(), VerifyOtp: vi.fn(), UpdateName: vi.fn(), CompleteQrLogin: vi.fn() },
 }));
-vi.mock("services/qrLogin", () => ({ createQrSession: vi.fn(), getQrStatus: vi.fn() }));
+// The real switch (`isQrLoginEnabled`) and phone check stay; only the two
+// calls to our own QR routes are stood in. The status is asked every 5 ms
+// here, not every 2 seconds.
+vi.mock("services/qrLogin", async (importOriginal) => ({
+  ...((await importOriginal()) as Record<string, unknown>),
+  createQrSession: vi.fn(),
+  getQrStatus: vi.fn(),
+  QR_POLL_MS: 5,
+}));
 vi.mock("utils/gtag", () => ({ GAevent: vi.fn(), pageview: vi.fn() }));
 vi.mock("utils/functions", async (importOriginal) => ({
   ...((await importOriginal()) as Record<string, unknown>),
@@ -79,6 +87,9 @@ import { renderWithProviders, screen, userEvent, waitFor } from "../render";
 const sendOtp = AuthService.SendOtp as unknown as ReturnType<typeof vi.fn>;
 const verifyOtp = AuthService.VerifyOtp as unknown as ReturnType<typeof vi.fn>;
 const updateName = AuthService.UpdateName as unknown as ReturnType<typeof vi.fn>;
+const completeQrLogin = AuthService.CompleteQrLogin as unknown as ReturnType<typeof vi.fn>;
+const makeQrCode = createQrSession as unknown as ReturnType<typeof vi.fn>;
+const qrStatus = getQrStatus as unknown as ReturnType<typeof vi.fn>;
 const gaEvent = GAevent as unknown as ReturnType<typeof vi.fn>;
 const actions = () => gaEvent.mock.calls.map(([payload]: [{ action: string }]) => payload.action);
 const pw = (id: string) => document.querySelector<HTMLElement>(`[data-pw="${id}"]`);
@@ -145,6 +156,7 @@ beforeEach(() => {
 afterEach(() => {
   resetDevice();
   vi.clearAllMocks();
+  vi.unstubAllEnvs();
 });
 
 describe("the login page — signing in", () => {
@@ -226,15 +238,83 @@ describe("the login page — leaving without signing in (A-20)", () => {
   });
 });
 
-describe("the login page — QR login before its backend (A-23)", () => {
-  it("opens the sheet with \"Soon available\" and calls no QR mock", async () => {
+describe("the login page — QR login switched off (A-23)", () => {
+  it("opens the sheet with \"Soon available\" and asks for no code", async () => {
     const { user } = await openLogin();
     await user.click(await find("scan-qr-code"));
     const box = await find("qr-soon-available");
     expect(box.textContent, "the QR sheet does not say \"Soon available\"").toContain("Soon Available");
-    expect(createQrSession, "the QR sheet still asks the localStorage mock for a session").not.toHaveBeenCalled();
-    expect(getQrStatus, "the QR sheet still polls the localStorage mock").not.toHaveBeenCalled();
+    expect(createQrSession, "the QR sheet asked the core backend's route for a code while QR login is switched off").not.toHaveBeenCalled();
+    expect(getQrStatus, "the QR sheet asked for a code's status while QR login is switched off").not.toHaveBeenCalled();
     expect(pw("qr-show-new-code"), "the QR sheet still offers \"Show a new code\"").toBeNull();
+  });
+});
+
+describe("the login page — QR login switched on (item 8.10)", () => {
+  const CODE = { requestId: "request-1", qrPayload: "trydos://qr/web/request-1", expiresAt: 0 };
+
+  beforeEach(() => {
+    vi.stubEnv("NEXT_PUBLIC_QR_LOGIN_ENABLED", "true");
+    makeQrCode.mockReset();
+    qrStatus.mockReset();
+    completeQrLogin.mockReset();
+  });
+
+  it("shows a real code, and signs in once the app approved it", async () => {
+    makeQrCode.mockResolvedValue(CODE);
+    qrStatus.mockResolvedValue({ status: "approved" });
+    completeQrLogin.mockResolvedValue([true, "Rana"]);
+    const { user } = await openLogin();
+    await user.click(await find("scan-qr-code"));
+
+    await find("qr-code");
+    expect(pw("qr-soon-available"), "the QR sheet still says \"Soon available\" although QR login is switched on").toBeNull();
+    await waitFor(() =>
+      expect(
+        completeQrLogin,
+        "the app approved the code, but this browser did not collect its sign-in from the core backend's route",
+      ).toHaveBeenCalledWith("request-1", "web"),
+    );
+    await screen.findByText("success login", undefined, { timeout: 3000 });
+    expect(pw("qr-sheet"), "the QR sheet stayed open after the sign-in").toBeNull();
+  });
+
+  it("dims the code and asks to confirm once the app scanned it", async () => {
+    makeQrCode.mockResolvedValue(CODE);
+    qrStatus.mockResolvedValue({ status: "scanned" });
+    const { user } = await openLogin();
+    await user.click(await find("scan-qr-code"));
+
+    const box = await find("qr-scanned");
+    expect(box.textContent?.toLowerCase(), "the scanned code does not ask the shopper to confirm in the app").toContain(
+      "confirm on your phone",
+    );
+    expect(completeQrLogin, "a code that was only scanned, not approved, signed this browser in").not.toHaveBeenCalled();
+  });
+
+  it("offers a new code when the shopper said no in the app", async () => {
+    makeQrCode.mockResolvedValue(CODE);
+    qrStatus.mockResolvedValue({ status: "denied" });
+    const { user } = await openLogin();
+    await user.click(await find("scan-qr-code"));
+
+    const again = await find("qr-show-new-code");
+    expect(again.textContent?.toLowerCase(), "a declined sign-in does not say it was declined").toContain(
+      "login was declined on your phone",
+    );
+    expect(completeQrLogin, "a declined code signed this browser in").not.toHaveBeenCalled();
+  });
+
+  it("says something went wrong, with a new code, when the core backend's route makes no code", async () => {
+    makeQrCode.mockRejectedValue(new Error("the route answered 502"));
+    const { user } = await openLogin();
+    await user.click(await find("scan-qr-code"));
+
+    const again = await find("qr-show-new-code");
+    expect(again.textContent?.toLowerCase(), "a failed code request does not say that something went wrong").toContain(
+      "something went wrong",
+    );
+    expect(getQrStatus, "the sheet asked for the status of a code it never got").not.toHaveBeenCalled();
   });
 });
 

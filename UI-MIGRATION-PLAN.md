@@ -2113,3 +2113,15 @@ starts after `5bd3db398`.
   "3 H" times in the return steps (they were never real).
 - **Old red unit tests:** the touched folders have 27 red tests. The same 27 are red without these changes.
 - **Not checked yet:** real staging data, a real phone, and the browser suite.
+
+## Owner answers on the 13 left items, 2026-12-24
+
+- **Done in code:** 3.4 (Settings is open to a guest; the country and language change code is `utils/changeLocale.ts`,
+  with no UI of its own), 5.8 (own tags, several per message), 5.12 (message times by a swipe), 8.7 (phone change, the
+  old way, in this UI), 8.10 (QR login and scan, behind development's flag `NEXT_PUBLIC_QR_LOGIN_ENABLED`).
+- **Not needed (owner):** 6.20, 6.21, the rest of 8.12.
+- **Left out (owner, same day):** 3.9, 5.14, 6.17, 7.10, 8.11. Nothing was built for them. No item is open now.
+- **Look (owner):** never development's look. The XD design, and for a part with no board, the parts of this design.
+- **Changes the older text of this plan:** S4-4 no longer covers `settings/preferences`. D-26 / D-27 (phone change) and
+  A-23 / A-28 (QR) are answered by 8.7 and 8.10. D-24 is still open for "lock"; "Web" now opens the QR flow.
+- **Not checked yet:** a browser, a phone, a real code by SMS, a real QR scan between two devices, a real chat.

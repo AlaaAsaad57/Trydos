@@ -225,6 +225,48 @@ describe("a shopper confirming a number they typed", () => {
     ).toBeInTheDocument();
   });
 
+  // Item 8.7 of UI-MIGRATION-MISSING-FEATURES.md: the phone change refuses
+  // the number the account already has, before any code is sent.
+  it("stays on the number step and says why when the host refuses the number", async () => {
+    const { user } = await renderFlow({
+      authType: "changePhone",
+      refusePhone: (typed) => (typed === PHONE ? "This is already your phone number." : ""),
+    });
+
+    await user.type(phoneField(), PHONE);
+    await user.click(screen.getByRole("button", { name: "Send Phone Number" }));
+
+    expect(
+      await screen.findByText("This is already your phone number."),
+      "the shopper typed the number they already have and must be told so on the number step",
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("Choose Verification Method"),
+      "a refused number must not reach the method step, where a code could be sent to it",
+    ).not.toBeInTheDocument();
+    expect(
+      sendOtp,
+      "a refused number must send no code: a code spends one of the shopper's sends",
+    ).not.toHaveBeenCalled();
+  });
+
+  it("asks for a NEW number in the phone change, not for the registered one", async () => {
+    await renderFlow({ authType: "changePhone" });
+
+    expect(
+      screen.getByRole("heading", { name: "Change Your Number !" }),
+      "the phone change must be named on its number step",
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Enter Your New Phone Number"),
+      "the phone change must ask for the new number on its number step",
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("Enter Your Phone Number Registered With Us"),
+      "the phone change asks for a number we do not have yet, so it must not ask for the registered one",
+    ).not.toBeInTheDocument();
+  });
+
   it("lets the shopper change the number from the code step", async () => {
     const { user } = await renderFlow();
 
@@ -458,7 +500,7 @@ describe("entering the code", () => {
           onSuccess,
           "this callback is the only signal the host gets — without it the " +
             "shopper is verified and the app carries on as if they were not",
-        ).toHaveBeenCalledWith(outcome);
+        ).toHaveBeenCalledWith(outcome, PHONE);
       },
       { timeout: 2000 },
     );
@@ -567,7 +609,7 @@ describe("a shopper whose send left no cooldown behind", () => {
           onSuccess,
           "the shopper must reach the end of the flow, not be stopped at the " +
             "last step by a clock that was never about their code",
-        ).toHaveBeenCalledWith(outcome);
+        ).toHaveBeenCalledWith(outcome, PHONE);
       },
       { timeout: 2000 },
     );

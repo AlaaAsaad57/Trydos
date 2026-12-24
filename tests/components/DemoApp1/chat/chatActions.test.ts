@@ -218,33 +218,80 @@ describe("chat actions — one message", () => {
     expect(api.EditMessageApi, "an edit of the other person's message reached the chat backend").not.toHaveBeenCalled();
   });
 
-  it("a new label takes my old label off first, then puts the new one on (one per message)", async () => {
+  it("a second tag goes on beside my first one: one toggle, and the first stays (several per message)", async () => {
     useAppStore.setState({
       data: [channel("1", { messages: [message({ tags: [{ tag: "orders", count: 1, user_ids: [ME] }] })] })],
     });
     await runChatAction({ type: "category", chat: "1", id: "500", category: "payment" }, { say });
-    expect(api.ToggleMessageTag.mock.calls, "the old label was not taken off before the new one went on").toEqual([
-      ["1", "500", "orders"],
-      ["1", "500", "payment"],
-    ]);
+    expect(
+      api.ToggleMessageTag.mock.calls,
+      "a second tag did not go out as one toggle of that tag (my first tag must not be taken off)",
+    ).toEqual([["1", "500", "payment"]]);
   });
 
-  it("the same label again sends nothing; null takes my label off", async () => {
+  it("a tag I have is taken off by the same tag again", async () => {
     useAppStore.setState({
       data: [channel("1", { messages: [message({ tags: [{ tag: "orders", count: 1, user_ids: [ME] }] })] })],
     });
     await runChatAction({ type: "category", chat: "1", id: "500", category: "orders" }, { say });
-    expect(api.ToggleMessageTag, "choosing the label the message has sent a toggle").not.toHaveBeenCalled();
-    await runChatAction({ type: "category", chat: "1", id: "500", category: null }, { say });
-    expect(api.ToggleMessageTag, "taking the label off did not toggle 'orders' off").toHaveBeenCalledWith("1", "500", "orders");
+    expect(api.ToggleMessageTag.mock.calls, "the tag I have was not toggled off").toEqual([["1", "500", "orders"]]);
   });
 
-  it("the other person's label is not mine: a new label only puts mine on", async () => {
+  it("my own words go on as a tag: trimmed, and cut to 30 characters", async () => {
+    useAppStore.setState({ data: [channel("1")] });
+    await runChatAction(
+      { type: "category", chat: "1", id: "500", category: `  ${"a".repeat(40)}  `, add: true },
+      { say },
+    );
+    expect(api.ToggleMessageTag.mock.calls, "my own tag did not go out trimmed and cut to 30 characters").toEqual([
+      ["1", "500", "a".repeat(30)],
+    ]);
+  });
+
+  it("typed words I already have as a tag send nothing; empty words send nothing", async () => {
+    useAppStore.setState({
+      data: [channel("1", { messages: [message({ tags: [{ tag: "ask Sara", count: 1, user_ids: [ME] }] })] })],
+    });
+    await runChatAction({ type: "category", chat: "1", id: "500", category: "ask Sara", add: true }, { say });
+    expect(api.ToggleMessageTag, "typing a tag I already have toggled it off").not.toHaveBeenCalled();
+    await runChatAction({ type: "category", chat: "1", id: "500", category: "   ", add: true }, { say });
+    expect(api.ToggleMessageTag, "an empty tag reached the chat backend").not.toHaveBeenCalled();
+  });
+
+  it("None takes every tag of mine off, and leaves the other person's", async () => {
+    useAppStore.setState({
+      data: [
+        channel("1", {
+          messages: [
+            message({
+              tags: [
+                { tag: "orders", count: 2, user_ids: [ME, PEER] },
+                { tag: "payment", count: 1, user_ids: [PEER] },
+                { tag: "ask Sara", count: 1, user_ids: [ME] },
+              ],
+            }),
+          ],
+        }),
+      ],
+    });
+    await runChatAction({ type: "category", chat: "1", id: "500", category: null }, { say });
+    expect(
+      api.ToggleMessageTag.mock.calls,
+      "None did not toggle off my two tags only (the other person's 'payment' must stay)",
+    ).toEqual([
+      ["1", "500", "orders"],
+      ["1", "500", "ask Sara"],
+    ]);
+  });
+
+  it("the other person's tag is not mine: the same tag puts mine on with one toggle", async () => {
     useAppStore.setState({
       data: [channel("1", { messages: [message({ tags: [{ tag: "orders", count: 1, user_ids: [PEER] }] })] })],
     });
-    await runChatAction({ type: "category", chat: "1", id: "500", category: "payment" }, { say });
-    expect(api.ToggleMessageTag.mock.calls, "the other person's label was toggled").toEqual([["1", "500", "payment"]]);
+    await runChatAction({ type: "category", chat: "1", id: "500", category: "orders", add: true }, { say });
+    expect(api.ToggleMessageTag.mock.calls, "a tag only the other person has was not put on for me").toEqual([
+      ["1", "500", "orders"],
+    ]);
   });
 
   it("a reminder is set at the chosen time, and cancelled by its reminder id", async () => {
