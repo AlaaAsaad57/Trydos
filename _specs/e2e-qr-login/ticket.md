@@ -12,7 +12,7 @@ created_at: 2026-12-24
 updated_at: 2026-12-24
 links:
   clickup: ""
-  github: ""
+  github: "https://github.com/AlaaAsaad57/Trydos/pull/159"
 ---
 
 # Ticket Record — e2e-qr-login
