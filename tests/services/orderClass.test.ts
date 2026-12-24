@@ -364,7 +364,7 @@ describe("OrderService (services/order.ts)", () => {
   describe("Address management operations", () => {
     it("GetAddressList calls GetProvinces, fetches addresses, and updates store", async () => {
       vi.mocked(fetchData).mockImplementation(async ({ url }: any) => {
-        if (url.includes("/api/addresses/get-provinces-by-iso")) {
+        if (url.includes("/api/addresses/provinces")) {
           return { success: true, data: [] };
         }
         if (url.includes("/customer/address/list")) {
@@ -539,7 +539,7 @@ describe("OrderService (services/order.ts)", () => {
       expect(useAppStore.getState().orderLoading).toBe(false);
     });
 
-    it("GetProvinces fetches from elastic server and updates store provinces", async () => {
+    it("GetProvinces asks our own server and updates store provinces", async () => {
       vi.mocked(fetchData).mockResolvedValueOnce({
         success: true,
         data: [{ id: 1, name: "Damascus" }],
@@ -549,9 +549,9 @@ describe("OrderService (services/order.ts)", () => {
 
       expect(fetchData).toHaveBeenCalledWith(
         expect.objectContaining({
-          url: "/api/addresses/get-provinces-by-iso",
+          url: "/api/addresses/provinces",
           method: "GET",
-          server: "elastic",
+          server: "local",
         }),
       );
       expect(useAppStore.getState().provinces).toEqual([{ id: 1, name: "Damascus" }]);

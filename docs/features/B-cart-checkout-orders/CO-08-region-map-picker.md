@@ -45,11 +45,11 @@ Any shopper entering or refining a delivery address.
 
 | Item | Value |
 |------|-------|
-| Location text-search | `POST /api/addresses/get-address-by-text` — `{ query }` → `results[]` |
-| Province starter list | `GET /api/addresses/get-provinces-by-iso` |
-| Country boundary polygon | `GET /api/addresses/CountryBoundaryByIso/{ISO}` |
+| Location text-search | `POST /api/addresses/search` — `{ query }` → `results[]` |
+| Province starter list | `GET /api/addresses/provinces` |
+| Country boundary polygon | `GET /api/addresses/border` (404 = no border for this country) |
 | Country coordinates | `GET /countries` — `GetCountries` (Redis + `sessionStorage` cached) |
-| Backend | Region/boundary calls → **Elasticsearch backend** (`NEXT_PUBLIC_ELASTIC_BACKEND_URL`); countries → core backend. (These `/api/addresses/*` are backend paths, not Next.js route handlers.) |
+| Backend | Region/boundary calls → our own route handlers (`app/api/addresses/*`), which read Elasticsearch through `services/elastic/addresses.ts`; countries → core backend. The page's country goes in the `x-country` header. |
 
 ## Technical reference
 

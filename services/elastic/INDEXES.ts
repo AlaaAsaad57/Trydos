@@ -42,3 +42,8 @@ export const search_log_index = indexName(
   "ELASTIC_SEARCH_LOG_INDEX",
   "search_logs_develop",
 );
+export const addresses_index = indexName("ELASTIC_ADDRESSES_INDEX", "addresses");
+export const country_boundaries_index = indexName(
+  "ELASTIC_COUNTRY_BOUNDARIES_INDEX",
+  "country_boundaries",
+);

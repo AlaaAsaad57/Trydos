@@ -132,10 +132,10 @@ const SearchLocations = ({ closeSelect, setFocused }) => {
 
     try {
       let response = await fetchData({
-        url: `/api/addresses/get-address-by-text`,
+        url: "/api/addresses/search",
         method: "POST",
         body: JSON.stringify({ query: val }),
-        server: "elastic",
+        server: "local",
         reqTitle: REQUESTS_DATA.GET_ADDRESS_BY_TEXT,
       });
       // @ts-ignore

@@ -197,10 +197,10 @@ describe("SelectRegion component", () => {
 
     await waitFor(() => {
       expect(fetchData).toHaveBeenCalledWith({
-        url: "/api/addresses/get-address-by-text",
+        url: "/api/addresses/search",
         method: "POST",
         body: JSON.stringify({ query: "Midan" }),
-        server: "elastic",
+        server: "local",
         reqTitle: REQUESTS_DATA.GET_ADDRESS_BY_TEXT,
       });
     });
@@ -308,10 +308,10 @@ describe("SelectRegion component", () => {
 
     await waitFor(() => {
       expect(fetchData).toHaveBeenCalledWith({
-        url: "/api/addresses/get-address-by-text",
+        url: "/api/addresses/search",
         method: "POST",
         body: JSON.stringify({ query: "Aleppo" }),
-        server: "elastic",
+        server: "local",
         reqTitle: REQUESTS_DATA.GET_ADDRESS_BY_TEXT,
       });
     });
