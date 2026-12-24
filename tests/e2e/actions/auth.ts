@@ -952,10 +952,13 @@ export const proveSignInLanded = async (
   // not "nothing went wrong". Soft, like the judgements below, so that it
   // reports alongside them rather than hiding them.
   const answered = await outcome.waitForOutcome(SIGN_IN_ANSWER_MS);
+  const refused = outcome.refusedWith();
   expect
     .soft(
       answered,
-      "the sign-in answer was never seen, so no backend can be named — treat every judgement below as unproven",
+      refused === null
+        ? "the sign-in answer was never seen, so no backend can be named — treat every judgement below as unproven"
+        : `the app refused the sign-in with ${refused}, so no backend can be named — treat every judgement below as unproven`,
     )
     .toBe(true);
 
@@ -968,9 +971,13 @@ export const proveSignInLanded = async (
       : `${part} did not land (the app reported no failure for it)`;
 
   // The storefront itself. Phone-verified, not "there is a profile" — a guest
-  // has a profile too.
+  // has a profile too. The app has no failure label for this part, so none is
+  // quoted: naming a service here would blame it for the shop.
   expect
-    .soft(session.phoneVerified, missing("COMMENTS", "the storefront sign-in"))
+    .soft(
+      session.phoneVerified,
+      "the storefront sign-in did not land: the app does not treat this visitor as a signed-in shopper",
+    )
     .toBe(true);
 
   expect.soft(session.chat, missing("CHAT", "the chat sign-in")).toBe(true);

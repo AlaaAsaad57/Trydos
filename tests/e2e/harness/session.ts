@@ -51,6 +51,11 @@
 //   * it fails **closed**: never having seen the sign-in answer reads as "not
 //     observed", never as "nothing failed".
 //
+// It reads the answer of three exact paths: `/api/auth/login`, and the two QR
+// sign-in routes, which answer in the same shape. For a QR route it looks at the
+// status first and reads the body of a 200 only. A refusal leaves its status
+// number and nothing else.
+//
 // Do not add a second body reader here. If another one is ever truly needed, it
 // gets the same five properties and its own paragraph in this list.
 
@@ -318,6 +323,13 @@ export const recordAuthCalls = (page: Page): AuthCallRecorder => {
 /** The path the sign-in answer arrives on. */
 const SIGN_IN_PATH = "/api/auth/login";
 
+/** The same answer after a QR login: for the browser that showed the code, and
+ *  for the phone that scanned one. Exact paths, never a prefix. */
+const QR_SIGN_IN_PATHS = new Set([
+  "/api/qr-login/complete",
+  "/api/qr-login/scan/complete",
+]);
+
 /** The backends a sign-in fans out to, besides the storefront itself.
  *
  *  This is a **closed** set. The sign-in route labels each failed sub-service
@@ -344,6 +356,9 @@ export type SignInOutcomeRecorder = {
   /** Did the app name this backend as failed? False when nothing was observed,
    *  so callers must check `observed` first. */
   named(backend: BackendName): boolean;
+  /** The status a QR sign-in was refused with, or `null`. A number and nothing
+   *  else: the refused answer's body is never read. */
+  refusedWith(): number | null;
   /** Wait until the sign-in answer has been seen. Returns whether it arrived. */
   waitForOutcome(timeoutMs: number): Promise<boolean>;
 };
@@ -353,6 +368,7 @@ export type SignInOutcomeRecorder = {
  *  Attach before the sign-in starts. */
 export const recordSignInOutcome = (page: Page): SignInOutcomeRecorder => {
   let outcome: SignInOutcome = { observed: false };
+  let refused: number | null = null;
 
   const mapLabels = (body: unknown): SignInLabel[] => {
     const failures = (body as { is_failed?: unknown })?.is_failed;
@@ -376,7 +392,18 @@ export const recordSignInOutcome = (page: Page): SignInOutcomeRecorder => {
     } catch {
       return;
     }
-    if (pathname !== SIGN_IN_PATH) return;
+    if (QR_SIGN_IN_PATHS.has(pathname)) {
+      const status = response.status();
+      // A 401 is an expired guest pass: the app renews it and asks again, so it
+      // is not the answer yet (`services/qrLogin`).
+      if (status === 401) return;
+      if (status !== 200) {
+        refused = status;
+        return;
+      }
+    } else if (pathname !== SIGN_IN_PATH) {
+      return;
+    }
 
     void response
       .json()
@@ -400,13 +427,103 @@ export const recordSignInOutcome = (page: Page): SignInOutcomeRecorder => {
   return {
     outcome: () => outcome,
     named: (backend) => outcome.observed && outcome.failed.includes(backend),
+    refusedWith: () => refused,
     waitForOutcome: async (timeoutMs) => {
       const deadline = Date.now() + timeoutMs;
       while (Date.now() < deadline) {
         if (outcome.observed) return true;
+        if (refused !== null) return false;
         await page.waitForTimeout(200);
       }
       return outcome.observed;
+    },
+  };
+};
+
+// ---------------------------------------------------------------------------
+// The QR call recorder.
+//
+// The QR screens say little when a call fails: an expired code is replaced
+// without a word, and most other faults read "Something went wrong". So a failed
+// case needs the statuses to say what happened. Paths and status numbers only —
+// never the query, which carries the request id, and never a body.
+// ---------------------------------------------------------------------------
+
+const QR_PREFIX = "/api/qr-login/";
+
+/** The calls that belong to the code that is **scanned**, for each direction.
+ *
+ *  A phone's login screen makes a code of its own, and that unused code can
+ *  expire behind the scanner. Counting it would blame the wrong code. */
+const QR_CALLS_OF = {
+  /** Direction A: a signed-out browser shows the code. */
+  web: ["create", "status", "complete", "scan/scanned", "scan/approve", "scan/deny"],
+  /** Direction B: a signed-in browser shows the code. */
+  app: [
+    "device/create",
+    "device/status",
+    "device/approve",
+    "device/deny",
+    "scan/claim",
+    "scan/status",
+    "scan/complete",
+  ],
+} as const;
+
+export type QrKind = keyof typeof QR_CALLS_OF;
+type QrCall = (typeof QR_CALLS_OF)[QrKind][number];
+
+export type QrCallRecorder = {
+  /** Every status this call was answered with, in order. */
+  statuses(call: QrCall): number[];
+  /** What the calls of the scanned code answered, for a failure message. */
+  story(): string;
+};
+
+/** Record how the QR login calls of these pages are answered.
+ *
+ *  Attach before any of the pages opens a QR screen. */
+export const recordQrCalls = (pages: Page[], kind: QrKind): QrCallRecorder => {
+  const known = new Set<string>(Object.values(QR_CALLS_OF).flat());
+  const seen: { call: string; status: number }[] = [];
+
+  for (const page of pages) {
+    page.on("response", (response) => {
+      let pathname: string;
+      try {
+        pathname = new URL(response.url()).pathname;
+      } catch {
+        return;
+      }
+      if (!pathname.startsWith(QR_PREFIX)) return;
+      const call = pathname.slice(QR_PREFIX.length);
+      if (known.has(call)) seen.push({ call, status: response.status() });
+    });
+  }
+
+  const statuses = (call: string): number[] =>
+    seen.filter((one) => one.call === call).map((one) => one.status);
+
+  return {
+    statuses,
+    story: () => {
+      const calls: readonly string[] = QR_CALLS_OF[kind];
+      const mine = seen.filter((one) => calls.includes(one.call));
+      if (mine.length === 0) return "The app made no QR login call for this code.";
+
+      const makes = statuses(calls[0]).filter((status) => status === 200).length;
+      const expired =
+        makes > 1 || mine.some((one) => one.status === 404 || one.status === 410);
+      // Repeated polls say nothing new, so each call shows its different answers.
+      const answers = calls
+        .filter((call) => mine.some((one) => one.call === call))
+        .map((call) => `${call} → ${[...new Set(statuses(call))].join(", ")}`)
+        .join("; ");
+      return (
+        (expired
+          ? "THE CODE EXPIRED before the sign-in finished, so read this as a slow run first. "
+          : "The code did not expire. ") + `The core backend's QR calls answered: ${answers}.`
+      );
     },
   };
 };

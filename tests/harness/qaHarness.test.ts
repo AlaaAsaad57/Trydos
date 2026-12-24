@@ -35,7 +35,7 @@ import {
   qaGrepFor,
 } from "../e2e/laneConfig";
 import { failQaProduct } from "../e2e/harness/qaMessages";
-import { redact } from "../e2e/harness/redact";
+import { containsSecret, redact } from "../e2e/harness/redact";
 
 // ---------------------------------------------------------------- AC-21
 
@@ -236,5 +236,25 @@ describe("every browser journey is in a lane", () => {
       () => laneSpecs("account"),
       "at least one spec file on disk is in neither lane, or is in both — run the lane command to see which file it names",
     ).not.toThrow();
+  });
+});
+
+describe("a QR login link is masked", () => {
+  it("masks and finds a QR login link", () => {
+    // Whoever holds the link can send it to a shopper and ask them to approve.
+    // The second one is cut short, as a long attribute is in an error message.
+    for (const link of ["trydos://qr/web/not-a-real-id-1", "trydos://qr/app/not-a…"]) {
+      const text = `locator resolved to <svg aria-label="${link}" role="img">`;
+
+      expect(containsSecret(text), "a QR login link was not found in the text").toBe(true);
+
+      const masked = redact(text);
+      expect(
+        masked.includes("not-a"),
+        "the id of a QR login link reached the output unmasked",
+      ).toBe(false);
+      expect(masked, "the mask removed more than the link").toContain('" role="img">');
+      expect(containsSecret(masked), "masked text still counts as holding a QR link").toBe(false);
+    }
   });
 });

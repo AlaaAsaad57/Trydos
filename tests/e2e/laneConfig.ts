@@ -39,6 +39,10 @@ import { resolve } from "node:path";
 export const ACCOUNT_LANE = [
   "auth.live.spec.ts",
   "auth.scripted.spec.ts",
+  // The QR login. Signs in as Shopper A (one real code) and approves a second
+  // browser into the same account, so it must never run beside another file
+  // that uses that account.
+  "qrLogin.live.spec.ts",
   "profile.live.spec.ts",
   "profile.scripted.spec.ts",
   "session-recovery.live.spec.ts",

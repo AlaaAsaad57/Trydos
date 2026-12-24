@@ -327,6 +327,48 @@ export const auth = {
     page.getByTestId("Settings-Icon"),
 };
 
+/** The QR login (`components/Login/Qr*.tsx`, and the login widget's QR screen).
+ *
+ *  **Never add a locator for the QR picture itself or for "Open in app".** Their
+ *  `aria-label` and `href` hold the QR link, and Playwright prints the element it
+ *  found when a check on it fails. `code` is the box around the picture. */
+export const qrLogin = {
+  /** On the login widget's first screen: "show a QR code". */
+  showCode: (page: Page): Locator => page.getByTestId("scan-qr-code"),
+  /** In Settings, on a signed-in shopper's card. */
+  openSheet: (page: Page): Locator => page.getByTestId("settings-qr"),
+  /** The box the code is drawn in. It is there while the code still loads. */
+  code: (page: Page): Locator => page.getByTestId("qr-code-card"),
+  /** The picture in that box. **Only for `count()`** — see the note above. */
+  drawnCodes: (page: Page): Locator =>
+    page.getByTestId("qr-code-card").locator("svg"),
+  /** Phones only: open the camera. */
+  scanACode: (page: Page): Locator => page.getByTestId("qr-scan-a-code"),
+  /** The camera view's close button: it is there while the camera looks. */
+  scannerClose: (page: Page): Locator => page.getByTestId("qr-scanner-close"),
+  /** "Log in on this device?" */
+  approve: (page: Page): Locator => page.getByTestId("qr-approve"),
+  deny: (page: Page): Locator => page.getByTestId("qr-deny"),
+  warning: (page: Page): Locator => page.getByTestId("qr-approve-warning"),
+  /** What the phone that scanned says. */
+  scanWaiting: (page: Page): Locator => page.getByTestId("qr-scan-waiting"),
+  scanApproved: (page: Page): Locator => page.getByTestId("qr-scan-approved"),
+  scanDenied: (page: Page): Locator => page.getByTestId("qr-scan-denied"),
+  /** What the signed-in computer that showed the code says. */
+  deviceApproved: (page: Page): Locator =>
+    page.getByTestId("qr-device-approved"),
+  deviceDenied: (page: Page): Locator => page.getByTestId("qr-device-denied"),
+  /** On the code box after a refusal, an error or too many codes. Its text says
+   *  which one. */
+  showNewCode: (page: Page): Locator => page.getByTestId("qr-show-new-code"),
+  /** The same button after a refusal. Matched by its words, because an error
+   *  draws the same button. */
+  declined: (page: Page): Locator =>
+    qrLogin
+      .showNewCode(page)
+      .filter({ hasText: "Login was declined on your phone" }),
+};
+
 /** The shopper's own details: the card on the settings page, and the form
  *  behind it (`components/setting/profile/`).
  *

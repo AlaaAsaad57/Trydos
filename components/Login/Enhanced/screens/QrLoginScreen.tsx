@@ -231,6 +231,7 @@ export default function QrLoginScreen({
 
                 {/* QR card */}
                 <div
+                    data-pw="qr-code-card"
                     className="relative w-xd-280 h-xd-280 rounded-xd-20 border border-dashed border-[#C3C3C3] flex items-center justify-center overflow-hidden"
                     style={{ backgroundColor: QR_CARD }}
                 >
