@@ -108,20 +108,20 @@ per run.
 |----|------|------|----------------|
 | SRCH-01 | Enter opens the results page | `search.live.spec.ts:127` | The address holds the word, the page's own search box holds it too, and the product the index named is on the page |
 | SRCH-02 | The "Search" button closes the box and opens the same results | `search.live.spec.ts:153` | The box is gone, and the address is the one Enter leads to |
-| SRCH-03 | A tap on a result opens that product | `search.live.spec.ts:183` | The product page shows the row's own name, and the box is closed. The text is proved first: the route's answer must leave the product a place in the box's 20 rows |
-| SRCH-04 | A search is saved in the guest's history, once | `search.live.spec.ts:229` | The box saves the word and the results page logs it again. The history route still holds it one time, in small letters, and it is the first word of the row |
-| SRCH-05 | A tap on a history word searches it again | `search.live.spec.ts:271` | The word is in the box and results show |
-| SRCH-06 | A removed history word stays removed | `search.live.spec.ts:295` | It leaves the row at once, the history route drops it, and it is gone after a reload. A second word proves that only one was removed |
-| SRCH-07 | "Clear All" empties the history | `search.live.spec.ts:339` | The same three checks, for the whole list |
-| SRCH-08 | The popular words come from the route | `search.live.spec.ts:396` | The row is compared with the answer this page got, because the list can change between two calls. A tap fills the box |
-| SRCH-09 | A word that finds nothing | `search.live.spec.ts:433` | "Reset" shows and "Search" does not. The word is random, and the index is asked first |
-| SRCH-10 | Reset and the X clear the box | `search.live.spec.ts:458` | Reset empties the word and the picked chip. The first X empties the word, the second closes the box |
-| SRCH-11 | A category chip narrows the search | `search.live.spec.ts:499` | The product stays after its own category is picked, and Enter puts the word and the chip in the address |
-| SRCH-12 | Two words of a name find the product | `search.live.spec.ts:529` | It holds when the text analyser works and when it is busy. Colour and size words are left out, because the analyser takes them out of the text. The box is checked only when the answer proves that it has room |
-| SRCH-13 | The search answer says what the meaning step did | `search.live.spec.ts:581` | `x-search-meaning` on both product search routes: `skipped-no-text` with no text, `used` or `used-none-close` with one |
-| SRCH-14 | A full product name finds that product by meaning | `search.live.spec.ts:602` | `found_by_meaning` on the product itself, within 5 names. No page is opened |
-| SRCH-15 | The AI mark on the results page | `search.live.spec.ts:610` | The card of the marked product has the mark. A product the route did not mark has none |
-| SRCH-16 | The AI mark in the search box | `search.live.spec.ts:659` | The product's row has the mark, and marked rows stand before unmarked rows |
+| SRCH-03 | A tap on a result opens that product | `search.live.spec.ts:183` | The product page's title starts with the row's own name, and the box is closed. The text is proved first: the route's answer must leave the product a place in the box's 20 rows |
+| SRCH-04 | A search is saved in the guest's history, once | `search.live.spec.ts:231` | The box saves the word and the results page logs it again. The history route still holds it one time, in small letters, and it is the first word of the row |
+| SRCH-05 | A tap on a history word searches it again | `search.live.spec.ts:273` | The word is in the box and results show |
+| SRCH-06 | A removed history word stays removed | `search.live.spec.ts:297` | It leaves the row at once, the history route drops it, and it is gone after a reload. A second word proves that only one was removed |
+| SRCH-07 | "Clear All" empties the history | `search.live.spec.ts:341` | The same three checks, for the whole list |
+| SRCH-08 | The popular words come from the route | `search.live.spec.ts:398` | The row is compared with the answer this page got, because the list can change between two calls. A tap fills the box |
+| SRCH-09 | A word that finds nothing | `search.live.spec.ts:435` | "Reset" shows and "Search" does not. The word is random, and the index is asked first |
+| SRCH-10 | Reset and the X clear the box | `search.live.spec.ts:460` | Reset empties the word and the picked chip. The first X empties the word, the second closes the box |
+| SRCH-11 | A category chip narrows the search | `search.live.spec.ts:508` | The product stays after its own category is picked, and Enter puts the word and the chip in the address |
+| SRCH-12 | Two words of a name find the product | `search.live.spec.ts:538` | It holds when the text analyser works and when it is busy. Colour and size words are left out, because the analyser takes them out of the text. The box is checked only when the answer proves that it has room |
+| SRCH-13 | The search answer says what the meaning step did | `search.live.spec.ts:590` | `x-search-meaning` on both product search routes: `skipped-no-text` with no text, `used` or `used-none-close` with one |
+| SRCH-14 | A full product name finds that product by meaning | `search.live.spec.ts:611` | `found_by_meaning` on the product itself, within 5 names. No page is opened |
+| SRCH-15 | The AI mark on the results page | `search.live.spec.ts:619` | The card of the marked product has the mark. A product the route did not mark has none |
+| SRCH-16 | The AI mark in the search box | `search.live.spec.ts:668` | The product's row has the mark, and marked rows stand before unmarked rows |
 | SRCH-17 | A busy AI never breaks the search | `actions/search.ts` (`expectGoodAnswer`) | No case of its own. Every call to a product search route must answer 200 with a known header value. A busy AI is normal; any other stop is red |
 
 **A skip here names its reason.** `skipped-quota`, `skipped-recent-quota`,
@@ -147,9 +147,9 @@ signing out. Nothing is cleaned up, and nothing needs to be.
 
 | ID | Case | Spec | What it proves |
 |----|------|------|----------------|
-| AUTH-01 | A real sign-in lands on every backend it writes for | `auth.live.spec.ts:137` | One sign-in writes a session across five backends, and a part that did not land is named — the storefront, chat, stories, comments or wallet — instead of passing quietly |
-| AUTH-02 | A signed-in session still works after a full page reload | `auth.live.spec.ts:209` | A backend still answers an ordinary authenticated request after the reload, so the credential is still accepted and not merely still stored |
-| AUTH-03 | Signing out takes the whole session away | `auth.live.spec.ts:249` | Every backend's part of the session is gone, and the three the app also gives a guest come back belonging to somebody else |
+| AUTH-01 | A real sign-in lands on every backend it writes for | `auth.live.spec.ts:93` | One sign-in writes a session across five backends, and a part that did not land is named — the storefront, chat, stories, comments or wallet — instead of passing quietly |
+| AUTH-02 | A signed-in session still works after a full page reload | `auth.live.spec.ts:164` | A backend still answers an ordinary authenticated request after the reload, so the credential is still accepted and not merely still stored |
+| AUTH-03 | Signing out takes the whole session away | `auth.live.spec.ts:211` | Every backend's part of the session is gone, and the three the app also gives a guest come back belonging to somebody else |
 
 ## Signed-in profile journeys
 
@@ -184,14 +184,14 @@ inside `actions/profile.ts` and come back as booleans.
 
 | ID | Case | Spec | What it proves |
 |----|------|------|----------------|
-| PROF-01 | The settings screens show the signed-in shopper, not a guest | `profile.live.spec.ts:321` | A real sign-in leaves a session the settings pages render from, and the profile card carries this account rather than a guest placeholder or the previous one |
-| PROF-02 | A name change reaches every backend that keeps a copy | `profile.live.spec.ts:420` | One Save lands on stories, chat and the core backend — each named on its own — and the app's stored copy is updated too, checked separately by a reload |
-| PROF-03 | Gender, e-mail and alternative phone save together | `profile.live.spec.ts:510` | The fix for a real defect: all three backends accepted the change, but only five fields were mirrored into the app's stored copy, so a changed gender was back to the old one after a reload. Seen red before the fix, green after |
-| PROF-05 | A chosen picture is the account's, and removing it removes it | `profile.live.spec.ts:826` | The upload reaches the media store, the app's stored copy keeps it across a reload, and removing it takes it off both. Skips when the media store is not configured |
-| PROF-06 | The profile card leads to the picture screen | `profile.live.spec.ts:915` | The card's link is found by address, not by accessible name — the links carry none, which is a real defect in 22 places and this ticket's out of scope |
-| PROF-07 | An address the shopper adds is listed, and can be removed | `profile.live.spec.ts:953` | Read back by its details, not by its presence: an address listed without what was entered is a partial success, and a partial success is a failure. Adding an address takes the account's default away (the core backend gives it to the new one), so the case gives the default back to the address that had it, checks the backend holds it, and only then deletes its address |
-| PROF-04 | The size screen saves a height and a weight | `profile.live.spec.ts:619` | The same fan-out from the size screen — and the control for PROF-03, because `tall` and `weight` were always mirrored, which is what ruled out the test rather than the app |
-| PROF-08 | The backends' own copy carries the change after signing out and in | `profile.live.spec.ts:1122` | **Red on purpose — it found a live defect.** Every other profile case judges a save by the status it was answered with, which says the write was accepted, not that it was kept. This one changes the name and the picture, signs out, signs back in, and reads what the backends answer a fresh sign-in with. The core backend is fine. Stories and chat store the change in one row and answer the sign-in from another, so a shopper who renames themselves finds chat still holding their old name and no picture. The failure names both row numbers |
+| PROF-01 | The settings screens show the signed-in shopper, not a guest | `profile.live.spec.ts:312` | A real sign-in leaves a session the settings pages render from, and the profile card carries this account rather than a guest placeholder or the previous one |
+| PROF-02 | A name change reaches every backend that keeps a copy | `profile.live.spec.ts:415` | One Save lands on stories, chat and the core backend — each named on its own — and the app's stored copy is updated too, checked separately by a reload |
+| PROF-03 | A changed gender saves | `profile.live.spec.ts:513` | The fix for a real defect: all three backends accepted the change, but only five fields were mirrored into the app's stored copy, so a changed gender was back to the old one after a reload. Seen red before the fix, green after |
+| PROF-05 | A chosen picture is the account's, and removing it removes it | `profile.live.spec.ts:877` | The upload reaches the media store, the app's stored copy keeps it across a reload, and removing it takes it off both. Skips when the media store is not configured |
+| PROF-06 | The profile card leads to the picture screen | `profile.live.spec.ts:970` | The card's link is found by address, not by accessible name — the links carry none, which is a real defect in 22 places and this ticket's out of scope |
+| PROF-07 | An address the shopper adds is listed, and can be removed | `profile.live.spec.ts:1000` | Read back by its details, not by its presence: an address listed without what was entered is a partial success, and a partial success is a failure. Adding an address takes the account's default away (the core backend gives it to the new one), so the case gives the default back to the address that had it, checks the backend holds it, and only then deletes its address |
+| PROF-04 | The size screen saves a height and a weight | `profile.live.spec.ts:671` | The same fan-out from the size screen — and the control for PROF-03, because `tall` and `weight` were always mirrored, which is what ruled out the test rather than the app |
+| PROF-08 | The backends' own copy carries the change after signing out and in | `profile.live.spec.ts:1169` | **Red on purpose — it found a live defect.** Every other profile case judges a save by the status it was answered with, which says the write was accepted, not that it was kept. This one changes the name and the picture, signs out, signs back in, and reads what the backends answer a fresh sign-in with. The core backend is fine. Stories and chat store the change in one row and answer the sign-in from another, so a shopper who renames themselves finds chat still holding their old name and no picture. The failure names both row numbers |
 
 ## Signed-in session recovery
 
@@ -228,8 +228,8 @@ Per run it costs: one one-time code, one sign-in, and no writes to the account.
 
 | ID | Case | Spec | What it proves |
 |----|------|------|----------------|
-| RECOV-01 | A signed-in shopper survives a credential refused mid-action | `session-recovery.live.spec.ts:118` | The action completes, the credentials really were exchanged, the app names the **same** shopper afterwards rather than a new guest, no sign-in prompt is ever shown, and the replacement credential is still kept from page scripts |
-| RECOV-02 | A signed-in shopper whose renewal is also refused is told, and keeps nothing of the old session | `session-recovery.live.spec.ts:301` | Both credentials are spoiled on purpose. The app must show the verified shopper the "please sign in again" prompt, name a new guest instead of the account, and delete every sub-service cookie of the old session (chat, stories, wallet, comments). Costs one more real one-time code |
+| RECOV-01 | A signed-in shopper survives a credential refused mid-action | `session-recovery.live.spec.ts:176` | The action completes, the credentials really were exchanged, the app names the **same** shopper afterwards rather than a new guest, no sign-in prompt is ever shown, and the replacement credential is still kept from page scripts |
+| RECOV-02 | A signed-in shopper whose renewal is also refused is told, and keeps nothing of the old session | `session-recovery.live.spec.ts:299` | Both credentials are spoiled on purpose. The app must show the verified shopper the "please sign in again" prompt, name a new guest instead of the account, and delete every sub-service cookie of the old session (chat, stories, wallet, comments). Costs one more real one-time code |
 
 ## QR login
 
@@ -248,10 +248,10 @@ QR-01 does not take the other three with it.
 
 | ID | Case | Spec | What it proves |
 |----|------|------|----------------|
-| QR-01 | A signed-in phone approves a computer | `qrLogin.live.spec.ts:168` | The computer is a guest until the tap, then signed in to the **same** account, on the shop, chat, stories and comments. The phone stays signed in after its pass is renewed |
-| QR-02 | A phone denies a computer | `qrLogin.live.spec.ts:212` | Both devices say so, and the computer is still the same guest |
-| QR-03 | A signed-in computer approves a phone | `qrLogin.live.spec.ts:241` | The same as QR-01, in the other direction |
-| QR-04 | A computer denies a phone | `qrLogin.live.spec.ts:276` | Both devices say so, and the phone is still the same guest |
+| QR-01 | A signed-in phone approves a computer | `qrLogin.live.spec.ts:167` | The computer is a guest until the tap, then signed in to the **same** account, on the shop, chat, stories and comments. The phone stays signed in after its pass is renewed |
+| QR-02 | A phone denies a computer | `qrLogin.live.spec.ts:211` | Both devices say so, and the computer is still the same guest |
+| QR-03 | A signed-in computer approves a phone | `qrLogin.live.spec.ts:240` | The same as QR-01, in the other direction |
+| QR-04 | A computer denies a phone | `qrLogin.live.spec.ts:275` | Both devices say so, and the phone is still the same guest |
 
 ## The money path
 
@@ -329,13 +329,13 @@ second sign-in.
 
 | ID | Case | Spec | What it proves |
 |----|------|------|----------------|
-| BUY-01 | A shopper buys something with cash on delivery and then cancels it | `shopper.live.spec.ts:335` | The whole money path against real staging: sign in, empty the bag, add a product, reach checkout, have an address, choose cash on delivery, place the order, find it in the shopper's own list, open it, cancel it through the screens, and see the list agree it is cancelled. The design's AC-5 and AC-6 |
-| BUY-02 | A visitor with no verified phone is stopped before any order exists | `shopper.live.spec.ts:624` | The gate in the cart: a visitor who never verified a phone can fill a bag and is offered the verify panel instead of the checkout screen. Real, live, and it costs no code — the panel is where a code would be asked for |
-| BUY-03 | The bag shows the money the shop sent, and another address re-prices it | `shopper.live.spec.ts:835` | The two money figures in the bag — shipping and payable total — are the numbers the core backend sent for this bag in this run, never a literal. Then it creates an address through the API, taps it on the checkout, and checks the backend really stored it as the default, that the shop re-priced the bag, and that an edit to the address shows on the checkout and is stored |
-| BUY-04 | Plus raises a line to two, and removing it takes it out of the bag | `shopper.live.spec.ts:1338` | Pressing plus on a line makes it hold two — read only after the bag has been read again, so an optimistic number cannot pass for the shop's answer — and removing the line by name takes that product out of the bag |
-| BUY-05 | A guest's bag survives sign-in, and the line can then be removed | `shopper.live.spec.ts:1748` | The shopper's bag is emptied and the shopper signs out; the app then reports a guest. The guest adds the QA product and the **gateway** answers the add. The guest signs in from the navigation as the same shopper, and the **core** backend answers the bag read — proven a good read (`200`, `isSuccessful: true`) before anything in the bag is judged. The guest's line is still there by the bag's own name with the same quantity, and nothing else is in the bag. Removing it takes it out, and it is still gone after a reload. The docs' AC-12 (guest → verified upgrade) |
-| BUY-07 | An unknown coupon code is refused, the shopper is told, and the total does not change | `shopper.live.spec.ts:1475` | A code no shop issued is typed on the real checkout. The **core** backend's answer is judged on its own (a yes is `data.status === 1`, the test `utils/fetchData.ts` applies), then the box: a reason is shown, nothing is marked applied, the field stays, and the total in Confirm Shipping & Payment is unchanged. Runs on BUY-03's session, so it spends no code; the bag is emptied in its own teardown |
-| ORD-01 | A shopper moves an order to another address, hides it, restores it, and cancels its only line | `shopper.live.spec.ts:2239` | A cash-on-delivery order for one line of the QA product is placed to the account's own default address. The order's menu must offer the address change (red, naming `can_update_address`, if the core backend says no); after it, the **core** backend holds the run's probe address on every pack and the order page shows the probe's recipient. Hiding takes the order off the list — judged only after another row proves the list loaded — and the core backend lists it hidden; the hidden screen shows it hidden as a whole, restoring puts it back on the list, and the core backend no longer lists it hidden. Cancelling its only line leaves the line with quantity 0 on the core backend and the page cancelled, and a last read shows no pack of the order still live. Every address check is a yes/no, so no address text reaches the output. **Must stay the last case in the file**: its own sign-in would leave BUY-04 and BUY-07's saved session dead. **After a killed run** (the teardown covers a failed assertion, not a killed process) the order can be left live and hidden where nothing finds it: restore it with `PATCH /customer/order/{packId}/visibility {"is_hidden":false}`, cancel it with `POST /customer/order/cancel {"order_id":packId}`, and delete the address titled `Trydos E2E Address Probe <tag> order`; the run's annotations name the order number and the probe title |
+| BUY-01 | A shopper buys something with cash on delivery and then cancels it | `shopper.live.spec.ts:336` | The whole money path against real staging: sign in, empty the bag, add a product, reach checkout, have an address, choose cash on delivery, place the order, find it in the shopper's own list, open it, cancel it through the screens, and see the list agree it is cancelled. The design's AC-5 and AC-6 |
+| BUY-02 | A visitor with no verified phone is stopped before any order exists | `shopper.live.spec.ts:625` | The gate in the cart: a visitor who never verified a phone can fill a bag and is offered the verify panel instead of the checkout screen. Real, live, and it costs no code — the panel is where a code would be asked for |
+| BUY-03 | The bag shows the money the shop sent, and another address re-prices it | `shopper.live.spec.ts:680` | The two money figures in the bag — shipping and payable total — are the numbers the core backend sent for this bag in this run, never a literal. Then it creates an address through the API, taps it on the checkout, and checks the backend really stored it as the default, that the shop re-priced the bag, and that an edit to the address shows on the checkout and is stored |
+| BUY-04 | Plus raises a line to two, and removing it takes it out of the bag | `shopper.live.spec.ts:1310` | Pressing plus on a line makes it hold two — read only after the bag has been read again, so an optimistic number cannot pass for the shop's answer — and removing the line by name takes that product out of the bag |
+| BUY-05 | A guest's bag survives sign-in, and the line can then be removed | `shopper.live.spec.ts:1686` | The shopper's bag is emptied and the shopper signs out; the app then reports a guest. The guest adds the QA product and the **gateway** answers the add. The guest signs in from the navigation as the same shopper, and the **core** backend answers the bag read — proven a good read (`200`, `isSuccessful: true`) before anything in the bag is judged. The guest's line is still there by the bag's own name with the same quantity, and nothing else is in the bag. Removing it takes it out, and it is still gone after a reload. The docs' AC-12 (guest → verified upgrade) |
+| BUY-07 | An unknown coupon code is refused, the shopper is told, and the total does not change | `shopper.live.spec.ts:1451` | A code no shop issued is typed on the real checkout. The **core** backend's answer is judged on its own (a yes is `data.status === 1`, the test `utils/fetchData.ts` applies), then the box: a reason is shown, nothing is marked applied, the field stays, and the total in Confirm Shipping & Payment is unchanged. Runs on BUY-03's session, so it spends no code; the bag is emptied in its own teardown |
+| ORD-01 | A shopper moves an order to another address, hides it, restores it, and cancels its only line | `shopper.live.spec.ts:2054` | A cash-on-delivery order for one line of the QA product is placed to the account's own default address. The order's menu must offer the address change (red, naming `can_update_address`, if the core backend says no); after it, the **core** backend holds the run's probe address on every pack and the order page shows the probe's recipient. Hiding takes the order off the list — judged only after another row proves the list loaded — and the core backend lists it hidden; the hidden screen shows it hidden as a whole, restoring puts it back on the list, and the core backend no longer lists it hidden. Cancelling its only line leaves the line with quantity 0 on the core backend and the page cancelled, and a last read shows no pack of the order still live. Every address check is a yes/no, so no address text reaches the output. **Must stay the last case in the file**: its own sign-in would leave BUY-04 and BUY-07's saved session dead. **After a killed run** (the teardown covers a failed assertion, not a killed process) the order can be left live and hidden where nothing finds it: restore it with `PATCH /customer/order/{packId}/visibility {"is_hidden":false}`, cancel it with `POST /customer/order/cancel {"order_id":packId}`, and delete the address titled `Trydos E2E Address Probe <tag> order`; the run's annotations name the order number and the probe title |
 
 ## Scripted auth branches
 
@@ -389,12 +389,12 @@ whole artifact directory before uploading it.
 
 | ID | Case | Spec | What it proves |
 |----|------|------|----------------|
-| SCRIPT-07 | One backend refuses a save, and the shopper is told once | `profile.scripted.spec.ts:173` | With the core leg refusing, every leg was asked and the save is not reported as done. A 500, not a 401 — a 401 starts credential recovery, which is a different branch |
-| SCRIPT-08 | An absent chat record is skipped, and is not reported as a failure | `profile.scripted.spec.ts:211` | The account's own profile answer is handed back with only the chat identity removed, so nothing synthetic reaches the account. Chat is never written; the save still completes |
-| SCRIPT-09 | A refused picture upload is reported, and saves nothing | `profile.scripted.spec.ts:271` | The ticket succeeds and only the upload refuses, so the case reaches the thing it names. The shopper is told, and no leg is written |
-| SCRIPT-10 | A credential refused mid-save is renewed, and the save completes | `profile.scripted.spec.ts:324` | The core leg answers 401 then 200. The second write is shown to be the retry by the value it carried — counting cannot tell a retry from a rollback |
-| SCRIPT-11 | When renewal also fails, the shopper is asked to sign in again | `profile.scripted.spec.ts:377` | The renewal answers "eligible but not refreshed" and the sign-out route answers "expired" — an answer carrying `renewed` would short-circuit before the shopper is ever asked |
-| SCRIPT-12 | Changing the number asks for a confirmation before it saves | `profile.scripted.spec.ts:410` | No leg is written until the new number is confirmed. The number typed is the second configured identity, never an invented one, because the code that follows is a real send |
+| SCRIPT-07 | One backend refuses a save, and the shopper is told once | `profile.scripted.spec.ts:213` | With the core leg refusing, every leg was asked and the save is not reported as done. A 500, not a 401 — a 401 starts credential recovery, which is a different branch |
+| SCRIPT-08 | An absent chat record is skipped, and is not reported as a failure | `profile.scripted.spec.ts:261` | The account's own profile answer is handed back with only the chat identity removed, so nothing synthetic reaches the account. Chat is never written; the save still completes |
+| SCRIPT-09 | A refused picture upload is reported, and saves nothing | `profile.scripted.spec.ts:320` | The ticket succeeds and only the upload refuses, so the case reaches the thing it names. The shopper is told, and no leg is written |
+| SCRIPT-10 | A credential refused mid-save is renewed, and the save completes | `profile.scripted.spec.ts:364` | The core leg answers 401 then 200. The second write is shown to be the retry by the value it carried — counting cannot tell a retry from a rollback |
+| SCRIPT-11 | When renewal also fails, the shopper is asked to sign in again | `profile.scripted.spec.ts:417` | The renewal answers "eligible but not refreshed" and the sign-out route answers "expired" — an answer carrying `renewed` would short-circuit before the shopper is ever asked |
+| SCRIPT-12 | Changing the number asks for a confirmation before it saves | `profile.scripted.spec.ts:453` | No leg is written until the new number is confirmed. The number typed is the second configured identity, never an invented one, because the code that follows is a real send |
 
 ## Scripted checkout branches
 
@@ -430,14 +430,14 @@ because from the shopper's side a silent refusal and a dead button look the same
 
 | ID | Case | Spec | What it proves |
 |----|------|------|----------------|
-| SCRIPT-14 | The whole faked journey still places an order | `checkout.scripted.spec.ts:145` | The control the six below vary from. It also proves the fakes are the ones being read: the order number that comes back is a constant no shop ever issued |
-| SCRIPT-15 | A refused order is not reported as placed, and the shopper is told | `checkout.scripted.spec.ts:189` | The shop answers `500`. The app shows no purchase-complete panel and says so — a `500`, not a `401`, because a `401` starts credential recovery, which is SCRIPT-20 |
-| SCRIPT-16 | A bag holding something unavailable never reaches the checkout | `checkout.scripted.spec.ts:239` | **The gate is in the cart, not in the checkout screen.** `GoToOrders` re-reads the bag before it moves anywhere and refuses when a line answers `check_availability: false`. Found by writing this case: an earlier version asserted one screen after the app had already stopped |
-| SCRIPT-17 | A bag holding something this country cannot receive never reaches the checkout | `checkout.scripted.spec.ts:290` | The same guard, a different field (`is_country_restricted`). Both are covered rather than one standing in for the other — a change dropping one of the three conditions would leave the other case green |
-| SCRIPT-18 | A bag that empties between the two checkout steps sends the shopper back | `checkout.scripted.spec.ts:325` | The bag is emptied **after** the payment method is chosen, so the re-read that Confirm Shipping & Payment does is the first to see it. Emptying it any earlier zeroes the total, which disables the cash-on-delivery choice and fails the case on a control it is not about |
-| SCRIPT-20 | A credential refused mid-checkout is renewed and the order completes | `checkout.scripted.spec.ts:437` | The checkout answers `401` once and then accepts. Both answers being consumed is what "it was retried" means — one consumed answer would mean the app took the refusal and stopped |
-| SCRIPT-21 | A coupon the shop accepts is applied, and the bag is read again | `checkout.scripted.spec.ts:525` | Scripted because staging has no coupon this suite owns. The request carries the typed code, the box turns Apply into the discount and closes the field, and the app asks for the bag again — the new total comes from that re-read, so a faked bag cannot prove a total. The fake answers `status: 1`: an earlier version sent `true`, and `fetchData` refused it, which is the real contract |
-| SCRIPT-22 | A coupon from a shared link is applied at checkout by itself | `checkout.scripted.spec.ts:594` | `/?coupon=CODE` is kept by the app, the checkout applies that code without being asked, and the kept code is cleared once the shop accepted it, so it is not applied again on the next checkout |
+| SCRIPT-14 | The whole faked journey still places an order | `checkout.scripted.spec.ts:183` | The control the six below vary from. It also proves the fakes are the ones being read: the order number that comes back is a constant no shop ever issued |
+| SCRIPT-15 | A refused order is not reported as placed, and the shopper is told | `checkout.scripted.spec.ts:231` | The shop answers `500`. The app shows no purchase-complete panel and says so — a `500`, not a `401`, because a `401` starts credential recovery, which is SCRIPT-20 |
+| SCRIPT-16 | A bag holding something unavailable never reaches the checkout | `checkout.scripted.spec.ts:281` | **The gate is in the cart, not in the checkout screen.** `GoToOrders` re-reads the bag before it moves anywhere and refuses when a line answers `check_availability: false`. Found by writing this case: an earlier version asserted one screen after the app had already stopped |
+| SCRIPT-17 | A bag holding something this country cannot receive never reaches the checkout | `checkout.scripted.spec.ts:334` | The same guard, a different field (`is_country_restricted`). Both are covered rather than one standing in for the other — a change dropping one of the three conditions would leave the other case green |
+| SCRIPT-18 | A bag that empties between the two checkout steps sends the shopper back | `checkout.scripted.spec.ts:372` | The bag is emptied **after** the payment method is chosen, so the re-read that Confirm Shipping & Payment does is the first to see it. Emptying it any earlier zeroes the total, which disables the cash-on-delivery choice and fails the case on a control it is not about |
+| SCRIPT-20 | A credential refused mid-checkout is renewed and the order completes | `checkout.scripted.spec.ts:436` | The checkout answers `401` once and then accepts. Both answers being consumed is what "it was retried" means — one consumed answer would mean the app took the refusal and stopped |
+| SCRIPT-21 | A coupon the shop accepts is applied, and the bag is read again | `checkout.scripted.spec.ts:557` | Scripted because staging has no coupon this suite owns. The request carries the typed code, the box turns Apply into the discount and closes the field, and the app asks for the bag again — the new total comes from that re-read, so a faked bag cannot prove a total. The fake answers `status: 1`: an earlier version sent `true`, and `fetchData` refused it, which is the real contract |
+| SCRIPT-22 | A coupon from a shared link is applied at checkout by itself | `checkout.scripted.spec.ts:626` | `/?coupon=CODE` is kept by the app, the checkout applies that code without being asked, and the kept code is cleared once the shop accepted it, so it is not applied again on the next checkout |
 
 ## Saved products — the checklist
 
@@ -459,10 +459,10 @@ text instead of quietly making every message wrong.
 | ID | Case | Spec | What it proves |
 |----|------|------|----------------|
 | WISH-01 | A new guest has nothing saved | `wishlist.live.spec.ts:100` | The gateway answers a guest's checklist at all, and the screen shows its empty panel rather than neither panel — which is what a broken screen looks like |
-| WISH-02 | Saving a product from its page reaches the shop | `wishlist.live.spec.ts:135` | The toggle turning green and the product being written are asked separately, so a green button over a failed write is reported as what it is |
-| WISH-03 | The saved product is on the checklist screen | `wishlist.live.spec.ts:192` | A different screen, loaded fresh, lists what the shop holds — so the save survived the page that made it |
-| WISH-04 | The product's own page shows it as saved when it is opened again | `wishlist.live.spec.ts:208` | The single-product question the product page itself asks (`/checklist/product/{id}/exist`), and the toggle that renders its answer, checked as two facts |
-| WISH-05 | Removing it from the checklist screen removes it at the shop | `wishlist.live.spec.ts:241` | `ChecklistView` splices its own array, so the row going is not evidence. The shop is asked, and then the screen is loaded again from nothing |
+| WISH-02 | Saving a product from its page reaches the shop | `wishlist.live.spec.ts:141` | The toggle turning green and the product being written are asked separately, so a green button over a failed write is reported as what it is |
+| WISH-03 | The saved product is on the checklist screen | `wishlist.live.spec.ts:197` | A different screen, loaded fresh, lists what the shop holds — so the save survived the page that made it |
+| WISH-04 | The product's own page shows it as saved when it is opened again | `wishlist.live.spec.ts:213` | The single-product question the product page itself asks (`/checklist/product/{id}/exist`), and the toggle that renders its answer, checked as two facts |
+| WISH-05 | Removing it from the checklist screen removes it at the shop | `wishlist.live.spec.ts:246` | `ChecklistView` splices its own array, so the row going is not evidence. The shop is asked, and then the screen is loaded again from nothing |
 | WISH-06 | A signed-in shopper saves and removes a product | `wishlist-signed-in.live.spec.ts:81` | The same journey against **core**, including a check that core is what actually answered — if the sign-in did not move the routing, every other message in the file would name the wrong server |
 
 **WISH-06 never assumes an empty account.** The shared account is real and other
@@ -487,13 +487,13 @@ product lookup failed, so one assertion covering all three could only ever say
 
 | ID | Case | Spec | What it proves |
 |----|------|------|----------------|
-| CMP-01 | The compare page opens with both slots empty | `compare.live.spec.ts:116` | An empty slot renders `-`, not nothing, so emptiness is read from the text — never from "the cell is hidden", which would pass on a cell that is on screen |
-| CMP-02 | A product added from its page fills the first slot | `compare.live.spec.ts:141` | The cookie, the address and the table are checked apart, so a slot filled in the browser but missing from the address is reported as the sharing bug it is |
-| CMP-03 | A second product fills the second slot, and both are shown | `compare.live.spec.ts:181` | Each slot is asked on its own, and the second is checked for a price as well as a name — a name alone could come from the search option without the product ever being fetched |
-| CMP-04 | A third product replaces the first, and the shopper is told | `compare.live.spec.ts:220` | Slot one is replaced and slot two is left alone, and a notification is counted (never read — it is translated), because a product disappearing with no explanation is the failure |
-| CMP-05 | Removing one frees its slot and moves the other into first place | `compare.live.spec.ts:249` | `removeFromCompare` does not just empty slot one, it moves slot two into it. A page that left a hole would show the surviving product in the second column with an empty first one |
-| CMP-06 | The compare page's own search box fills a slot | `compare.live.spec.ts:295` | The search term is taken from a product this run already opened, never written down — so an ordinary catalogue change cannot turn it red. A nothing-found answer names the search backend |
-| CMP-07 | The clear button empties a slot, in the cookie and in the address | `compare.live.spec.ts:335` | Clearing one slot leaves the other alone, and the address is checked separately — a product gone from the cookie but still in the query comes back on the next reload |
+| CMP-01 | The compare page opens with both slots empty | `compare.live.spec.ts:117` | An empty slot renders `-`, not nothing, so emptiness is read from the text — never from "the cell is hidden", which would pass on a cell that is on screen |
+| CMP-02 | A product added from its page fills the first slot | `compare.live.spec.ts:147` | The cookie, the address and the table are checked apart, so a slot filled in the browser but missing from the address is reported as the sharing bug it is |
+| CMP-03 | A second product fills the second slot, and both are shown | `compare.live.spec.ts:187` | Each slot is asked on its own, and the second is checked for a price as well as a name — a name alone could come from the search option without the product ever being fetched |
+| CMP-04 | A third product replaces the first, and the shopper is told | `compare.live.spec.ts:226` | Slot one is replaced and slot two is left alone, and a notification is counted (never read — it is translated), because a product disappearing with no explanation is the failure |
+| CMP-05 | Removing one frees its slot and moves the other into first place | `compare.live.spec.ts:260` | `removeFromCompare` does not just empty slot one, it moves slot two into it. A page that left a hole would show the surviving product in the second column with an empty first one |
+| CMP-06 | The compare page's own search box fills a slot | `compare.live.spec.ts:306` | The search term is taken from a product this run already opened, never written down — so an ordinary catalogue change cannot turn it red. A nothing-found answer names the search backend |
+| CMP-07 | The clear button empties a slot, in the cookie and in the address | `compare.live.spec.ts:346` | Clearing one slot leaves the other alone, and the address is checked separately — a product gone from the cookie but still in the query comes back on the next reload |
 
 ## Questions, shop answers and reactions
 
@@ -517,14 +517,14 @@ that already holds a real answer would overwrite it with no copy kept.
 
 | ID | Case | Spec | What it proves |
 |----|------|------|----------------|
-| CMT-01 | The shopper likes the product and asks a question from both places | `comments.live.spec.ts:208` | The two ask boxes are different components — `FaqAskInput` in the page, `CommentBar` in the extended area — and each is checked on what the comments backend answered, not on what appeared |
-| CMT-02 | Both questions are edited and liked, and the edits survive a reload | `comments.live.spec.ts:285` | The edit judges the update call itself: the app clears its "a dialog is open" flag only on success, so a refused edit hides every menu on the page and later steps would report "no menu" instead of the refusal |
-| CMT-03 | The seller finds the product card and sees the shopper's like | `comments.live.spec.ts:408` | The card is found by walking the grid page by page, never assumed to be first, and "the counts have not answered" is reported apart from "the like is missing" — the card draws both as a dash |
-| CMT-04 | The seller answers both questions | `comments.live.spec.ts:450` | Each answer is bound to a card proved to be this run's own, and a card already holding an answer is refused rather than overwritten |
-| CMT-05 | Both answers reach the shopper, who likes them | `comments.live.spec.ts:492` | Also that an answered question no longer offers Edit — the app removes it once `has_reply` is true, which is what fixes the order of this whole journey |
-| CMT-06 | A reload keeps every question, edit, answer and like | `comments.live.spec.ts:572` | One reload, then one named assertion per value. Ten values checked apart, so a failure names which one was lost rather than that "the reload failed" |
-| CMT-07 | Every like is removed, and a reload keeps them off | `comments.live.spec.ts:660` | The undo is proved the same way the do was. The comment like ignores its own backend answer (see the finding below), so only the reload can see a refused unlike |
-| CMT-08 | Both questions are deleted and the product unliked, and it sticks | `comments.live.spec.ts:741` | The deletes and the product unlike are separate checks, because they are separate calls to separate endpoints |
+| CMT-01 | The shopper likes the product and asks a question from both places | `comments.live.spec.ts:299` | The two ask boxes are different components — `FaqAskInput` in the page, `CommentBar` in the extended area — and each is checked on what the comments backend answered, not on what appeared |
+| CMT-02 | Both questions are edited and liked, and the edits survive a reload | `comments.live.spec.ts:381` | The edit judges the update call itself: the app clears its "a dialog is open" flag only on success, so a refused edit hides every menu on the page and later steps would report "no menu" instead of the refusal |
+| CMT-03 | The seller finds the product card and sees the shopper's like | `comments.live.spec.ts:508` | The card is found by walking the grid page by page, never assumed to be first, and "the counts have not answered" is reported apart from "the like is missing" — the card draws both as a dash |
+| CMT-04 | The seller answers both questions | `comments.live.spec.ts:550` | Each answer is bound to a card proved to be this run's own, and a card already holding an answer is refused rather than overwritten |
+| CMT-05 | Both answers reach the shopper, who likes them | `comments.live.spec.ts:592` | Also that an answered question no longer offers Edit — the app removes it once `has_reply` is true, which is what fixes the order of this whole journey |
+| CMT-06 | A reload keeps every question, edit, answer and like | `comments.live.spec.ts:672` | One reload, then one named assertion per value. Ten values checked apart, so a failure names which one was lost rather than that "the reload failed" |
+| CMT-07 | Every like is removed, and a reload keeps them off | `comments.live.spec.ts:760` | The undo is proved the same way the do was. The comment like ignores its own backend answer (see the finding below), so only the reload can see a refused unlike |
+| CMT-08 | Both questions are deleted and the product unliked, and it sticks | `comments.live.spec.ts:948` | The deletes and the product unlike are separate checks, because they are separate calls to separate endpoints |
 | CMT-10 | The seller edits one answer and deletes the other | `comments.live.spec.ts:847` | Runs **before** CMT-08, which deletes the questions. Both writes are refused unless the question **and** the answer carry this run's mark — editing or deleting a real shop's answer cannot be undone. The dashboard changes the card only on the comments backend's yes, so the card is the proof |
 | CMT-11 | The shopper sees the edited answer, and no answer where one was deleted | `comments.live.spec.ts:886` | Read with the same bounded reloads as CMT-06, because the product page reads Elasticsearch. The deleted answer is gone and its question stayed — deleting an answer must not take the question with it |
 
@@ -565,7 +565,7 @@ deliveries.
 
 | ID | Case | Spec | What it proves |
 |----|------|------|----------------|
-| CMT-09 | A delivered order earns a review, which is written, changed and removed | `orderRating.live.spec.ts:148` | The only path to a review the app will accept, end to end across four products. Every write is judged on what the comments backend answered, because `ProductBuyersCommentList` changes the screen only after the server confirms and swallows a refusal into `LogError` — a review that failed to save looks exactly like one that saved and did not re-render |
+| CMT-09 | A delivered order earns a review, which is written, changed and removed | `orderRating.live.spec.ts:151` | The only path to a review the app will accept, end to end across four products. Every write is judged on what the comments backend answered, because `ProductBuyersCommentList` changes the screen only after the server confirms and swallows a refusal into `LogError` — a review that failed to save looks exactly like one that saved and did not re-render |
 
 **What it leaves behind.** A delivered order on the QA shop, on purpose. The
 safety net cancels an order this run abandoned, which is what covers a case that
@@ -587,7 +587,7 @@ nothing.
 |----|------|------|----------------|
 | SD-13 | The products list shows the QA product with the status, price and stock the backend holds | `sellerDashboard.live.spec.ts:976` | The card's status, its price to two decimals and its stock are compared with the core backend's own list, one check each. The card's link is checked for where it points and is not followed — the product edit page is being removed |
 | SD-16 | The Excel section downloads a real `.xlsx` template for a category | `sellerDashboard.live.spec.ts:1044` | Download is disabled before a category is chosen; after one, a file arrives whose first bytes are `PK`, the mark of every `.xlsx` — a JSON error saved under a spreadsheet name would not pass. The upload is not driven: it would create real products |
-| SST-09 | The story form refuses an SVG, a file over 10 MB, and a link that is not one | `sellerStories.live.spec.ts:550` | Nothing is uploaded. Each refused file opens no crop step, draws no preview and says something to the seller; a bad link shows its error and keeps Share disabled, and a real address clears it. Last in a serial file, so it runs only after the journey above it passed |
+| SST-09 | The story form refuses an SVG, a file over 10 MB, and a link that is not one | `sellerStories.live.spec.ts:551` | Nothing is uploaded. Each refused file opens no crop step, draws no preview and says something to the seller; a bad link shows its error and keeps Share disabled, and a real address clears it. Last in a serial file, so it runs only after the journey above it passed |
 | SCRIPT-26 | A seller with a small role is offered only its sections, refused the rest, and cannot change the shop's record | `sellerDashboard.scripted.spec.ts:67` | Only the permissions answer is faked (`READ_PRODUCTS`, `READ_SHOP_INFO`). Each section is checked by name, offered or withheld; a direct link to Locations shows Access Denied; Shop Info is shown with every field disabled and no Save. **It proves the screen's gating only** — the session behind the fake still holds every permission, so the backend's own refusal is not covered. Trace is off: the session is real |
 
 ## A defect these files found, and fixed
@@ -661,22 +661,22 @@ B stays a permanent seller once approved.
 
 | ID | Case | Spec | What it proves |
 |----|------|------|----------------|
-| QA-01 | QA mode finds the QA product in search | `qaLock.live.spec.ts:78` | The header really went out **and** the search returned a row from the QA shop — two separate faults, two messages |
-| QA-02 | Without QA mode the same search finds nothing | `qaLock.live.spec.ts:113` | The way every customer searches returns no QA row, and no request in the case carried the header |
-| QA-02b | The QA boutique is visible in QA mode and absent without it | `qaLock.live.spec.ts:152` | The boutique reader's own QA-mode switch, both ways round, plus a third check that the two answers are not byte-identical — both halves would pass against a route returning nothing useful |
-| QA-03 | The seed's seller is approved | `qaLock.live.spec.ts:150` | Read from what the app told the seed, not from the admin page the seed clicked |
-| QA-04 | The boutique carries the mark and is active | `qaLock.live.spec.ts:163` | The slug starts `trydos-qa-`; every filter in the feature keys off that prefix |
-| QA-05 | The product belongs to the QA boutique | `qaLock.live.spec.ts:178` | The product slug carries the mark too, so a filter on the shop covers it |
-| QA-06 | The QA product is active and can be bought | `qaLock.live.spec.ts:193` | Asked of the browser by opening the page a shopper would open, not of the seed's own record |
-| QA-07 | The seed builds nothing twice | `qaLock.live.spec.ts:213` | The outcome is `found`, not `built`, on every environment that already has the shop |
-| QA-08 | The seed touched only data it owns | `qaLock.live.spec.ts:238` | No DELETE, no write outside the seller dashboard, and — when this run used the admin screens — a recorded row-identity check |
+| QA-01 | QA mode finds the QA product in search | `qaLock.live.spec.ts:80` | The header really went out **and** the search returned a row from the QA shop — two separate faults, two messages |
+| QA-02 | Without QA mode the same search finds nothing | `qaLock.live.spec.ts:117` | The way every customer searches returns no QA row, and no request in the case carried the header |
+| QA-02b | The QA boutique is visible in QA mode and absent without it | `qaLock.live.spec.ts:154` | The boutique reader's own QA-mode switch, both ways round, plus a third check that the two answers are not byte-identical — both halves would pass against a route returning nothing useful |
+| QA-03 | The seed's seller is approved | `qaLock.live.spec.ts:228` | Read from what the app told the seed, not from the admin page the seed clicked |
+| QA-04 | The boutique carries the mark and is active | `qaLock.live.spec.ts:241` | The slug starts `trydos-qa-`; every filter in the feature keys off that prefix |
+| QA-05 | The product belongs to the QA boutique | `qaLock.live.spec.ts:256` | The product slug carries the mark too, so a filter on the shop covers it |
+| QA-06 | The QA product is active and can be bought | `qaLock.live.spec.ts:271` | Asked of the browser by opening the page a shopper would open, not of the seed's own record |
+| QA-07 | The seed builds nothing twice | `qaLock.live.spec.ts:294` | The outcome is `found`, not `built`, on every environment that already has the shop |
+| QA-08 | The seed touched only data it owns | `qaLock.live.spec.ts:319` | No DELETE, no write outside the seller dashboard, and — when this run used the admin screens — a recorded row-identity check |
 | QA-09a | The home page never shows the QA shop | `qaLock.live.spec.ts:338` | The page answered with content **before** the absence is judged |
 | QA-09b | The featured listing never shows it | `qaLock.live.spec.ts:338` | As above |
 | QA-09c | The product sitemap never shows it | `qaLock.live.spec.ts:338` | A sitemap is read by search engines, the one place "hidden in the app" is not enough |
 | QA-09d | The sitemap index never shows it | `qaLock.live.spec.ts:338` | As above |
 | QA-09e | The catalogue search route never shows it | `qaLock.live.spec.ts:338` | The route the mobile app reads, so the lock covers mobile without a mobile release |
-| QA-10 | The search index really holds the QA product | `qaLock.live.spec.ts:370` | **This is what stops QA-09 passing for the wrong reason.** All five paths would report "no QA shop" if the index simply did not have it |
-| QA-11 | A QA story never reaches the feed | `qaLock.live.spec.ts:418` | The feed had content first, then no link to the QA story host is on the page |
+| QA-10 | The search index really holds the QA product | `qaLock.live.spec.ts:462` | **This is what stops QA-09 passing for the wrong reason.** All five paths would report "no QA shop" if the index simply did not have it |
+| QA-11 | A QA story never reaches the feed | `qaLock.live.spec.ts:510` | The feed had content first, then no link to the QA story host is on the page |
 
 ### What the lock does not cover
 
@@ -713,22 +713,22 @@ skips the rest of it.
 
 | ID | Case | Spec | What it proves |
 |----|------|------|----------------|
-| CHAT-01 | Shopper A signs in, and the chat opens and lists her chats | `chat.live.spec.ts:239` | The chat part of the sign-in landed, the nav icon opens the chat past the notification gate, and the chat backend answers the list |
-| CHAT-02 | A finds Shopper B by phone and opens their conversation | `chat.live.spec.ts:282` | The phone search draws exactly one row. The chat it opens is the one the chat backend lists with B as a member, or a new `ch-<id>` chat when A has none |
-| CHAT-03 | A sends a message, and the chat backend keeps it | `chat.live.spec.ts:321` | The backend saves it with an id, the row swaps its local id for that id, it no longer shows "sending", and it is still there after a reload |
-| CHAT-04 | B reads it, and A sees that it was read | `chat.live.spec.ts:371` | B's row shows an unread count, opening the chat tells the backend it was read, B sees A's text, and after a reload A's message shows as read |
-| CHAT-05 | B replies to it, and A sees the reply with its quote | `chat.live.spec.ts:427` | The reply carries A's message as its parent, and A sees it with the quote |
-| CHAT-06 | A edits her message, and both see the new text | `chat.live.spec.ts:468` | The backend accepts the edit, the text changes and survives a reload, the Edited mark shows, and B sees the new text |
-| CHAT-07 | A tags the message, then removes the tag | `chat.live.spec.ts:521` | The backend says "added", and the mark shows and survives a reload. The second press says "removed", and the mark goes |
-| CHAT-08 | A sets a reminder, then cancels it | `chat.live.spec.ts:567` | The backend saves it with an id, the mark shows, and the Reminders folder lists the message. Cancelling removes both |
-| CHAT-09 | A forwards a message into the chat | `chat.live.spec.ts:623` | The copy is sent with `is_forward`, and after a reload it shows the Forwarded mark |
-| CHAT-10 | A deletes one message for everyone and one only for herself | `chat.live.spec.ts:653` | "For All" sends `delete_for_all: 1` and "For Me" sends `0`. A sees both deleted after a reload; B sees the first deleted and the second as it was |
-| CHAT-11 | A pins the chat, then unpins it | `chat.live.spec.ts:715` | Each press is saved. After a reload the pinned chat is listed as pinned, shows a pin and is first |
-| CHAT-12 | A mutes the chat, then puts it back | `chat.live.spec.ts:762` | Reads the start state from the backend, flips it, proves the flip survives a reload, and puts it back |
-| CHAT-13 | A marks the chat unread, then read | `chat.live.spec.ts:804` | Each mark survives a reload |
-| CHAT-14 | A archives the chat, then unarchives it | `chat.live.spec.ts:829` | The chat leaves the main list, the backend's archived list holds it, and the Archived folder shows it. Unarchiving brings it back |
-| CHAT-15 | A blocks B, and both see the chat closed; A unblocks | `chat.live.spec.ts:884` | After the block both see the "cannot send" line and B has no input. After the unblock B can type again |
-| CHAT-16 | A deletes the conversation, and B still has it | `chat.live.spec.ts:936` | The chat is gone from A's list after a reload, and B still has it: deleting is for one person |
+| CHAT-01 | Shopper A signs in, and the chat opens and lists her chats | `chat.live.spec.ts:242` | The chat part of the sign-in landed, the nav icon opens the chat past the notification gate, and the chat backend answers the list |
+| CHAT-02 | A finds Shopper B by phone and opens their conversation | `chat.live.spec.ts:285` | The phone search draws exactly one row. The chat it opens is the one the chat backend lists with B as a member, or a new `ch-<id>` chat when A has none |
+| CHAT-03 | A sends a message, and the chat backend keeps it | `chat.live.spec.ts:324` | The backend saves it with an id, the row swaps its local id for that id, it no longer shows "sending", and it is still there after a reload |
+| CHAT-04 | B reads it, and A sees that it was read | `chat.live.spec.ts:373` | B's row shows an unread count, opening the chat tells the backend it was read, B sees A's text, and after a reload A's message shows as read |
+| CHAT-05 | B replies to it, and A sees the reply with its quote | `chat.live.spec.ts:429` | The reply carries A's message as its parent, and A sees it with the quote |
+| CHAT-06 | A edits her message, and both see the new text | `chat.live.spec.ts:470` | The backend accepts the edit, the text changes and survives a reload, the Edited mark shows, and B sees the new text |
+| CHAT-07 | A tags the message, then removes the tag | `chat.live.spec.ts:523` | The backend says "added", and the mark shows and survives a reload. The second press says "removed", and the mark goes |
+| CHAT-08 | A sets a reminder, then cancels it | `chat.live.spec.ts:569` | The backend saves it with an id, the mark shows, and the Reminders folder lists the message. Cancelling removes both |
+| CHAT-09 | A forwards a message into the chat | `chat.live.spec.ts:648` | The copy is sent with `is_forward`, and after a reload it shows the Forwarded mark |
+| CHAT-10 | A deletes one message for everyone and one only for herself | `chat.live.spec.ts:678` | "For All" sends `delete_for_all: 1` and "For Me" sends `0`. A sees both deleted after a reload; B sees the first deleted and the second as it was |
+| CHAT-11 | A pins the chat, then unpins it | `chat.live.spec.ts:740` | Each press is saved. After a reload the pinned chat is listed as pinned, shows a pin and is first |
+| CHAT-12 | A mutes the chat, then puts it back | `chat.live.spec.ts:787` | Reads the start state from the backend, flips it, proves the flip survives a reload, and puts it back |
+| CHAT-13 | A marks the chat unread, then read | `chat.live.spec.ts:829` | Each mark survives a reload |
+| CHAT-14 | A archives the chat, then unarchives it | `chat.live.spec.ts:854` | The chat leaves the main list, the backend's archived list holds it, and the Archived folder shows it. Unarchiving brings it back |
+| CHAT-15 | A blocks B, and both see the chat closed; A unblocks | `chat.live.spec.ts:913` | After the block both see the "cannot send" line and B has no input. After the unblock B can type again |
+| CHAT-16 | A deletes the conversation, and B still has it | `chat.live.spec.ts:965` | The chat is gone from A's list after a reload, and B still has it: deleting is for one person |
 
 What a run leaves behind: the messages stay in Shopper B's copy of the chat,
 because `CHAT-16` deletes the conversation only for A. The `afterAll` puts back
@@ -745,23 +745,23 @@ database is one shared project with no staging copy.
 
 | ID | Case | Spec | What it proves |
 |----|------|------|----------------|
-| SCRIPT-27 | The browser refuses notifications | `chat.scripted.spec.ts:179` | The shopper is told, and the chat does not open |
-| SCRIPT-28 | The browser has not been asked yet | `chat.scripted.spec.ts:202` | The "allow notifications" window opens, not the chat |
-| SCRIPT-29 | A verified shopper with no chat account | `chat.scripted.spec.ts:228` | The chat icon opens the phone check, not the chat |
-| SCRIPT-30 | The nav icon counts chats with unread messages | `chat.scripted.spec.ts:266` | Two chats with three unread messages show 2. Each row shows its own count, and a read chat shows none |
-| SCRIPT-31 | The list order | `chat.scripted.spec.ts:316` | A pinned chat is first although it is the oldest, the rest are newest first, and an archived chat is not in the main list |
-| SCRIPT-32 | The chat backend refuses a message | `chat.scripted.spec.ts:383` | The message is taken off the screen, and the shopper is told |
-| SCRIPT-33 | The chat backend refuses a message inside a 200 | `chat.scripted.spec.ts:408` | Fixed in the app on 2026-10-20 (CHAT-APP-1). The `test.fail` marker is removed; the case has not run on staging since |
-| SCRIPT-34 | The chat token has expired | `chat.scripted.spec.ts:445` | A 401 on the list renews the **chat** token, and the list then loads |
-| SCRIPT-35 | The chat token cannot be renewed | `chat.scripted.spec.ts:500` | Only the chat's own two tokens are cleared, and the shopper is asked to verify the phone |
-| SCRIPT-36 | A blocked chat | `chat.scripted.spec.ts:548` | The "cannot send" line shows, and there is no input |
-| SCRIPT-37 | A fourth pin | `chat.scripted.spec.ts:571` | The shopper is told only 3 chats can be pinned, and the pin is not sent. Fixed in the app on 2026-10-29 (CHAT-APP-2). The `test.fail` marker is removed; the case has not run since |
-| SCRIPT-38 | Only the writer may edit, or delete for everyone | `chat.scripted.spec.ts:630` | Own message: Edit and "For All". Someone else's: no Edit, and Cancel in place of "For All" |
-| SCRIPT-39 | The search walks the matches from the newest | `chat.scripted.spec.ts:676` | The first match is the newest, and "older" and "newer" move one step each way |
-| SCRIPT-40 | A file over 25 MB | `chat.scripted.spec.ts:726` | The shopper is told, nothing is uploaded or sent, and no "sending" message is left |
-| SCRIPT-41 | Reaching the top of a chat | `chat.scripted.spec.ts:770` | The page before the oldest loaded message is asked for, and it appears |
-| SCRIPT-42 | The Reminders folder | `chat.scripted.spec.ts:823` | It lists the reminded message, and pressing it opens the chat with that message on screen |
-| SCRIPT-43 | The chat backend refuses an edit | `chat.scripted.spec.ts:872` | The old text stays, and the shopper is told |
+| SCRIPT-27 | The browser refuses notifications | `chat.scripted.spec.ts:197` | The shopper is told, and the chat does not open |
+| SCRIPT-28 | The browser has not been asked yet | `chat.scripted.spec.ts:220` | The "allow notifications" window opens, not the chat |
+| SCRIPT-29 | A verified shopper with no chat account | `chat.scripted.spec.ts:246` | The chat icon opens the phone check, not the chat |
+| SCRIPT-30 | The nav icon counts chats with unread messages | `chat.scripted.spec.ts:284` | Two chats with three unread messages show 2. Each row shows its own count, and a read chat shows none |
+| SCRIPT-31 | The list order | `chat.scripted.spec.ts:334` | A pinned chat is first although it is the oldest, the rest are newest first, and an archived chat is not in the main list |
+| SCRIPT-32 | The chat backend refuses a message | `chat.scripted.spec.ts:401` | The message is taken off the screen, and the shopper is told |
+| SCRIPT-33 | The chat backend refuses a message inside a 200 | `chat.scripted.spec.ts:426` | Fixed in the app on 2026-10-20 (CHAT-APP-1). The `test.fail` marker is removed; the case has not run on staging since |
+| SCRIPT-34 | The chat token has expired | `chat.scripted.spec.ts:461` | A 401 on the list renews the **chat** token, and the list then loads |
+| SCRIPT-35 | The chat token cannot be renewed | `chat.scripted.spec.ts:516` | Only the chat's own two tokens are cleared, and the shopper is asked to verify the phone |
+| SCRIPT-36 | A blocked chat | `chat.scripted.spec.ts:573` | The "cannot send" line shows, and there is no input |
+| SCRIPT-37 | A fourth pin | `chat.scripted.spec.ts:598` | The shopper is told only 3 chats can be pinned, and the pin is not sent. Fixed in the app on 2026-10-29 (CHAT-APP-2). The `test.fail` marker is removed; the case has not run since |
+| SCRIPT-38 | Only the writer may edit, or delete for everyone | `chat.scripted.spec.ts:652` | Own message: Edit and "For All". Someone else's: no Edit, and Cancel in place of "For All" |
+| SCRIPT-39 | The search walks the matches from the newest | `chat.scripted.spec.ts:701` | The first match is the newest, and "older" and "newer" move one step each way |
+| SCRIPT-40 | A file over 25 MB | `chat.scripted.spec.ts:751` | The shopper is told, nothing is uploaded or sent, and no "sending" message is left |
+| SCRIPT-41 | Reaching the top of a chat | `chat.scripted.spec.ts:795` | The page before the oldest loaded message is asked for, and it appears |
+| SCRIPT-42 | The Reminders folder | `chat.scripted.spec.ts:850` | It lists the reminded message, and pressing it opens the chat with that message on screen |
+| SCRIPT-43 | The chat backend refuses an edit | `chat.scripted.spec.ts:899` | The old text stays, and the shopper is told |
 
 ## The new bottom bar
 
@@ -773,14 +773,14 @@ and the browser history are real. Every address is under `/sy-en`.
 
 | ID | Case | Spec | What it proves |
 |----|------|------|----------------|
-| SHELL-01 | Home -> Profile -> Home | `shell.scripted.spec.ts:182` | Each tab opens its page (`/sy-en/settings`, then `/sy-en`), and the right tab is lit on each — and only that one |
-| SHELL-02 | Browser back from the settings page | `shell.scripted.spec.ts:225` | Back returns to `/sy-en`, with Home lit |
-| SHELL-03 | A deep link to the cart page, then a reload | `shell.scripted.spec.ts:266` | Both keep `/sy-en/cart`, draw the cart page, and light Cart |
-| SHELL-04 | A product from home, and back | `shell.scripted.spec.ts:314` | The bar shows on the product with no tab lit; back lights Home; `history.scrollRestoration` is still the browser's (`auto`); the home page comes back within 150 px of where the shopper left it |
-| SHELL-05 | An old `?cart=true` address | `shell.scripted.spec.ts:396` | It moves to `/sy-en/cart` with no `cart` key left, with Cart lit |
-| SHELL-06 | The add-to-cart sheet covers the bar | `shell.scripted.spec.ts:432` | A tap at the centre of the Cart tab lands in the open sheet, not the bar. It found BUG-shell-1 on its first run (the product page footer sat under the bar, so Buy could not be tapped), fixed in `83f7f09d` |
-| SHELL-07 | A guest presses Chat | `shell.scripted.spec.ts:519` | The login page `/sy-en/login` opens with the home page as its way back (`?next=`), and the chat window does not |
-| SHELL-08 | The login page | `shell.scripted.spec.ts:555` | None of the five tabs of the bottom bar is on `/sy-en/login` |
+| SHELL-01 | Home -> Cart -> Home | `shell.scripted.spec.ts:181` | Each tab opens its page (`/sy-en/cart`, then `/sy-en`), and the right tab is lit on each — and only that one |
+| SHELL-02 | Browser back from the cart page | `shell.scripted.spec.ts:224` | Back returns to `/sy-en`, with Home lit |
+| SHELL-03 | A deep link to the cart page, then a reload | `shell.scripted.spec.ts:265` | Both keep `/sy-en/cart`, draw the cart page, and light Cart |
+| SHELL-04 | A product from home, and back | `shell.scripted.spec.ts:313` | The product page draws no bottom bar (it has its own buy bar); back lights Home; `history.scrollRestoration` is still the browser's (`auto`); the home page comes back within 150 px of where the shopper left it |
+| SHELL-05 | An old `?cart=true` address | `shell.scripted.spec.ts:401` | It moves to `/sy-en/cart` with no `cart` key left, with Cart lit |
+| SHELL-06 | The add-to-cart sheet covers the bar | `shell.scripted.spec.ts:437` | A tap at the centre of the Cart tab lands in the open sheet, not the bar. The sheet is opened from a card's Add button on the home page, because the product page has no bottom bar any more |
+| SHELL-07 | A guest presses Chat | `shell.scripted.spec.ts:523` | The login page `/sy-en/login` opens with the home page as its way back (`?next=`), and the chat window does not |
+| SHELL-08 | The login page | `shell.scripted.spec.ts:559` | None of the five tabs of the bottom bar is on `/sy-en/login` |
 
 ## Findings from the chat cases
 

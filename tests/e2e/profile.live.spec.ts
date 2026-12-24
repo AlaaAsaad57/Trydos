@@ -3,7 +3,7 @@
 //
 //   PROF-01  the settings screens belong to the signed-in shopper
 //   PROF-02  a name change
-//   PROF-03  gender, e-mail and alternative phone
+//   PROF-03  gender
 //   PROF-04  the size screen
 //
 // Signing in is already proved to fan out to every backend
@@ -63,6 +63,9 @@
 // The three fields were added to that object and PROF-03 went green. If it ever
 // goes red here again, read the object first.
 //
+// The alternative phone is not checked: the owner left that field out of the
+// new personal-info form (item 8.11 of UI-MIGRATION-MISSING-FEATURES.md).
+//
 // ---------------------------------------------------------------------------
 // One sign-in, handed on through a saved session
 //
@@ -100,11 +103,13 @@ import {
 } from "./actions/auth";
 import { CASH_ON_DELIVERY_COUNTRY, gotoAbout, localeParts } from "./actions/nav";
 import {
-  alternativePhoneIs,
+  accountIsMarkedVerified,
+  attemptPictureRemoval,
   attemptSave,
   attemptSizeSave,
   cardShowsAccountName,
   chooseGender,
+  gotoClientInfo,
   gotoPersonalInfo,
   addAddress,
   gotoAddresses,
@@ -115,22 +120,21 @@ import {
   addressIsListed,
   attemptPictureSave,
   choosePicture,
-  clearChosenPicture,
+  PROBE_PICTURE,
   hasPicture,
   removeAddress,
   hasGenderSet,
   nameFieldIs,
+  openPictureFromCard,
   otherGenderThan,
-  phoneFieldMatchesAccount,
-  readAlternativePhone,
   readEmail,
   readGender,
   readName,
   readProfileCard,
   readSize,
+  shownPhoneMatchesAccount,
   sizeIs,
   storedPictureFile,
-  typeAlternativePhone,
   typeEmail,
   typeName,
   typeSize,
@@ -177,13 +181,12 @@ const PROBE_NAME = "Trydos E2E Probe";
 
 /** The other marked values these cases save.
  *
- *  `example.com` is reserved for exactly this and reaches nobody. The
- *  alternative phone is a placeholder that nothing ever dials — it is a second
- *  contact number on a test account, not a number the suite uses. Both are
+ *  `example.com` is reserved for exactly this and reaches nobody. The contact
+ *  phone is a placeholder on a test address that nothing ever dials. Both are
  *  obvious markers, so a run that dies mid-way leaves something that reads as
  *  "a test stopped here".  */
 const PROBE_EMAIL = "trydos.e2e.probe@example.com";
-const PROBE_ALT_PHONE = "963900000001";
+const PROBE_CONTACT_PHONE = "963900000001";
 
 /** A height and weight inside the form's own limits (110-250cm, 40-180kg). */
 const PROBE_SIZE = { height: "177", weight: "77" };
@@ -201,18 +204,6 @@ const PROBE_SIZE_ALT = { height: "178", weight: "78" };
  *  anything shorter. */
 const reloginProbeName = (): string =>
   `Trydos Relogin ${Date.now().toString().slice(-6)}`;
-
-/** The picture PROF-05 and PROF-08 upload: a 1x1 PNG, made here rather than
- *  kept as a fixture file. The name is marked, so an orphan left on the media
- *  store by a dead run can be recognised and found later. */
-const PROBE_PICTURE = {
-  name: "trydos-e2e-probe-picture.png",
-  mimeType: "image/png",
-  buffer: Buffer.from(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
-    "base64",
-  ),
-};
 
 /** The address PROF-07 adds. Marked, so a run that dies mid-way leaves
  *  something that reads as "a test stopped here". */
@@ -360,8 +351,8 @@ test("PROF-01 the settings screens show the signed-in shopper, not a guest", asy
     await gotoSettings(page);
     const card = await readProfileCard(page);
 
-    // The card's link is rendered only for a visitor with a usable phone on
-    // record, so finding it is the signal — there is nothing else to read.
+    // The app sends a guest from this page to the login, so finding the card
+    // is the signal.
     expect
       .soft(
         card.shown,
@@ -380,16 +371,26 @@ test("PROF-01 the settings screens show the signed-in shopper, not a guest", asy
 
     expect
       .soft(
-        card.verified,
-        "the card does not mark this account as verified, although it signed in with a real code",
+        card.unverified,
+        "the page invites this account to verify a number it has already verified. It also does so when the chat or the stories sign-in is missing — AUTH-01 judges those",
+      )
+      .toBe(false);
+  });
+
+  await test.step("the client information shows the account's own verified number", async () => {
+    await gotoClientInfo(page);
+    expect
+      .soft(
+        await shownPhoneMatchesAccount(page),
+        "the phone on the client-information screen is not the number the app has for this account",
       )
       .toBe(true);
     expect
       .soft(
-        card.unverified,
-        "the card invites this account to verify a number it has already verified",
+        await accountIsMarkedVerified(page),
+        "the client-information screen does not mark this account as verified, although it signed in with a real code",
       )
-      .toBe(false);
+      .toBe(true);
   });
 
   await test.step("the personal-info form is filled from the account", async () => {
@@ -401,12 +402,6 @@ test("PROF-01 the settings screens show the signed-in shopper, not a guest", asy
       .soft(
         (await readName(page)).length > 0,
         "the name field is empty for a signed-in shopper, so saving would clear their name",
-      )
-      .toBe(true);
-    expect
-      .soft(
-        await phoneFieldMatchesAccount(page),
-        "the phone field does not hold the number the app has for this account",
       )
       .toBe(true);
   });
@@ -515,7 +510,7 @@ test("PROF-02 a name change reaches every backend that keeps a copy", async ({
 // run. The code goes to a real inbox this suite cannot read, so the e-mail rule
 // is checked on its own in PROF-03b, as far as it can be: a code is asked for,
 // and nothing is saved without it.
-test("PROF-03 gender and alternative phone save together", async ({
+test("PROF-03 a changed gender saves", async ({
   browser,
 }) => {
   // Two saves fanning out to three staging backends each, plus a reload.
@@ -531,7 +526,6 @@ test("PROF-03 gender and alternative phone save together", async ({
   // back. Held in variables and never asserted on — see `actions/profile.ts`.
   const originalGender = await readGender(page);
   const originalEmail = await readEmail(page);
-  const originalAlternativePhone = await readAlternativePhone(page);
 
   await test.step("the account carries the fields this case changes", async () => {
     // Asked first, and each says what to do about it. The form refuses every
@@ -556,9 +550,8 @@ test("PROF-03 gender and alternative phone save together", async ({
   try {
     const writes = recordProfileWrites(page);
 
-    await test.step("the shopper changes the gender and the alternative phone, and saves", async () => {
+    await test.step("the shopper changes the gender and saves", async () => {
       await chooseGender(page, { index: newGender });
-      await typeAlternativePhone(page, { phone: PROBE_ALT_PHONE });
 
       const outcome = await attemptSave(page);
       changed = true;
@@ -589,24 +582,16 @@ test("PROF-03 gender and alternative phone save together", async ({
         `the gender went back to ${originalGender} after a reload, so the change was not kept`,
       ).toBe(newGender);
     });
-
-    await test.step("the new alternative phone is still there after a reload", async () => {
-      expect(
-        await alternativePhoneIs(page, { phone: PROBE_ALT_PHONE }),
-        "the alternative phone is not the one that was just saved, so the change was not kept",
-      ).toBe(true);
-    });
   } finally {
     if (changed) {
       const restored = await restoreProfileFields(page, {
         gender: originalGender,
         email: originalEmail,
-        alternativePhone: originalAlternativePhone,
       });
       expect
         .soft(
           restored,
-          "the shared test account still carries this case's gender and alternative phone — " +
+          "the shared test account still carries this case's gender — " +
             "putting the originals back failed, so the next run starts from the wrong values",
         )
         .toBe(true);
@@ -664,7 +649,7 @@ test("PROF-03b a new e-mail asks for a code, and is not saved without it", async
 
     await test.step("the sheet that asks for the code opens", async () => {
       await expect(
-        page.getByTestId("personal-info-email-code-boxes"),
+        profile.emailCodeBoxes(page),
         "the core backend sent the code, but the sheet that asks for it did not open",
       ).toBeVisible();
     });
@@ -823,7 +808,7 @@ const proveLegLanded = async (
 
 // A rollback is not looked for here, and does not need to be.
 // `UpdateProfile`'s catch rethrows after putting the finished legs back, so
-// `updateUserProfile` never navigates when a rollback happened — which means
+// the form never goes back to reading when a rollback happened — which means
 // the save-completed assertion in each case above already covers it. Forcing a
 // leg to fail, and proving the others really are put back, is what the scripted
 // spec is for; staging will not refuse on request.
@@ -851,13 +836,12 @@ const restoreName = async (
 /** Put the other personal-info fields back. Reports whether it worked. */
 const restoreProfileFields = async (
   page: Page,
-  original: { gender: number; email: string; alternativePhone: string },
+  original: { gender: number; email: string },
 ): Promise<boolean> => {
   try {
     await gotoPersonalInfo(page);
     await chooseGender(page, { index: original.gender });
     await typeEmail(page, { email: original.email });
-    await typeAlternativePhone(page, { phone: original.alternativePhone });
     const outcome = await attemptSave(page);
     return outcome.saved;
   } catch {
@@ -924,8 +908,7 @@ test("PROF-05 a chosen picture is the account's, and removing it removes it", as
           type: "leftover",
           description: "the account already had a profile picture; it was removed before the case began",
         });
-        await clearChosenPicture(page);
-        const cleared = await attemptPictureSave(page);
+        const cleared = await attemptPictureRemoval(page);
         expect(
           cleared.saved,
           `removing the picture an earlier run left behind was refused${cleared.refusedWith ? ` (${cleared.refusedWith})` : ""}`,
@@ -958,8 +941,7 @@ test("PROF-05 a chosen picture is the account's, and removing it removes it", as
       "the account has no picture after a reload, so the upload was accepted but not kept",
     ).toBe(true);
 
-    await clearChosenPicture(page);
-    const removed = await attemptPictureSave(page);
+    const removed = await attemptPictureRemoval(page);
     expect(
       removed.saved,
       `removing the picture was refused${removed.refusedWith ? ` (${removed.refusedWith})` : ""}`,
@@ -976,10 +958,7 @@ test("PROF-05 a chosen picture is the account's, and removing it removes it", as
       // picture on the shared account.
       await gotoPicture(page)
         .then(async () => {
-          if (await hasPicture(page)) {
-            await clearChosenPicture(page);
-            await attemptPictureSave(page);
-          }
+          if (await hasPicture(page)) await attemptPictureRemoval(page);
         })
         .catch(() => {});
     }
@@ -1003,23 +982,15 @@ test("PROF-06 the profile card leads to the picture screen", async ({
       "the settings card is not rendered, so there is no route to the picture screen from it",
     ).toBe(true);
 
-    // Found by address rather than by accessible name: the card's links carry
-    // no accessible name, because the label is declared and never rendered.
-    // That is a real defect in 22 places and is this ticket's out of scope —
-    // matching the address costs nothing and does not paper over it.
-    const link = page.locator('a[href*="/settings/profile/picture"]').first();
     await expect(
-      link,
-      "the profile card offers no link to the picture screen",
+      profile.photoOnCard(page),
+      "the profile card offers no way to the picture screen",
     ).toBeVisible();
 
-    await link.click();
-    // The photo menu, not Save: Save is a back-bar span the screen fills only
-    // once there is a change to save, so it is hidden on arrival.
-    await expect(
-      profile.changePhotoMenu(page),
-      "following the card's picture link did not reach the picture screen",
-    ).toBeVisible({ timeout: 30_000 });
+    expect(
+      await openPictureFromCard(page),
+      "pressing the picture on the card did not reach the picture screen",
+    ).toBe(true);
   } finally {
     await handOnSession(context, page, SIGNED_IN_STATE);
     await context.close();
@@ -1054,7 +1025,7 @@ test("PROF-07 an address the shopper adds is listed, and can be removed", async 
       address: PROBE_ADDRESS_TITLE,
       detail: PROBE_ADDRESS_DETAIL,
       recipient: PROBE_NAME,
-      phone: PROBE_ALT_PHONE,
+      phone: PROBE_CONTACT_PHONE,
     });
     created = true;
     expect(
@@ -1457,8 +1428,7 @@ test("PROF-08 the backends' own copy carries the change after signing out and in
       const removed = await gotoPicture(page)
         .then(async () => {
           if (!(await hasPicture(page))) return true;
-          await clearChosenPicture(page);
-          return (await attemptPictureSave(page)).saved;
+          return (await attemptPictureRemoval(page)).saved;
         })
         .catch(() => false);
       expect

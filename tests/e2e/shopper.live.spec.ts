@@ -268,8 +268,9 @@ const addressProbeBody = (
   address_detail: "Trydos E2E probe address, please delete",
   country: "Syria",
   iso: CASH_ON_DELIVERY_COUNTRY,
-  city: "Not Entered",
-  province: "Not Entered",
+  // A real place: the address form keeps Save off for an address with none.
+  city: "Damascus",
+  province: "Damascus",
   town: "Not Entered",
   street: "Not Entered",
   building: "Not Entered",
@@ -1501,6 +1502,15 @@ test.describe("BUY-07 a coupon the shop never issued", () => {
       expect(
         entered.reached,
         `the cart did not open the checkout screen. ${entered.who}`,
+      ).toBe(true);
+
+      // The coupon box is drawn only after a payment method is chosen, and cash
+      // on delivery can have a cost of its own. So it is chosen before the
+      // total is read.
+      const cod = await chooseCashOnDelivery(page);
+      expect(
+        cod.chosen,
+        `no payment method could be chosen, so the coupon box is never drawn: ${cod.note}`,
       ).toBe(true);
     });
 

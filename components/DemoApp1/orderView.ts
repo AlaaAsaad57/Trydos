@@ -340,6 +340,7 @@ export function orderCard(
     currency: money.symbol,
     dayText,
     timeText,
+    status: group.order_group_status?.value,
     statusLabel: group.order_group_status?.label ?? "",
     thumbs: lines.slice(0, 6).map((line) => linePhoto(line, 40, 60)),
     progressCount: lines.length,
@@ -476,6 +477,7 @@ export function orderDetail({
     stage,
     data: {
       number: String(first?.order_group_id ?? ""),
+      status: first?.order_group_status?.value,
       dayText: date.dayText,
       timeText: date.timeText,
       total: total.amount,

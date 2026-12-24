@@ -241,6 +241,7 @@ export default function MessageRow({
       layout="position"
       layoutDependency={layoutKey}
       data-pw={`demo-chat-message-${id}`}
+      data-from={inn ? "them" : "me"}
       className={`relative flex items-start w-full shrink-0 ${inn ? "" : "justify-end"} ${lifted ? "z-20" : ""}`}
       style={{
         marginTop: gap,

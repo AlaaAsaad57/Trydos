@@ -767,6 +767,7 @@ function SwipeRow({
         {...swipe.handlers}
         ref={swipe.ref}
         data-pw={`demo-chat-row-face-${id}`}
+        data-chat-id={call ? undefined : id}
         drag="x"
         dragListener={false}
         dragControls={swipe.controls}
@@ -1149,11 +1150,9 @@ function ChatRowFace({
       )}
 
       {row.pinned && (
-        <XdIcon
-          name="chatPinned"
-          className="absolute"
-          style={{ insetInlineEnd: 430 - 416, top: 74 }}
-        />
+        <span data-pw="demo-chat-row-pinned" className="absolute" style={{ insetInlineEnd: 430 - 416, top: 74 }}>
+          <XdIcon name="chatPinned" />
+        </span>
       )}
       <Stroke
         color={selected ? C.purple : C.line}

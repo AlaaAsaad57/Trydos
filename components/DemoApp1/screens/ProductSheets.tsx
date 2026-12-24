@@ -59,8 +59,10 @@ function Words({
   date,
   line,
   text,
+  textId,
   menu,
 }: {
+  textId?: string;
   avatar: string;
   name: React.ReactNode;
   date: string;
@@ -87,17 +89,19 @@ function Words({
           {line}
         </span>
       )}
-      <p dir="auto" className="font-normal whitespace-pre-line break-words" style={{ marginTop: 6, textAlign: "start", ...TEXT_11 }}>
+      <p dir="auto" data-pw={textId} className="font-normal whitespace-pre-line break-words" style={{ marginTop: 6, textAlign: "start", ...TEXT_11 }}>
         {text}
       </p>
     </div>
   );
 }
 
-function CardBox({ children, testId }: { children: React.ReactNode; testId: string }) {
+function CardBox({ children, testId, id, replied }: { children: React.ReactNode; testId: string; id: string; replied: boolean }) {
   return (
     <li
       data-pw={testId}
+      data-comment-id={id}
+      data-has-reply={replied}
       className="relative flex flex-col shrink-0"
       style={{ marginTop: 4, marginInlineStart: ROW.x, width: fill(ROW.x), borderRadius: 15, background: "#FCFCFC" }}
     >
@@ -222,7 +226,7 @@ export function CardsSheet({
           {rows.map((card) => {
             const answer = "answer" in card ? card.answer : undefined;
             return (
-              <CardBox key={card.id} testId={kind === "reviews" ? "demo-product-full-review" : "demo-product-full-question"}>
+              <CardBox key={card.id} id={card.id} replied={!!answer} testId={kind === "reviews" ? "demo-product-full-review" : "demo-product-full-question"}>
                 <Words
                   avatar={card.avatar}
                   name={
@@ -235,6 +239,7 @@ export function CardsSheet({
                   date={card.date}
                   line={card.variant}
                   text={card.text}
+                  textId={kind === "questions" ? "demo-product-question-text" : "demo-product-review-text"}
                   menu={<CardMenuMark onClick={() => onMenu(card)} t={t} />}
                 />
                 <LikeLine like={card.like} Likes={Likes} t={t}>
@@ -259,6 +264,7 @@ export function CardsSheet({
                           date={answer.date}
                           line={answer.greeting}
                           text={answer.text}
+                          textId="demo-product-answer-text"
                         />
                         <LikeLine like={answer.like} Likes={Likes} t={t} />
                       </>

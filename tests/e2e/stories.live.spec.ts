@@ -327,7 +327,7 @@ test("STORY-03b a guest never sees this run's story, while it is live", async ({
     //
     // It now reads the **ring tile**, which is what a guest would actually see,
     // by the author's own id.
-    const tiles = guestPage.locator('[data-pw="story-element"]');
+    const tiles = storySelectors.anyTile(guestPage);
 
     // **Content before absence.** A bar that drew nothing at all would satisfy
     // any absence check while proving nothing — the story would be "hidden"
@@ -341,9 +341,7 @@ test("STORY-03b a guest never sees this run's story, while it is live", async ({
       .toBeGreaterThan(0);
 
     expect(
-      await guestPage
-        .locator(`[data-pw="story-element"][data-id="${own.groupId}"]`)
-        .count(),
+      await storySelectors.tile(guestPage, own.groupId).count(),
       "a signed-out visitor's home page shows the ring holding the story this run uploaded, so test content is on a real customer's screen",
     ).toBe(0);
   } finally {

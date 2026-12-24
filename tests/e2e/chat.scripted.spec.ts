@@ -52,12 +52,13 @@
 // (`harness/notifications.ts`), because each is removed after five seconds.
 // No wording is asserted: every message goes through `translateFunction`.
 
-import type { Browser, Page } from "@playwright/test";
+import type { Browser, Page, Request } from "@playwright/test";
 
 import { expect, test } from "./fixtures";
 import {
   attemptSendText,
   CHAT_BROWSER_CHANNEL,
+  closeMessageMenu,
   cutRealtimeDatabase,
   editMessage,
   openChat,
@@ -69,9 +70,11 @@ import {
   watchChatReady,
 } from "./actions/chat";
 import { closeUnnamedCalls, mockBackend, mockBackendSequence, type MockMap } from "./actions/mock";
-import { gotoAbout } from "./actions/nav";
+import { chooseRegionIfAsked, gotoAbout, seedLocale } from "./actions/nav";
+import { seedFakeShopper } from "./harness/fakeShopper";
 import { newLiveContext } from "./harness/liveSession";
 import { messagesShown, recordNotifications } from "./harness/notifications";
+import { openPage } from "./harness/pageOpen";
 import {
   AUTH_PATHS,
   CHAT_PATHS,
@@ -108,6 +111,13 @@ const openChatShopper = async (
     archived?: Record<string, unknown>[];
     /** Wait for the app to know its chat user (off for a shopper with none). */
     waitForChatUser?: boolean;
+    /** Runs before the first navigation: for a call the app makes by itself
+     *  while the page starts, which a watch armed later would miss. */
+    beforeOpen?: (page: Page) => void;
+    /** The case expects a window to open by itself while the page starts. The
+     *  app hides the bottom bar under it, so `gotoAbout`, which waits for the
+     *  bar, would fail on the very thing the case is about. */
+    opensUnderWindow?: boolean;
   } = {},
 ) => {
   const context = await newLiveContext(browser);
@@ -125,13 +135,21 @@ const openChatShopper = async (
     }, permission);
   }
 
+  await seedFakeShopper(context, { name: ME.name, phone: ME.mobile_phone });
   const page = await context.newPage();
   await recordNotifications(page);
   const fakes = await mockBackend(page, map);
   await fakeArchivedFolder(page, options.archived ?? []);
 
   const ready = options.waitForChatUser === false ? null : watchChatReady(page);
-  await gotoAbout(page, { country: "sy" });
+  options.beforeOpen?.(page);
+  if (options.opensUnderWindow) {
+    await seedLocale(page, "sy");
+    await openPage(page, "/about");
+    await chooseRegionIfAsked(page);
+  } else {
+    await gotoAbout(page, { country: "sy" });
+  }
   if (ready) {
     expect(
       await ready,
@@ -498,6 +516,9 @@ test("SCRIPT-34 the chat token has expired: it is renewed, and the list loads", 
 test("SCRIPT-35 the chat token cannot be renewed: the chat tokens are cleared, and the shopper is asked to verify the phone", async ({
   browser,
 }) => {
+  // The app asks for the chat list by itself, so the refusal and what follows
+  // it can be over before the page counts as open. Watched from the start.
+  let clearing: Promise<Request | null> = Promise.resolve(null);
   const { context, page, guard, fakes } = await openChatShopper(
     browser,
     {
@@ -508,12 +529,18 @@ test("SCRIPT-35 the chat token cannot be renewed: the chat tokens are cleared, a
     },
     // The first list call is the one that fails, so the app never finishes
     // learning its chat list; the ready signal is the call itself.
+    {
+      opensUnderWindow: true,
+      beforeOpen: (opening) => {
+        clearing = opening
+          .waitForRequest((request) => request.url().includes(AUTH_PATHS.clearTokens), { timeout: 60_000 })
+          .catch(() => null);
+      },
+    },
   );
   try {
     await test.step("the refused renewal clears the chat's own tokens, and only those", async () => {
-      const cleared = await page
-        .waitForRequest((request) => request.url().includes(AUTH_PATHS.clearTokens), { timeout: 30_000 })
-        .catch(() => null);
+      const cleared = await clearing;
       expect(cleared, "the chat token could not be renewed, but the app did not clear it").not.toBeNull();
       const tokens: string[] = JSON.parse(cleared!.postData() ?? "{}").tokens ?? [];
       expect(
@@ -573,10 +600,8 @@ test("SCRIPT-37 a fourth pin is refused before it reaches the chat backend", asy
 }) => {
   // Finding CHAT-APP-2 (docs/testing/E2E_SCENARIOS.md), fixed. The limit now
   // counts the pins on my own `channel_members` rows (`isPinLimitReached` in
-  // store/chat/reducer.ts), and `ChatOptions` disables Pin on a fourth chat
-  // before `PinnChat` is called. Proved in the unit suite:
-  // tests/components/Chat/DeleteChatConfirm.test.tsx > "with three chats
-  // already pinned", and tests/store/chat/reducer.test.ts.
+  // store/chat/reducer.ts), and the chat's "pin" action asks it before the
+  // chat backend is called (`components/DemoApp1/chat/chatActions.ts`).
   const pinnedWith = (id: number, person: Person) =>
     channel({
       id,
@@ -635,30 +660,33 @@ test("SCRIPT-38 only the writer may edit a message or delete it for everyone", a
     await openChat(page);
     await openConversationById(page, { chatId: CHAT.rana, who: "Probe Rana" });
 
-    await test.step("on the shopper's own message: Edit, and delete 'For All'", async () => {
+    await test.step("on the shopper's own message: Edit, and 'Delete for everyone'", async () => {
       const mine = await openMessageMenu(page, { messageId: 900_302 });
       await expect(chat.menuEdit(mine), "the shopper's own message offers no Edit").toBeVisible();
-      await chat.menuDelete(mine).click();
       await expect(
-        chat.deleteChoice(page, "for-all"),
-        "deleting the shopper's own message does not offer 'For All'",
+        chat.menuDeleteForAll(mine),
+        "the shopper's own message does not offer 'Delete for everyone'",
       ).toBeVisible();
-      await page.keyboard.press("Escape");
+      await closeMessageMenu(page, mine);
     });
 
-    await test.step("on Rana's message: no Edit, and no delete 'For All'", async () => {
+    await test.step("on Rana's message: no Edit, and only a delete for the shopper", async () => {
       const theirs = await openMessageMenu(page, { messageId: 900_301 });
       await expect(chat.menuEdit(theirs), "someone else's message offers Edit").toHaveCount(0);
+      await expect(
+        chat.menuDeleteForAll(theirs),
+        "someone else's message offers 'Delete for everyone'",
+      ).toHaveCount(0);
       await chat.menuDelete(theirs).click();
       await expect(
-        chat.deleteChoice(page, "cancel"),
-        "deleting someone else's message does not offer Cancel in place of 'For All'",
+        chat.deleteCancel(page),
+        "deleting someone else's message does not ask first, with a Cancel",
       ).toBeVisible();
+      await chat.deleteCancel(page).click();
       await expect(
-        chat.deleteChoice(page, "for-all"),
-        "someone else's message may be deleted 'For All'",
+        chat.deleteDialog(page),
+        "pressing Cancel did not close the delete question",
       ).toHaveCount(0);
-      await page.keyboard.press("Escape");
     });
     expectNothingRefused(guard);
   } finally {
@@ -696,22 +724,22 @@ test("SCRIPT-39 the search walks the matches from the newest", async ({ browser 
 
     await test.step("the first match shown is the newest", async () => {
       await expect(chat.searchHit(page), "the search did not start at the newest match").toHaveAttribute(
-        "id",
-        `main-container-${matches[0]}`,
+        "data-pw",
+        `demo-chat-message-${matches[0]}`,
       );
     });
     await test.step("'older' moves to the next older match", async () => {
       await chat.searchOlder(page).click();
       await expect(chat.searchHit(page), "'older' did not move to the next older match").toHaveAttribute(
-        "id",
-        `main-container-${matches[1]}`,
+        "data-pw",
+        `demo-chat-message-${matches[1]}`,
       );
     });
     await test.step("'newer' moves back", async () => {
       await chat.searchNewer(page).click();
       await expect(chat.searchHit(page), "'newer' did not move back to the newer match").toHaveAttribute(
-        "id",
-        `main-container-${matches[0]}`,
+        "data-pw",
+        `demo-chat-message-${matches[0]}`,
       );
     });
     expectNothingRefused(guard);
@@ -790,14 +818,14 @@ test("SCRIPT-41 reaching the top of a chat loads the older messages", async ({ b
     await openConversationById(page, { chatId: CHAT.rana, who: "Probe Rana" });
 
     await test.step("reaching the top asks for the page before the oldest loaded message", async () => {
-      // The loader is drawn 2 seconds after the chat opens, and the chat
-      // scrolls itself to the bottom after 1. Scrolling up before the loader
-      // exists is undone by that, so the scroll waits for it.
-      await expect(
-        chat.olderMessagesLoader(page),
-        "the conversation has no loader at the top to load older messages",
-      ).toBeAttached();
-      await chat.olderMessagesLoader(page).scrollIntoViewIfNeeded();
+      // The line at the top asks a little before it is on screen (`PageEdge`),
+      // so ten short messages can ask as the chat opens. The line goes away
+      // when there is nothing older, so the scroll is allowed to find none:
+      // the request below is what this step is about.
+      await chat
+        .olderMessagesLoader(page)
+        .scrollIntoViewIfNeeded({ timeout: 2_000 })
+        .catch(() => undefined);
       const request = await asked.catch(() => null);
       expect(request, "scrolling to the top did not ask for older messages").not.toBeNull();
       // In the body: the chat backend ignores `message_id` in the URL and
@@ -852,7 +880,7 @@ test("SCRIPT-42 the Reminders folder opens the chat at the reminded message", as
       ).toBeVisible();
     });
     await test.step("pressing it opens the chat with that message on screen", async () => {
-      await chat.reminderRow(page, reminded).locator("button").first().click();
+      await chat.reminderRow(page, reminded).click();
       await expect(
         chat.conversation(page),
         "pressing a reminder did not open its chat",
@@ -883,7 +911,6 @@ test("SCRIPT-43 the chat backend refuses an edit: the old text stays, and the sh
       expect(outcome.status, "the faked refusal was not what the app received").toBe(500);
     });
     await test.step("the message keeps its old text", async () => {
-      await page.keyboard.press("Escape").catch(() => undefined);
       await expect(
         chat.messageText(chat.message(page, 900_302)),
         "the chat backend refused the edit, but the message shows the refused text",

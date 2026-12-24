@@ -225,6 +225,23 @@ export const getOldCart = async () => {
     });
   }
 };
+/** The bag read on its way, whoever asked for it. */
+let openCartRead: Promise<unknown> | null = null;
+
+/**
+ * Reads the bag after a change to it.
+ *
+ * `fetchData` gives two equal reads one answer, so a read that starts while an
+ * older one is on its way gets the bag from before the change. This one waits
+ * for the older read first.
+ */
+export const getCartAfterChange = async ({
+  callback,
+}): Promise<CartApiInterface> => {
+  await openCartRead?.catch(() => undefined);
+  return getCart({ callback });
+};
+
 export const getCart = async ({ callback }): Promise<CartApiInterface> => {
   const { initCart, setCartShippingSuccess } = useAppStore.getState();
   let userId =
@@ -240,13 +257,15 @@ export const getCart = async ({ callback }): Promise<CartApiInterface> => {
   }
   if (!userId) return { cart: [] } as CartApiInterface;
   try {
-    let response: any = await fetchData({
+    const read: Promise<any> = fetchData({
       // url: "/cart",
       url: "/cart/cart_shipping",
       reqTitle: REQUESTS_DATA.CART_REQUEST,
       method: "GET",
       server: "market",
     });
+    openCartRead = read;
+    const response = await read;
     // @ts-ignore
     if (!response.success) {
       // @ts-ignore

@@ -21,7 +21,7 @@ import { openPage } from "../harness/pageOpen";
 import { readQaSeedState } from "../harness/qaSeedState";
 import { waitForRenewalSettled } from "../harness/renewalGate";
 import { product, search } from "../selectors";
-import { chooseRegionIfAsked, seedLocale } from "./nav";
+import { chooseRegionIfAsked, openSearchBox, seedLocale } from "./nav";
 
 /** The mark a QA shop's slug starts with. Kept in step with
  *  `services/elastic/qaFilter.ts`; the unit suite owns the app-side copy. */
@@ -109,27 +109,10 @@ export const findQaProductInSearch = async (
   // index poll does, sixty times -- hits that on its second pass, and the
   // failure reads "the search never ran" about a search that ran perfectly the
   // first time.
+  // Asked many times on one page, so the tab is pressed only the first time.
   const input = search.input(page);
+  if (!(await input.isVisible())) await openSearchBox(page);
 
-  const alreadyOpen = await input
-    .isEnabled()
-    .catch(() => false);
-
-  if (!alreadyOpen) {
-    const icon = search.icon(page);
-    await expect(
-      icon,
-      "the storefront drew no search control, so nothing here can search",
-    ).toBeVisible();
-    await icon.click();
-
-    await expect(input).toBeVisible();
-    await expect(input).toBeEnabled({ timeout: 30_000 });
-  }
-
-  // Cleared first: `fill` replaces, but a term left from the previous pass
-  // would otherwise be what the debounce is still working on when the rows are
-  // counted.
   await input.fill("");
   await input.fill(options.term);
 

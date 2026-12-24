@@ -15,6 +15,7 @@ import {
   formatOldCartCountdown,
   getOldCartRemainingMs,
 } from "utils/cart/oldCartTimer";
+import { quantityCap } from "components/Cart/bagActions";
 import { unitKey } from "components/products/packInfo";
 import type { BagItemView, BagLabel, BagSums, BagView } from "./bagView";
 
@@ -234,6 +235,7 @@ export function useBagData(): RealBag {
       ...common(line, unitPrice),
       was: cheaper ? money(fullPrice * (Number(line?.quantity) || 1)) : null,
       luck: Boolean(line?.is_luck),
+      full: Number(line?.quantity) >= (quantityCap(line) ?? Infinity),
       labels,
       problem,
     };

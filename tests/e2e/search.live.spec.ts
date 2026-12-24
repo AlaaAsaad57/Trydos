@@ -58,7 +58,7 @@ import {
   type SearchText,
 } from "./actions/search";
 import { waitForShopCredential } from "./actions/wishlist";
-import { listing, meaningMark, product, search } from "./selectors";
+import { listing, meaningMark, product, search, shell } from "./selectors";
 
 /** Each guest gets its own browser name. The search log skips a word when two
  *  of user, address and browser match, and all guests here share one address. */
@@ -190,7 +190,7 @@ test.describe("where a search from home leads", () => {
     let rowName = "";
     await test.step("the product has a row in the box", async () => {
       await expectRowInBox(page, found);
-      rowName = (await search.resultRow(page, found.anchor.slug).innerText()).trim();
+      rowName = (await search.resultName(page, found.anchor.slug).innerText()).trim();
     });
     await test.step("the tap opens its product page", async () => {
       await search.resultRow(page, found.anchor.slug).click();
@@ -205,13 +205,15 @@ test.describe("where a search from home leads", () => {
       );
     });
     await test.step("the product page shows the name of the row", async () => {
-      // The title is "name | category | …".
+      // The title is "name . category . …", and a name can hold a dot itself.
       await expect
         .poll(
-          async () =>
-            ((await product.name(page).first().textContent().catch(() => "")) ?? "")
-              .split(" | ")[0]
-              .trim(),
+          async () => {
+            const title = (
+              (await product.name(page).first().textContent().catch(() => "")) ?? ""
+            ).trim();
+            return title.startsWith(`${rowName} . `) ? rowName : title;
+          },
           { timeout: 45_000, message: "the product page shows another name than the row (the search backend gives both)" },
         )
         .toBe(rowName);
@@ -481,18 +483,25 @@ test.describe("nothing found, clearing, and narrowing", () => {
         "Reset left a picked category",
       ).toHaveCount(0);
     });
-    await test.step("the first X empties the word and keeps the box open", async () => {
+    await test.step("the X empties the word and keeps the box open", async () => {
       await input.fill(found.text);
-      await search.clearOrClose(page).click();
+      await search.clear(page).click();
       await expect(input, "the X left the word in the box").toHaveValue("");
       await expect(
         search.box(page),
-        "the first X closed the box instead of only emptying the word",
+        "the X closed the search instead of only emptying the word",
       ).toBeVisible();
     });
-    await test.step("the next X closes the box", async () => {
-      await search.clearOrClose(page).click();
-      await expect(search.box(page), "the second X did not close the box").toBeHidden();
+    await test.step("an empty box has no X, and the Home tab closes it", async () => {
+      await expect(
+        search.clear(page),
+        "the X is still there although the box is empty",
+      ).toBeHidden();
+      await shell.tab(page, "home").click();
+      await expect(
+        search.box(page),
+        "the Home tab did not close the search",
+      ).toBeHidden({ timeout: 30_000 });
     });
   });
 

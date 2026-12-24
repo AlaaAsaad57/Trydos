@@ -351,7 +351,7 @@ export const openRing = async (
   groupId: string | number,
 ): Promise<void> => {
   const tile = storySelectors.tile(page, groupId);
-  const bar = page.locator("#stories-bar-container");
+  const bar = storySelectors.bar(page);
 
   for (let pulled = 0; pulled < MAX_BAR_PAGES; pulled += 1) {
     if ((await tile.count()) > 0) break;
@@ -368,13 +368,9 @@ export const openRing = async (
 
     // Wait for the bar to actually grow; if it does not, the feed has ended and
     // another scroll would only cost time.
-    const grew = await page
-      .waitForFunction(
-        (count) =>
-          document.querySelectorAll('[data-pw="story-element"]').length > count,
-        before,
-        { timeout: 10_000 },
-      )
+    const grew = await expect
+      .poll(() => storySelectors.anyTile(page).count(), { timeout: 10_000 })
+      .toBeGreaterThan(before)
       .then(() => true)
       .catch(() => false);
 

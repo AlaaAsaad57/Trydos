@@ -586,6 +586,7 @@ function PromoSlider({
         {promos.map((promo, i) => (
           <div
             key={promo.title}
+            data-pw={promo.icon && `demo-profile-promo-${promo.icon}`}
             className="flex flex-col shrink-0"
             style={{
               marginInlineStart: i === 0 ? 12 : 0,

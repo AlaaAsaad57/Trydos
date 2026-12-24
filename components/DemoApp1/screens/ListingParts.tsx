@@ -265,7 +265,7 @@ export function ProductName({
       }}
     >
       {href ? (
-        <a href={href} draggable={false} className="text-inherit no-underline">
+        <a href={href} data-pw="product_link" draggable={false} className="text-inherit no-underline">
           {name}
         </a>
       ) : (

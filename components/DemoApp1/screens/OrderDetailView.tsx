@@ -299,6 +299,7 @@ export default function OrderDetailView({
         fill={C.card}
         className="flex flex-col"
         data-pw="demo-order-items-card"
+        data-status={data.status}
         style={
           exactItems
             ? undefined
@@ -794,6 +795,7 @@ function RateRow({
           type="button"
           aria-label={`Rate ${star} stars`}
           data-pw={`demo-order-star-${item.id}-${star}`}
+          data-filled={star <= item.rating || undefined}
           onClick={(e) => {
             e.stopPropagation();
             onRate?.(item.id, star);

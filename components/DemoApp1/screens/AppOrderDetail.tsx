@@ -817,7 +817,7 @@ function AddressPair({
   return (
     <>
       {block(tr("Change Below Address"), `${from?.address ?? ""} ${GetAddressString(from)}`.trim(), who(from?.contact_person_name, from?.phone))}
-      {block(tr("To New Address"), to ? `${to.address ?? ""} ${GetAddressString(to.region_details)}`.trim() : "", who(contact?.contact_person_name ?? to?.contact_person_name, contact?.phone ?? to?.phone))}
+      {block(tr("To New Address"), to ? `${to.address ?? ""} ${GetAddressString(to.region_details)}`.trim() : "", who((contact?.contact_person_name || contact?.name) ?? to?.contact_person_name, contact?.phone ?? to?.phone))}
     </>
   );
 }

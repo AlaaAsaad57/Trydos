@@ -128,8 +128,8 @@ export const DASHBOARD_HOME = "none";
 
 /** Open the settings screen and follow the seller's own route to the shop list.
  *
- *  This is the journey a real seller takes: settings -> the black "Sales" card
- *  -> `/sellerProfile`. It is deliberately **not** a direct address: the point
+ *  This is the journey a real seller takes: profile menu -> Settings -> the black
+ *  "Sales" card -> `/sellerProfile`. It is deliberately **not** a direct address: the point
  *  of the first case is that the route exists and works.
  *
  *  Fails naming which of the three things went wrong — the settings screen, the
@@ -138,6 +138,17 @@ export const openSellerProfileFromSettings = async (
   page: Page,
 ): Promise<void> => {
   await gotoUnderLocale(page, "/settings");
+
+  const row = sellerDashboard.settingsRow(page);
+  await expect(
+    row,
+    "the profile screen drew no Settings row in its menu, so a seller has no way to the Sales card",
+  ).toBeVisible({ timeout: 30_000 });
+  await row.click();
+  await expect(
+    page,
+    "the Settings row was pressed and the settings page never opened",
+  ).toHaveURL(/\/settings\/preferences/, { timeout: 30_000 });
 
   // A card only an account that owns a shop is shown. If this account owns
   // none, the same component draws "Become A Seller" instead — which is a fact

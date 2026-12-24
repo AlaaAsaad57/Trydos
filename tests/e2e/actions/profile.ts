@@ -14,9 +14,9 @@
 // boolean. The one exception is `readName`, which a spec needs so it can put the
 // original back afterwards — it is held in a variable and never asserted on.
 
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
-import { profile } from "../selectors";
+import { auth, profile } from "../selectors";
 import { chooseRegionIfAsked, localePrefix } from "./nav";
 import { openPage } from "../harness/pageOpen";
 import { waitForRenewalSettled } from "../harness/renewalGate";
@@ -119,62 +119,158 @@ const waitForPageQuiet = async (
   }
 };
 
-/** Open the settings page, where the shopper's card sits.
+/** Open the shopper's profile page (`/settings`), where their card sits.
  *
- *  Waits for the country control, which the page renders whoever is looking, so
- *  a card read straight after this is reading a settled page rather than one
- *  still streaming. Without the wait an absent card cannot be told apart from a
- *  card that has not arrived yet. */
+ *  The app serves this page to a signed-in shopper only and sends a guest to
+ *  the login, so arriving is already an answer about the session. */
 export const gotoSettings = async (page: Page): Promise<void> => {
   await gotoUnderLocale(page, "/settings");
   await expect(
-    page.getByTestId("country-button"),
-    "the settings page did not render",
+    profile.page(page),
+    "the settings page did not render. The app sends a guest from here to the login, so this also means it holds no signed-in shopper",
   ).toBeVisible();
 };
 
-/** Open the personal-info form. */
+/** How long the shopper's own data may take to fill a screen that is drawn. */
+const FILLED_MS = 15_000;
+
+/** Give a field time to be filled from the account. Never fails: an empty
+ *  field is a real answer, and the caller judges it. */
+const waitUntilFilled = async (field: Locator): Promise<void> => {
+  await expect(field)
+    .not.toHaveValue("", { timeout: FILLED_MS })
+    .catch(() => undefined);
+};
+
+/** Open the personal-info form.
+ *
+ *  Waits for the name to arrive: the screen draws its fields first and fills
+ *  them from the account after. */
 export const gotoPersonalInfo = async (page: Page): Promise<void> => {
   await gotoUnderLocale(page, "/settings/profile/info");
   await expect(
     profile.nameField(page),
     "the personal-info form did not render",
   ).toBeVisible();
+  await waitUntilFilled(profile.nameField(page));
 };
 
-/** What the settings card says about the visitor.
+/** Open the client-information screen, where the account's phone is. */
+export const gotoClientInfo = async (page: Page): Promise<void> => {
+  await gotoUnderLocale(page, "/settings/profile/client-info");
+  await expect(
+    profile.clientInfoScreen(page),
+    "the client-information screen did not render",
+  ).toBeVisible();
+};
+
+/** Make a form screen editable, the way a shopper does: with its Edit button.
  *
- *  Booleans only. `shown` is the whole signal for "the app thinks somebody is
- *  signed in": the card's link is rendered only for a visitor with a usable
- *  phone on record. */
+ *  Every form opens to read, with its fields read-only. Pressed more than
+ *  once, because a press before the page is ready does nothing. */
+const startEditing = async (
+  screen: Locator,
+  field: Locator,
+  what: string,
+): Promise<void> => {
+  const readOnly = async (): Promise<boolean> =>
+    (await field.getAttribute("readonly")) !== null;
+
+  for (let press = 0; press < 3 && (await readOnly()); press += 1) {
+    await profile.editButton(screen).click();
+    await expect(field)
+      .toBeEditable({ timeout: 3_000 })
+      .catch(() => undefined);
+  }
+  await expect(
+    field,
+    `Edit was pressed three times and ${what} stayed read-only`,
+  ).toBeEditable({ timeout: 3_000 });
+};
+
+const editPersonalInfo = (page: Page): Promise<void> =>
+  startEditing(
+    profile.infoScreen(page),
+    profile.nameField(page),
+    "the personal-info form",
+  );
+
+const editSize = (page: Page): Promise<void> =>
+  startEditing(
+    profile.sizeScreen(page),
+    profile.heightField(page),
+    "the size form",
+  );
+
+/** What the profile page says about the visitor. Booleans only. */
 export const readProfileCard = async (
   page: Page,
-): Promise<{ shown: boolean; verified: boolean; unverified: boolean }> => ({
+): Promise<{ shown: boolean; unverified: boolean }> => ({
   shown: await profile.card(page).isVisible(),
-  verified: await profile.verifiedMark(page).isVisible(),
-  unverified: await profile.unverifiedMark(page).isVisible(),
+  // Waited for: until the account's data arrives, the page treats everybody as
+  // unverified. Counted, not "visible": the card sits in a slider.
+  unverified: await expect(profile.unverifiedMark(page))
+    .toHaveCount(0, { timeout: FILLED_MS })
+    .then(() => false)
+    .catch(() => true),
 });
 
-/** Does the card show the name the app itself holds for this account?
+/** Press the photo on the card, and say whether the picture screen opened.
+ *
+ *  Pressed more than once, because a press before the page is ready does
+ *  nothing. */
+export const openPictureFromCard = async (page: Page): Promise<boolean> => {
+  const arrived = profile.changePhotoMenu(page);
+  for (let press = 0; press < 3 && !(await arrived.isVisible()); press += 1) {
+    await profile
+      .photoOnCard(page)
+      .click({ timeout: 10_000 })
+      .catch(() => undefined);
+    await arrived
+      .waitFor({ state: "visible", timeout: 10_000 })
+      .catch(() => undefined);
+  }
+  return await arrived.isVisible();
+};
+
+/** Does the client-information screen mark the account as verified?
+ *
+ *  Its value is empty for an account with no usable phone. The word is
+ *  translated, so only "there is a word" is asked. */
+export const accountIsMarkedVerified = async (page: Page): Promise<boolean> =>
+  await expect(profile.verifiedMark(page))
+    .not.toBeEmpty({ timeout: FILLED_MS })
+    .then(() => true)
+    .catch(() => false);
+
+/** Does the page show the name the app itself holds for this account?
  *
  *  Both values are read and compared **in the browser**, so neither reaches
  *  Node and neither can be printed. An empty stored name answers `false` rather
- *  than matching an empty card, because "both are blank" is not a match worth
- *  passing on. */
+ *  than matching an empty card. Asked again for a while, because the page draws
+ *  first and fills the card after. */
 export const cardShowsAccountName = async (page: Page): Promise<boolean> =>
-  page.evaluate(async () => {
-    const stored = await fetch("/api/auth/me", {
-      method: "POST",
-      credentials: "include",
-    })
-      .then((response) => response.json())
-      .then((body) => String(body?.user?.name ?? "").trim())
-      .catch(() => "");
+  await expect
+    .poll(
+      () =>
+        page.evaluate(async () => {
+          const stored = await fetch("/api/auth/me", {
+            method: "POST",
+            credentials: "include",
+          })
+            .then((response) => response.json())
+            .then((body) => String(body?.user?.name ?? "").trim())
+            .catch(() => "");
 
-    if (!stored) return false;
+          if (!stored) return false;
 
-    return (document.body.innerText ?? "").includes(stored);
-  });
+          return (document.body.innerText ?? "").includes(stored);
+        }),
+      { timeout: FILLED_MS, intervals: [500, 2_000, 4_000] },
+    )
+    .toBe(true)
+    .then(() => true)
+    .catch(() => false);
 
 /** The name currently in the form.
  *
@@ -189,15 +285,17 @@ export const nameFieldIs = async (
   options: { name: string },
 ): Promise<boolean> => (await readName(page)) === options.name;
 
-/** Is the phone field filled with the account's own number?
+/** Does the client-information screen show the account's own number?
  *
  *  Compared in the browser against what the app holds, so the number never
- *  reaches Node. Digits only on both sides: the field renders the number
- *  without its "+", and the stored copy carries one. */
-export const phoneFieldMatchesAccount = async (
-  page: Page,
-): Promise<boolean> =>
-  page.evaluate(async () => {
+ *  reaches Node. Digits only on both sides: the screen draws the number with
+ *  spaces in it. */
+export const shownPhoneMatchesAccount = async (page: Page): Promise<boolean> => {
+  await expect(profile.accountPhone(page))
+    .not.toBeEmpty({ timeout: FILLED_MS })
+    .catch(() => undefined);
+
+  return page.evaluate(async () => {
     const digits = (value: unknown) => String(value ?? "").replace(/\D/g, "");
 
     const stored = await fetch("/api/auth/me", {
@@ -210,49 +308,21 @@ export const phoneFieldMatchesAccount = async (
 
     if (!stored) return false;
 
-    const field = document.querySelector<HTMLInputElement>(
-      '[data-pw="personal-info-phone-number-input"]',
-    );
-    return digits(field?.value) === stored;
+    const shown = document.querySelector('[data-pw="demo-client-info-phone"]');
+    return digits(shown?.textContent) === stored;
   });
+};
 
-/** The English validation messages the form can put on screen.
- *
- *  Matched by text, which is normally forbidden in this suite — but these four
- *  strings **are** the thing being reported, there is no marker on them, and
- *  every spec that reaches this form has pinned the language to English. If a
- *  marker is ever added to the app, use it instead.
- *
- *  Written as the screen shows them, not as the translation keys: in English
- *  `translateFunction` passes the key through `titleCaseWords`
- *  (`utils/titleCase.ts`), so "Full name is required" is drawn as "Full Name Is
- *  Required". A string in the old casing is never on screen, so this reader
- *  would answer `null` for a form that did refuse — and a spec that expects
- *  `null` would pass for the wrong reason. */
-const VALIDATION_MESSAGES = [
-  "Full Name Is Required",
-  "Name Should Be Atleast 8 Characters",
-  "Phone Number Is Required",
-  "Please Enter A Valid Phone Number",
-  "Please Enter A Valid Email Address",
-  "Please Select Your Gender",
-] as const;
-
-/** Whichever validation message the form is showing, or `null`.
+/** What the form says under the field it refused, or `null`.
  *
  *  A save that never reaches a backend is nearly always one of these, and
  *  saying which one turns "nothing was sent" into a finished answer. */
 export const visibleValidationMessage = async (
   page: Page,
 ): Promise<string | null> => {
-  for (const message of VALIDATION_MESSAGES) {
-    // `.first()`: `isVisible()` is strict and throws when a locator matches
-    // more than one node, which would turn "say which message" into a crash.
-    if (await page.getByText(message, { exact: true }).first().isVisible()) {
-      return message;
-    }
-  }
-  return null;
+  const error = profile.fieldErrors(page).first();
+  if (!(await error.isVisible())) return null;
+  return (await error.textContent())?.trim() || null;
 };
 
 /** Put a name in the form. Does not save. */
@@ -260,8 +330,8 @@ export const typeName = async (
   page: Page,
   options: { name: string },
 ): Promise<void> => {
+  await editPersonalInfo(page);
   const field = profile.nameField(page);
-  await expect(field, "the name field is not editable").toBeEditable();
   await field.fill(options.name);
   await expect(
     field,
@@ -269,43 +339,75 @@ export const typeName = async (
   ).toHaveValue(options.name);
 };
 
-/** Press Save and wait for the form's own signal that it went through.
- *
- *  On success `PersonalInfoForm` sends the browser to the profile card page, so
- *  landing there is the app saying it saved — not a guess, and not a timer.
- *
- *  Returns an outcome rather than asserting, because "the form refused it" is a
- *  real answer a spec may want to make its own judgement about (rule 5 in
+/** What a save came to. An outcome and not an assertion, because "the form
+ *  refused it" is a real answer a spec may want to judge itself (rule 5 in
  *  `nav.ts`). */
 export type SaveOutcome = {
   saved: boolean;
-  /** The validation message that stopped it, when one did. */
+  /** What the screen said when it refused, when it said something. */
   refusedWith: string | null;
 };
 
+/** How long a refusal's messages get to reach the screen before a caller
+ *  counts them. */
+const REFUSAL_SETTLE_MS = 1_000;
+
+/** Press a form's Save and wait for the form's own signal that it went through.
+ *
+ *  **The new screens do not leave after a save.** They stay, and their fields
+ *  become read-only again. That happens only after every backend took the
+ *  change, so it is the app saying it saved.
+ *
+ *  A refused save keeps the form open. Its Save goes away while the save is
+ *  sent and comes back after a refusal, so "gone, then back" is a refusal and
+ *  there is no need to wait out the whole time. */
+const pressSaveAndJudge = async (
+  page: Page,
+  options: {
+    button: Locator;
+    field: Locator;
+    said: () => Promise<string | null>;
+    timeoutMs?: number;
+  },
+): Promise<SaveOutcome> => {
+  const { button, field, said } = options;
+  await expect(
+    button,
+    "there is no Save control on the form. It is drawn only while something is changed",
+  ).toBeVisible();
+  await button.click();
+
+  const deadline = Date.now() + (options.timeoutMs ?? 45_000);
+  let sending = false;
+  while (Date.now() < deadline) {
+    if ((await field.getAttribute("readonly")) !== null) {
+      return { saved: true, refusedWith: null };
+    }
+    const message = await said();
+    if (message !== null) return { saved: false, refusedWith: message };
+
+    const offered = await button.isVisible();
+    if (!offered) sending = true;
+    else if (sending) {
+      await page.waitForTimeout(REFUSAL_SETTLE_MS);
+      return { saved: false, refusedWith: await said() };
+    }
+    await page.waitForTimeout(200);
+  }
+  return { saved: false, refusedWith: await said() };
+};
+
+/** Save the personal-info form. */
 export const attemptSave = async (
   page: Page,
   options: { timeoutMs?: number } = {},
-): Promise<SaveOutcome> => {
-  const button = profile.saveButton(page);
-  await expect(button, "there is no Save control on the form").toBeVisible();
-  await button.click();
-
-  const saved = await page
-    // Anchored, and it must NOT match "/settings/profile/info" — the form's
-    // own address. A looser pattern would report every refused save as saved.
-    .waitForURL(/\/settings\/profile\/?(\?.*)?$/, {
-      timeout: options.timeoutMs ?? 45_000,
-      waitUntil: "domcontentloaded",
-    })
-    .then(() => true)
-    .catch(() => false);
-
-  return {
-    saved,
-    refusedWith: saved ? null : await visibleValidationMessage(page),
-  };
-};
+): Promise<SaveOutcome> =>
+  pressSaveAndJudge(page, {
+    button: profile.saveButton(page),
+    field: profile.nameField(page),
+    said: () => visibleValidationMessage(page),
+    timeoutMs: options.timeoutMs,
+  });
 
 /** Is a gender set on the account?
  *
@@ -330,14 +432,12 @@ export const hasGenderSet = async (page: Page): Promise<boolean> =>
  *  save until one is set. A position and not a label: the labels are
  *  translated, the order is not. */
 export const readGender = async (page: Page): Promise<number> => {
-  const choices = profile.genderChoices(page);
-  const count = await choices.count();
-
-  for (let index = 0; index < count; index += 1) {
-    const marker = await choices.nth(index).getAttribute("data-pw");
-    if (marker === "active-gender-input") return index;
-  }
-  return -1;
+  const pressed = await profile
+    .genderChoices(page)
+    .evaluateAll((all) =>
+      all.map((choice) => choice.getAttribute("aria-pressed")),
+    );
+  return pressed.indexOf("true");
 };
 
 /** Choose a gender by position. Does not save. */
@@ -345,6 +445,7 @@ export const chooseGender = async (
   page: Page,
   options: { index: number },
 ): Promise<void> => {
+  await editPersonalInfo(page);
   await profile.genderChoices(page).nth(options.index).click();
 
   await expect
@@ -366,8 +467,8 @@ export const typeEmail = async (
   page: Page,
   options: { email: string },
 ): Promise<void> => {
+  await editPersonalInfo(page);
   const field = profile.emailField(page);
-  await expect(field, "the e-mail field is not editable").toBeEditable();
   await field.fill(options.email);
   await expect(
     field,
@@ -375,57 +476,21 @@ export const typeEmail = async (
   ).toHaveValue(options.email);
 };
 
-/** The alternative phone, digits only.
- *
- *  Digits because the field strips and reformats what is typed — comparing the
- *  raw strings would report a difference the shopper never made. */
-export const readAlternativePhone = async (page: Page): Promise<string> =>
-  (await profile.alternativePhoneField(page).inputValue()).replace(/\D/g, "");
-
-export const typeAlternativePhone = async (
-  page: Page,
-  options: { phone: string },
-): Promise<void> => {
-  const field = profile.alternativePhoneField(page);
-  await expect(field, "the alternative phone field is not editable").toBeEditable();
-  await field.fill(options.phone);
+/** Ask to change the account's number, and reach the screen that takes the new
+ *  one. The number is changed on the client-information screen, through the
+ *  sign-in's own phone screens. */
+export const openPhoneChange = async (page: Page): Promise<void> => {
+  // Before the account's data arrives, the button only says "sign in first".
+  await expect(
+    profile.accountPhone(page),
+    "the client-information screen never showed the account's phone, so its number cannot be changed from here",
+  ).not.toBeEmpty({ timeout: FILLED_MS });
+  await profile.changePhoneButton(page).click();
+  await expect(
+    auth.phoneInput(page),
+    "pressing Change my Phone Number did not open the screen that takes the new number",
+  ).toBeVisible();
 };
-
-/** Put a number in the main phone field, the way a shopper would.
- *
- *  **Not `fill()`.** That field is controlled by `usePhoneInput`, whose setter
- *  constrains what it accepts by the country's own length rules — so a value
- *  pasted in one go can be rejected outright, leaving the field on its previous
- *  number and the form correctly concluding nothing was edited. Typing it
- *  character by character is what a shopper does and what the hook expects.
- *
- *  Answers whether the field ended up holding what was asked for, so a caller
- *  can tell "the field would not take it" from "the app ignored the change". */
-export const typePhone = async (
-  page: Page,
-  options: { phone: string },
-): Promise<boolean> => {
-  const field = profile.phoneField(page);
-  await expect(field, "the phone field is not editable").toBeEditable();
-
-  await field.click();
-  await field.press("ControlOrMeta+a");
-  await field.press("Backspace");
-  await field.pressSequentially(options.phone.replace(/^\+/, ""), { delay: 30 });
-  await field.blur();
-
-  const digits = (value: string) => value.replace(/\D/g, "");
-  return digits(await field.inputValue()).endsWith(
-    digits(options.phone).slice(-6),
-  );
-};
-
-/** Is the alternative phone this exact number? Digits on both sides. */
-export const alternativePhoneIs = async (
-  page: Page,
-  options: { phone: string },
-): Promise<boolean> =>
-  (await readAlternativePhone(page)) === options.phone.replace(/\D/g, "");
 
 // ---------------------------------------------------------------------------
 // The size screen
@@ -440,6 +505,7 @@ export const gotoSize = async (page: Page): Promise<void> => {
     profile.heightField(page),
     "the size form did not render",
   ).toBeVisible();
+  await waitUntilFilled(profile.heightField(page));
 };
 
 /** Height and weight as the form holds them, digits only.
@@ -457,6 +523,7 @@ export const typeSize = async (
   page: Page,
   options: { height: string; weight: string },
 ): Promise<void> => {
+  await editSize(page);
   await profile.heightField(page).fill(options.height);
   await profile.weightField(page).fill(options.weight);
 };
@@ -469,53 +536,25 @@ export const sizeIs = async (
   return current.height === options.height && current.weight === options.weight;
 };
 
-/** The size screen's own validation messages, for the same reason as the
- *  personal-info ones above: they are what is being reported and carry no
- *  marker. Title-cased as the screen draws them, the same as above; the units
- *  "cm" and "kg" stay small (`titleCaseWords` leaves them). */
-const SIZE_VALIDATION_MESSAGES = [
-  "Height Is Required",
-  "Height Must Be Between 110 And 250 cm",
-  "Weight Is Required",
-  "Weight Must Be Between 40 And 180 kg",
-] as const;
-
-export const visibleSizeValidationMessage = async (
-  page: Page,
-): Promise<string | null> => {
-  for (const message of SIZE_VALIDATION_MESSAGES) {
-    if (await page.getByText(message, { exact: true }).first().isVisible()) {
-      return message;
-    }
-  }
-  return null;
+/** What the screen's own small message says, or `null`. It goes by itself after
+ *  about two seconds, so it is read **while** a save is waited for. */
+const toastMessage = async (page: Page): Promise<string | null> => {
+  const toast = profile.toast(page).first();
+  if (!(await toast.isVisible().catch(() => false))) return null;
+  return (await toast.textContent().catch(() => null))?.trim() || null;
 };
 
-/** Press Save on the size screen and wait for its own signal.
- *
- *  Same signal as the personal-info form: on success it sends the browser to
- *  the profile card page. */
+/** Save the size form. It says why it refuses in a small message. */
 export const attemptSizeSave = async (
   page: Page,
   options: { timeoutMs?: number } = {},
-): Promise<SaveOutcome> => {
-  const button = profile.sizeSaveButton(page);
-  await expect(button, "there is no Save control on the size form").toBeVisible();
-  await button.click();
-
-  const saved = await page
-    .waitForURL(/\/settings\/profile\/?(\?.*)?$/, {
-      timeout: options.timeoutMs ?? 45_000,
-      waitUntil: "domcontentloaded",
-    })
-    .then(() => true)
-    .catch(() => false);
-
-  return {
-    saved,
-    refusedWith: saved ? null : await visibleSizeValidationMessage(page),
-  };
-};
+): Promise<SaveOutcome> =>
+  pressSaveAndJudge(page, {
+    button: profile.sizeSaveButton(page),
+    field: profile.heightField(page),
+    said: () => toastMessage(page),
+    timeoutMs: options.timeoutMs,
+  });
 
 // ---------------------------------------------------------------------------
 // The picture screen
@@ -529,13 +568,21 @@ export const attemptSizeSave = async (
 /** Open the picture screen. */
 export const gotoPicture = async (page: Page): Promise<void> => {
   await gotoUnderLocale(page, "/settings/profile/picture");
-  // The photo menu, not the Save control: Save is a span the back bar fills only
-  // once there is a change to save, so it is hidden on arrival and waiting for it
-  // reports "the screen did not render" about a screen that rendered perfectly.
+  // "Choose", not Save: Save is drawn only while a chosen picture waits.
   await expect(
     profile.changePhotoMenu(page),
     "the picture screen did not render",
   ).toBeVisible();
+
+  // The screen opens empty and shows the account's picture once the account's
+  // data arrives. So when the app holds one, give the screen time to show it.
+  // Never fails here: `hasPicture` is the answer.
+  if ((await storedPictureFile(page)) !== null) {
+    await profile
+      .removePictureButton(page)
+      .waitFor({ state: "visible", timeout: FILLED_MS })
+      .catch(() => undefined);
+  }
 };
 
 /** Does the account have a picture, as this screen understands it? */
@@ -572,116 +619,87 @@ export const storedPictureFile = async (page: Page): Promise<string | null> =>
     return file === "" ? null : file;
   });
 
+/** The picture the profile cases upload: a grey 64x64 PNG, made here rather than
+ *  kept as a fixture file. Not 1x1: the screen cuts the picture to the shape of
+ *  its box, and one pixel leaves nothing to cut. The name is marked, so an
+ *  orphan left on the media store by a dead run can be recognised. */
+export const PROBE_PICTURE = {
+  name: "trydos-e2e-probe-picture.png",
+  mimeType: "image/png",
+  buffer: Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAAAAACPAi4CAAAAKklEQVR42u3MQREAAAwCIIvav4Yh9ttBANKjCAQCgUAgEAgEAoFAIPgeDNTE0Ez2t9s6AAAAAElFTkSuQmCC",
+    "base64",
+  ),
+};
+
 /** Choose a picture from the device.
  *
- *  The input is hidden on purpose — the screen drives it from its own menu — so
- *  this sets it directly rather than clicking through the menu. What is under
- *  test is the upload, not the menu. */
+ *  The input is hidden on purpose, so this sets it directly rather than opening
+ *  the computer's own file window. What is under test is the upload. */
 export const choosePicture = async (
   page: Page,
   file: { name: string; mimeType: string; buffer: Buffer },
 ): Promise<void> => {
   await profile.pictureFilePicker(page).setInputFiles(file);
   await expect(
-    profile.removePictureButton(page),
+    profile.pictureSaveButton(page),
     "the screen did not take the chosen picture",
   ).toBeVisible();
 };
 
-/** Ask the screen to remove the picture it is holding. */
-export const clearChosenPicture = async (page: Page): Promise<void> => {
-  await profile.removePictureButton(page).click();
+/** What the app's notification strip says, or `null`. */
+const noticeMessage = async (page: Page): Promise<string | null> => {
+  const strip = page.getByTestId("notification-text").first();
+  if (!(await strip.isVisible().catch(() => false))) return null;
+  return (await strip.textContent().catch(() => null))?.trim() || null;
 };
 
-/** Save whatever the picture screen is holding, and say whether it landed.
+/** Save the chosen picture, and say whether it landed.
  *
- *  A saved picture navigates back to the profile screen — the same signal the
- *  other forms use. A refusal leaves the screen where it is and shows a message,
- *  which is what `AC-3` reads. */
+ *  A saved picture stays on the screen and gets a Remove control: the account
+ *  has it now. A refusal goes back to the preview and says so in a small
+ *  message that lasts about two seconds, so both are watched together and the
+ *  first one is the answer. */
 export const attemptPictureSave = async (
   page: Page,
   options: { timeoutMs?: number } = {},
 ): Promise<SaveOutcome> => {
   const button = profile.pictureSaveButton(page);
   await expect(button, "there is no Save control on the picture screen").toBeVisible();
-
-  const timeout = options.timeoutMs ?? 45_000;
-
-  // Watched **while** the save runs, not after it.
-  //
-  // The refusal is a notification, and the strip dismisses itself after about
-  // five seconds. Reading it once the navigation wait had already timed out
-  // found nothing every time and reported "the shopper was not told" about a
-  // screen that had told them and moved on.
-  const refusal = page
-    .getByText("File Upload Failed.", { exact: true })
-    .first()
-    .waitFor({ state: "visible", timeout })
-    .then(() => "File Upload Failed." as const)
-    .catch(() => null);
-
-  const navigation = page
-    .waitForURL(/\/settings\/profile\/?(\?.*)?$/, {
-      timeout,
-      waitUntil: "domcontentloaded",
-    })
-    .then(() => true)
-    .catch(() => false);
-
+  await expect(
+    button,
+    "the chosen picture was never ready to be cut, so Save stayed off",
+  ).not.toHaveAttribute("aria-disabled", "true", { timeout: FILLED_MS });
   await button.click();
 
-  // **The first of the two to happen is the answer.** This used to wait for
-  // both, so every save that worked still sat out the refusal watch's whole
-  // 45 seconds. `PROF-05` saves twice, which cost it 90 of its 180 seconds
-  // with nothing wrong. CI run 36416474747 then ran out of time there, and the
-  // three cases after it opened a session that was never handed on.
-  const first = await Promise.race([
-    navigation.then((landed) => (landed ? ("saved" as const) : null)),
-    refusal,
-  ]);
-  if (first === "saved") return { saved: true, refusedWith: null };
-  if (first !== null) return { saved: false, refusedWith: first };
-
-  // Neither happened in time. Both watches share one deadline, so the other
-  // one ends now too.
-  const [saved, refusedWith] = await Promise.all([navigation, refusal]);
-
-  return {
-    saved,
-    refusedWith: saved ? null : (refusedWith ?? (await pictureRefusalMessage(page))),
-  };
+  const deadline = Date.now() + (options.timeoutMs ?? 45_000);
+  while (Date.now() < deadline) {
+    if (await profile.removePictureButton(page).isVisible()) {
+      return { saved: true, refusedWith: null };
+    }
+    const refusedWith = await toastMessage(page);
+    if (refusedWith !== null) return { saved: false, refusedWith };
+    await page.waitForTimeout(200);
+  }
+  return { saved: false, refusedWith: await noticeMessage(page) };
 };
 
-/** What the picture screen says when it refuses.
+/** Remove the account's picture, and say whether it landed.
  *
- *  **Not** `visibleValidationMessage`: that reads the personal-info form's own
- *  six strings, and a refused upload is not one of them — the screen reports it
- *  through the app's notification strip instead. Reading the wrong one made this
- *  answer `null` for a screen that had said exactly what happened.
- *
- *  Matched by text for the same reason the form's messages are: the string *is*
- *  the thing being reported, there is no marker on it, and every spec that
- *  reaches here has pinned the language to English. The key is "File upload
- *  failed." (`components/settings/UploadProfilePhoto.tsx`); English shows it
- *  title-cased by `titleCaseWords`, so the screen says "File Upload Failed.". */
-const pictureRefusalMessage = async (page: Page): Promise<string | null> => {
-  const failed = page.getByText("File Upload Failed.", { exact: true }).first();
-  if (await failed.isVisible().catch(() => false)) return "File Upload Failed.";
-
-  // Anything else the notification strip is showing, so a refusal nobody
-  // anticipated still comes back as words rather than as `null`.
-  const strip = page.getByTestId("notification-text").first();
-  if (await strip.isVisible().catch(() => false)) {
-    return (await strip.textContent())?.trim() || null;
-  }
-  return visibleValidationMessage(page);
+ *  Remove saves at once, with no Save after it. The control goes away only
+ *  when every backend took the change. */
+export const attemptPictureRemoval = async (page: Page): Promise<SaveOutcome> => {
+  const button = profile.removePictureButton(page);
+  await button.click();
+  const saved = await button
+    .waitFor({ state: "hidden", timeout: 45_000 })
+    .then(() => true)
+    .catch(() => false);
+  return { saved, refusedWith: saved ? null : await noticeMessage(page) };
 };
 
 // ---------------------------------------------------------------------------
 // The address screen
-//
-// Three markers here are misspelled in the markup and are matched as they are —
-// see `selectors.ts`.
 
 /** Open the address screen. */
 export const gotoAddresses = async (page: Page): Promise<void> => {
@@ -690,6 +708,12 @@ export const gotoAddresses = async (page: Page): Promise<void> => {
     profile.addAddressButton(page),
     "the address screen did not render",
   ).toBeVisible();
+  // The screen is drawn before the core backend has answered with the list, and
+  // a list counted before that is always empty.
+  await expect(
+    profile.addressCards(page).first().or(profile.noAddresses(page)),
+    "the core backend's address list never reached the screen: it shows neither an address nor its empty state",
+  ).toBeVisible({ timeout: 45_000 });
 };
 
 /** How many addresses the account lists. A count, used only to compare a
@@ -737,107 +761,114 @@ export const watchNotifications = async (
     );
 };
 
+/** Is the page on the checkout? The address form is there too, in a sheet. */
+const onCheckout = (page: Page): boolean =>
+  /\/cart\/checkout\/?$/.test(new URL(page.url()).pathname);
+
+/** Open the empty address form from the page the shopper is on, and return
+ *  that form with its own Save.
+ *
+ *  The settings and the checkout draw the same fields in two frames: a screen
+ *  of its own, and a sheet over the checkout. */
+const openAddressForm = async (
+  page: Page,
+): Promise<{ form: Locator; save: Locator }> => {
+  if (!onCheckout(page)) {
+    const form = profile.addressForm(page);
+    await profile.addAddressButton(page).click();
+    await expect(form, "the add-address form did not open").toBeVisible();
+    return { form, save: profile.saveAddressButton(page) };
+  }
+
+  const sheet = profile.checkoutAddressSheet(page);
+  if (!(await sheet.isVisible())) {
+    await profile.checkoutOpenAddresses(page).click();
+    await expect(
+      sheet,
+      "the checkout's address box was pressed and its address sheet did not open",
+    ).toBeVisible();
+  }
+  await profile.checkoutAddAddress(page).click();
+  const form = profile.checkoutAddressForm(page);
+  await expect(
+    form,
+    "Add Shipping Address in the checkout's sheet did not open the form",
+  ).toBeVisible();
+  return { form, save: profile.checkoutSaveAddressButton(page) };
+};
+
+/** Pick a region: the first province offered, then the first place in it.
+ *
+ *  Answers `false` when no row is ever offered. The rows come from the
+ *  backends: the provinces from core, the places from the search. */
+const chooseFirstRegion = async (page: Page): Promise<boolean> => {
+  await profile.selectRegionButton(page).click();
+
+  const offered = (row: Locator): Promise<boolean> =>
+    row
+      .waitFor({ state: "visible", timeout: 20_000 })
+      .then(() => true)
+      .catch(() => false);
+
+  const province = profile.provinceChoices(page).first();
+  if (!(await offered(province))) return false;
+  await province.click();
+
+  const place = profile.regionChoices(page).first();
+  if (!(await offered(place))) return false;
+  await place.click();
+
+  return await profile
+    .regionPicker(page)
+    .waitFor({ state: "hidden", timeout: 20_000 })
+    .then(() => true)
+    .catch(() => false);
+};
+
 /** Add an address, filling everything the form insists on.
  *
- *  Four things are required before it will save, and three of them are easy to
- *  miss because the form shows no complaint — it simply does nothing:
- *  a **region**, the address line, the detail line, and a contact name and
- *  phone. The region is the one that is not a text field: it comes from a picker,
- *  and without it the save is a no-op that looks exactly like a click that
- *  worked.
+ *  Works on the settings' address list and on the checkout: each opens the
+ *  same fields its own way and saves with its own button.
  *
- *  Answers whether the form accepted it, so a caller can tell "the form would
- *  not take it" from "the backend refused it". */
+ *  The form's Save stays off until it has a **region**, the detail line, the
+ *  title, and a contact name and phone. The region is the one that is not a
+ *  text field: it comes from a picker.
+ *
+ *  Answers whether a region could be chosen, so a caller can tell "the form
+ *  would not take it" from "the backend refused it". */
 export const addAddress = async (
   page: Page,
   options: { address: string; detail: string; recipient: string; phone: string },
 ): Promise<boolean> => {
-  await profile.addAddressButton(page).click();
-  await expect(
-    profile.addressForm(page),
-    "the add-address form did not open",
-  ).toBeVisible();
+  const { form, save } = await openAddressForm(page);
 
   // Region first: the picker covers the form's Save while it is open.
-  //
-  // It is a hierarchy — country, province, town, suburb. A province row drills
-  // one level deeper and leaves the picker open; only a leaf row sets the
-  // region and closes it. The two carry different markers, so this takes the
-  // province while one is offered and the leaf when one is.
-  //
-  // On the checkout the form sits on a slide (`OrdersPage.tsx`, `SlideWidget`).
-  // Run 36586083936 found the button drawn but off the screen for 20 s, and a
-  // bare click timeout said only "outside of the viewport". This names it.
-  await expect(
-    profile.selectRegionButton(page),
-    "the add-address form opened, but its region button never came onto the screen — on the checkout that means the form's slide did not finish moving in",
-  ).toBeInViewport({ timeout: 20_000 });
-  await profile.selectRegionButton(page).click();
-
-  for (let level = 0; level < 6; level += 1) {
-    const leaf = profile.regionChoices(page).first();
-    const province = profile.provinceChoices(page).first();
-
-    // The picker draws one kind or the other, never both, so wait for whichever
-    // this level offers rather than timing out on the kind that is not coming.
-    //
-    // `waitFor`, not `isVisible` — `isVisible` ignores its timeout and answers
-    // straight away, so it reports "no rows" for rows that simply have not been
-    // drawn yet.
-    const offered = await leaf
-      .or(province)
-      .waitFor({ state: "visible", timeout: 20_000 })
-      .then(() => true)
-      .catch(() => false);
-    if (!offered) {
-      // Nothing left to choose, and the picker will not close on its own.
-      return false;
-    }
-
-    if (await leaf.isVisible().catch(() => false)) {
-      await leaf.click();
-      break;
-    }
-    await province.click();
-  }
-
-  await profile
-    .regionPicker(page)
-    .waitFor({ state: "hidden", timeout: 20_000 })
-    .catch(() => {});
-
-  if (await profile.regionPicker(page).isVisible().catch(() => false)) {
-    // Still open after six levels: say so rather than failing later on a Save
-    // the picker is covering.
-    return false;
-  }
-
-  await expect(
-    profile.addressForm(page),
-    "the form did not come back after a region was chosen",
-  ).toBeVisible({ timeout: 20_000 });
+  if (!(await chooseFirstRegion(page))) return false;
 
   await profile.addressTitleField(page).fill(options.address);
-  await profile.addressDetailField(page).first().fill(options.detail);
+  await profile.addressDetailField(page).fill(options.detail);
 
   // Contact details are usually seeded from the account; filled only when the
   // form left them empty, so this never overwrites what the account holds.
   const recipient = profile.addressRecipientField(page);
-  if ((await recipient.count()) > 0 && (await recipient.inputValue()) === "") {
+  if ((await recipient.inputValue()) === "") {
     await recipient.fill(options.recipient);
   }
   const phone = profile.addressPhoneField(page);
-  if ((await phone.count()) > 0 && (await phone.inputValue()) === "") {
+  if ((await phone.inputValue()) === "") {
     await phone.fill(options.phone);
   }
 
-  // **Wait for the save to land before handing the page back.** A shopper
-  // waits for the form to finish; the caller's next step is often a
-  // navigation, and a navigation cancels whatever is still in flight. On CI run
-  // 35831625227 the save answered 401 (the 60-second access token had just
-  // run out), and PROF-07 went to the address list before the app could renew
-  // the token and send the save again. The address was never added, and the
-  // case reported "the address list did not grow".
+  await expect(
+    save,
+    "every field of the address form is filled and its Save is still off",
+  ).not.toHaveAttribute("aria-disabled", "true");
+
+  // **Wait for the save to land before handing the page back.** The caller's
+  // next step is often a navigation, and a navigation cancels whatever is
+  // still in flight. On CI run 35831625227 the save answered 401 (the
+  // 60-second access token had just run out), and PROF-07 left before the app
+  // could renew the token and send the save again.
   //
   // Judged on the first answer that is **not** a 401: a 401 here is the first
   // half of the app's own renewal, not a refusal.
@@ -845,7 +876,7 @@ export const addAddress = async (
     endpoint: "/customer/address/add",
     backend: "the core backend",
   });
-  await profile.saveAddressButton(page).click();
+  await save.click();
   const outcome = await saved;
   expect(
     outcome.refusedByProxy,
@@ -855,50 +886,54 @@ export const addAddress = async (
     outcome.status < 400,
     `saving the address did not land: ${outcome.said}`,
   ).toBe(true);
+
+  // The form closes by itself once the address is stored.
+  await expect(
+    form,
+    "the core backend stored the address and the form stayed open",
+  ).toBeHidden({ timeout: 20_000 });
   return true;
 };
 
 /** Remove every address carrying this text. Answers whether none is left.
  *
  *  **Every** copy, not the first: a run that failed to clean up leaves one
- *  behind, and the next run adds another. Removing them all means one green run
- *  also clears whatever earlier runs stranded on the shared account.
+ *  behind. Removing them all means one green run also clears whatever earlier
+ *  runs left on the shared account.
  *
- *  Deleting is two steps — the icon opens a confirmation, and missing the second
- *  step leaves the address exactly where it was while looking like a click that
- *  worked. */
+ *  Deleting is two steps: the icon opens a question, and only its answer
+ *  deletes. The card then goes at once, before the backend answered, so each
+ *  delete is judged on the core backend's answer and not on the card. */
 export const removeAddress = async (
   page: Page,
   text: string,
 ): Promise<boolean> => {
+  const cards = profile.addressCards(page).filter({ hasText: text });
+
   for (let attempt = 0; attempt < 5; attempt += 1) {
-    const card = profile.addressCards(page).filter({ hasText: text }).first();
-    if ((await card.count()) === 0) return true;
+    const before = await cards.count();
+    if (before === 0) return true;
 
-    await card.getByTestId("Delete-Address-Icon").click();
-
+    await profile.deleteAddressIcon(cards.first()).click();
     const confirm = profile.confirmDeleteAddress(page);
-    if (!(await confirm.isVisible({ timeout: 10_000 }).catch(() => false))) {
-      return false;
-    }
-    await confirm.click();
-
-    // The list re-renders after the delete; wait for this copy to go before
-    // looking for the next one.
-    const gone = await page
-      .waitForFunction(
-        (probe) =>
-          document.querySelectorAll('[data-pw="Address"]').length === 0 ||
-          !Array.from(document.querySelectorAll('[data-pw="Address"]')).some(
-            (node) => node.textContent?.includes(probe),
-          ),
-        text,
-        { timeout: 20_000 },
-      )
+    const asked = await confirm
+      .waitFor({ state: "visible", timeout: 10_000 })
       .then(() => true)
       .catch(() => false);
+    if (!asked) return false;
 
-    if (gone) return true;
+    const deleted = watchCommentCall(page, {
+      endpoint: "/customer/address/delete",
+      backend: "the core backend",
+    });
+    await confirm.click();
+    const outcome = await deleted;
+    if (outcome.status < 200 || outcome.status >= 400) return false;
+
+    await expect
+      .poll(() => cards.count(), { timeout: 20_000 })
+      .toBeLessThan(before)
+      .catch(() => undefined);
   }
-  return false;
+  return (await cards.count()) === 0;
 };

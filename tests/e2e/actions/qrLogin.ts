@@ -16,7 +16,7 @@
 // every click goes through `safely`, which throws a **new** error with redacted
 // text. The old error would not do: the reporter prints its stack.
 
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 import { qrLogin, prompt } from "../selectors";
 import { gotoAbout, gotoHome } from "./nav";
@@ -154,7 +154,35 @@ const waitForCode = async (page: Page, calls: QrCallRecorder): Promise<void> => 
     });
 };
 
-/** Open the QR sheet in Settings, and prove core still accepts the session.
+const DEAD_SESSION =
+  "CORE no longer accepts Shopper A's saved session, so this case never reached the QR login";
+
+/** Press "Web" on the shopper's profile page until `opened` is on screen.
+ *
+ *  Pressed more than once: the button does nothing until the page holds the
+ *  shopper's own data, which arrives after the page is drawn. */
+const pressWebOnProfile = async (page: Page, opened: Locator): Promise<void> => {
+  await gotoSettings(page);
+  for (let press = 0; press < 3 && !(await opened.isVisible()); press += 1) {
+    await safely("the Web button on the profile page could not be pressed", () =>
+      qrLogin.openSheet(page).click(),
+    );
+    await opened
+      .waitFor({ state: "visible", timeout: 5_000 })
+      .catch(() => undefined);
+  }
+  if (await opened.isVisible()) return;
+
+  const { phoneVerified } = await signedInSession(page);
+  throw new Error(
+    phoneVerified
+      ? "the Web button on the profile page was pressed three times and opened nothing for a signed-in shopper"
+      : `${DEAD_SESSION}: the app now shows a guest`,
+  );
+};
+
+/** Show the QR code on the shopper's computer, and prove core still accepts the
+ *  session.
  *
  *  The sheet asks core for a code as soon as it opens, so its answer is the
  *  proof. A first 401 is normal: a saved pass is often older than 60 seconds. */
@@ -162,27 +190,7 @@ export const openShopperSheet = async (
   page: Page,
   calls: QrCallRecorder,
 ): Promise<void> => {
-  const dead =
-    "CORE no longer accepts Shopper A's saved session, so this case never reached the QR login";
-
-  await gotoSettings(page);
-  const drawn = await qrLogin
-    .openSheet(page)
-    .waitFor({ state: "visible", timeout: CODE_DRAWN_MS })
-    .then(() => true)
-    .catch(() => false);
-  if (!drawn) {
-    const { phoneVerified } = await signedInSession(page);
-    throw new Error(
-      phoneVerified
-        ? "Settings shows no QR button to a signed-in shopper"
-        : `${dead}: the app now shows a guest`,
-    );
-  }
-
-  await safely("the QR button in Settings could not be pressed", () =>
-    qrLogin.openSheet(page).click(),
-  );
+  await pressWebOnProfile(page, qrLogin.code(page));
 
   const answer = (): number | undefined =>
     calls.statuses("device/create").find((status) => status !== 401);
@@ -192,25 +200,39 @@ export const openShopperSheet = async (
     .catch(() => {
       throw new Error(
         calls.statuses("device/create").length > 0
-          ? `${dead}: it answered 401, also after a renewal`
-          : "Settings never asked CORE for a QR code",
+          ? `${DEAD_SESSION}: it answered 401, also after a renewal`
+          : "the profile page never asked CORE for a QR code",
       );
     });
   expect(
     answer(),
     answer() === 403
-      ? dead
+      ? DEAD_SESSION
       : `CORE did not make a QR code for Shopper A: it answered ${answer()}`,
   ).toBe(200);
 
   await waitForCode(page, calls);
 };
 
-/** Open the phone's camera, and prove that it waits.
+/** Open the camera of the shopper's signed-in phone, and prove that it waits.
+ *
+ *  On a phone, "Web" opens the camera at once, with no code first. So core is
+ *  asked nothing here: the first call that shows it still accepts this session
+ *  is the scan itself, and `expectQuestion` prints that answer. */
+export const openShopperScanner = async (
+  page: Page,
+  calls: QrCallRecorder,
+): Promise<void> => {
+  await pressWebOnProfile(page, qrLogin.scannerClose(page));
+  await expectScannerWaits(page, calls);
+};
+
+/** Open the camera from the login's QR sheet on a guest's phone, and prove that
+ *  it waits.
  *
  *  Nothing is in front of the camera yet, so the scanner must stay open and
  *  report no code. */
-export const openScanner = async (
+export const openGuestScanner = async (
   page: Page,
   calls: QrCallRecorder,
 ): Promise<void> => {

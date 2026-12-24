@@ -64,22 +64,25 @@ export default function CouponCard({
             <Txt size={13} className="min-w-0 truncate">
               {t("Your coupon has been applied")} <span className="font-medium">{applied.code}</span>
             </Txt>
-            <Txt size={13} weight="medium" color={C.blue} className="ms-auto">
+            <Txt size={13} weight="medium" color={C.blue} className="ms-auto" data-pw="demo-checkout-coupon-amount">
               {`- ${applied.amount} ${currency}`}
             </Txt>
           </div>
         ) : (
           <div className="flex items-start">
-            <FieldInput
-              testId="demo-checkout-coupon-code"
-              value={code}
-              onChange={(value) => {
-                setCode(pollinateInput(value));
-                setError("");
-              }}
-              editing={!busy}
-              placeholder={t("Coupon No")}
-            />
+            {/* The input is as wide as its box: this one leaves room for "Apply". */}
+            <div className="grow min-w-0">
+              <FieldInput
+                testId="demo-checkout-coupon-code"
+                value={code}
+                onChange={(value) => {
+                  setCode(pollinateInput(value));
+                  setError("");
+                }}
+                editing={!busy}
+                placeholder={t("Coupon No")}
+              />
+            </div>
             <button
               type="button"
               data-pw="demo-checkout-coupon-apply"

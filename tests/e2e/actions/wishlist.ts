@@ -301,7 +301,7 @@ export const openMoreOptions = async (page: Page): Promise<void> => {
   await trigger.click();
 
   await expect(
-    moreOptions.panel(page),
+    moreOptions.checklistToggle(page),
     "the three-dot panel did not open on the product page",
   ).toBeVisible();
 };
@@ -314,11 +314,9 @@ export const openMoreOptions = async (page: Page): Promise<void> => {
  *  answer is `savedOnBackend`, and the two are asserted separately on purpose. */
 export const checklistToggleSaysSaved = async (
   page: Page,
-): Promise<boolean> => {
-  const classes =
-    (await moreOptions.checklistToggle(page).getAttribute("class")) ?? "";
-  return classes.includes("bg-green-300");
-};
+): Promise<boolean> =>
+  (await moreOptions.checklistToggle(page).getAttribute("aria-current")) ===
+  "true";
 
 /** Press "Add To My Checklist" and wait until the shop has answered.
  *

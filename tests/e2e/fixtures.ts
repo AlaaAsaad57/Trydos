@@ -16,6 +16,7 @@ import { test as base, expect } from "@playwright/test";
 import type { BrowserContext, Page } from "@playwright/test";
 
 import { hasBackends, LIVE_ORIGIN, loadLiveEnv } from "./harness/env";
+import { skipStartFlow } from "./harness/startFlow";
 import { retryUnstableBackendsIfOn } from "./harness/unstableRetry";
 import {
   cancelOrderGroup,
@@ -72,6 +73,7 @@ export const test = base.extend<{ orders: OrderTracker; retryUnstable: void }>({
   // Off by default: any route turns the browser cache off (see that file).
   retryUnstable: [
     async ({ context }, provide) => {
+      await skipStartFlow(context);
       await retryUnstableBackendsIfOn(context);
       await provide();
     },

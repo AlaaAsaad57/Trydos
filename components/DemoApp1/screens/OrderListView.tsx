@@ -275,6 +275,7 @@ function OrderListCard({
       className="relative w-full shrink-0"
       style={{ height: cardH }}
       data-pw={`demo-order-card-${card.id}`}
+      data-status={card.status}
     >
       <DeliveryDot group={card.id} style={{ top: -3, insetInlineEnd: 9 }} />
       {/* Full-bleed 4 px status bar on the screen's left edge (x 0) */}

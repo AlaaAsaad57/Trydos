@@ -27,7 +27,8 @@ import {
   expectQuestion,
   expectSameGuest,
   expectScannerWaits,
-  openScanner,
+  openGuestScanner,
+  openShopperScanner,
   openShopperSheet,
   PHONE_USER_AGENT,
   scanCodeOf,
@@ -99,10 +100,8 @@ const scanComputerWithPhone = async (computer: Page, phone: Page) => {
     arriveAsWaitingGuest(computer));
   await openLoginWidget(computer);
 
-  await test.step("the phone opens its scanner, and the scanner waits", async () => {
-    await openShopperSheet(phone, calls);
-    await openScanner(phone, calls);
-  });
+  await test.step("the phone opens its scanner, and the scanner waits", () =>
+    openShopperScanner(phone, calls));
   await test.step("the computer shows a QR code", () =>
     showLoginCode(computer, calls));
   await test.step("the scanner waits, then reads the code on the other screen", async () => {
@@ -131,7 +130,7 @@ const scanComputerWithGuestPhone = async (computer: Page, phone: Page) => {
     // The phone's own code is drawn first: the "Scan a code" button moves down
     // when it appears.
     await showLoginCode(phone, calls);
-    await openScanner(phone, calls);
+    await openGuestScanner(phone, calls);
   });
   await test.step("the computer shows a QR code", () =>
     openShopperSheet(computer, calls));

@@ -41,6 +41,7 @@ import { test } from "../fixtures";
 import { signedInSession } from "../actions/auth";
 import { watchTheClientStarting } from "./clientStart";
 import { waitForRenewalSettled, watchRenewals } from "./renewalGate";
+import { skipStartFlow } from "./startFlow";
 import { retryUnstableBackendsIfOn } from "./unstableRetry";
 
 /** Where each spec's signed-in session waits between its cases.
@@ -124,6 +125,7 @@ export const newLiveContext = async (
   // exactly the one a navigation would cancel (`harness/renewalGate.ts`).
   watchRenewals(context);
   // Cloudflare 52x from a backend is asked again (`harness/unstableRetry.ts`).
+  await skipStartFlow(context);
   await retryUnstableBackendsIfOn(context);
 
   return context;

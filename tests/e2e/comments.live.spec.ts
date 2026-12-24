@@ -653,12 +653,12 @@ test("CMT-05 both answers reach the shopper, who likes them", async ({
       await productComments.menuButton(card).click();
 
       await expect(
-        productComments.translateItem(card),
+        productComments.translateItem(page),
         "the question's menu did not open, so what it offers cannot be read",
       ).toBeVisible({ timeout: 20_000 });
 
       await expect(
-        productComments.editItem(card),
+        productComments.editItem(page),
         "the shop has answered this question, so the app should no longer offer the shopper an Edit control on it",
       ).toHaveCount(0);
 

@@ -150,7 +150,8 @@ export function toProfileAddress(row: any): ProfileAddress {
     ).toLowerCase(),
     country: text(row?.country ?? row?.Country?.name),
     detail: text(row?.address_detail),
-    recipient: text(form.contact_info?.contact_person_name),
+    // The address list sends it as `name`, the old form as `contact_person_name`.
+    recipient: text(form.contact_info?.contact_person_name || form.contact_info?.name),
     phone: text(form.contact_info?.phone),
     isDefault: Number(row?.is_default) === 1,
     raw: form,

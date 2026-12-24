@@ -240,6 +240,7 @@ export default function ClientInfoScreen() {
           w={HALF}
           label={t("client Verified")}
           value={profile.phoneVerified ? t("Verified") : ""}
+          testId="demo-client-info-verified"
         />
       </div>
       <InfoCard
@@ -249,6 +250,7 @@ export default function ClientInfoScreen() {
         label={t("client Phone Number")}
         value={<bdi dir="ltr">{profile.phone}</bdi>}
         line
+        testId="demo-client-info-phone"
       />
       {/* The backend's reason for a refused number: the red line of the
           Personal Info fields (11 px, 5 under the card, 24 in). */}
@@ -292,6 +294,7 @@ function InfoCard({
   value,
   weight = "medium",
   line = false,
+  testId,
 }: {
   mt?: number;
   ml?: number;
@@ -301,6 +304,7 @@ function InfoCard({
   /** The file draws every value Medium except "23 days": the number Medium, the word Regular. */
   weight?: "regular" | "medium";
   line?: boolean;
+  testId?: string;
 }) {
   return (
     <Box
@@ -317,7 +321,7 @@ function InfoCard({
       <Txt size={12} color={C.hint}>
         {label}
       </Txt>
-      <Txt size={14} weight={weight} mt={6}>
+      <Txt size={14} weight={weight} mt={6} data-pw={testId}>
         {value}
       </Txt>
     </Box>

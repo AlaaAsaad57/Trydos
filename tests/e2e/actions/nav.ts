@@ -34,13 +34,8 @@ import { waitForRenewalSettled } from "../harness/renewalGate";
  *  page that genuinely never renders is still reported as a failure. */
 const PRODUCT_RENDER_MS = 45_000;
 
-/** How long the country picker gets to draw its list, per attempt.
- *
- *  Half of what the single attempt used to get, because there are two now: the
- *  first mount and one reload. The total is unchanged, and a lost `getCountries`
- *  is answered by asking again rather than by waiting longer — see
- *  `chooseRegionIfAsked`. */
-const COUNTRY_LIST_MS = 22_000;
+/** How long the country picker gets to draw its list. The splash runs first. */
+const COUNTRY_LIST_MS = 45_000;
 import {
   home,
   listing,
@@ -53,30 +48,10 @@ import {
 
 /** Can the country picker appear at all on the address the page is on?
  *
- *  `shouldShowBluredInfo` (`components/Home/Init.tsx:66-71`) is the app's own
- *  rule, and it reads nothing but the address: the picker is drawn when the
- *  locale prefix is `gb-` — the global bucket, "we do not know where you are" —
- *  or when the address carries `no-country` or `changed-country`. `proxy.ts`
- *  adds `no-country` in one place only, its last fallback (`:653`), which is
- *  reached when neither a saved cookie nor a geo header gave a country.
- *
- *  So on any other address there is nothing to wait for, and this is worth
- *  asking because most navigations in this suite are exactly that. `seedLocale`
- *  saves a valid country and language before `gotoAbout` and `gotoStaticPage`,
- *  and `gotoUnderLocale` (`actions/profile.ts`) opens a path that already
- *  carries its prefix. In both cases the proxy answers with a served page and
- *  no marker, so the picker cannot be drawn.
- *
- *  Measured before this check existed, on CI run 34956076865: all five
- *  `staticPages.live` cases took 10.3s each — a `domcontentloaded` goto to a
- *  static page plus two visibility reads, so about ten of those seconds were
- *  the wait below timing out against a picker that was never coming. Around
- *  fifty navigations in the suite paid the same toll.
- *
- *  `gotoHome` is the case this must not break. It opens `/` with no cookie
- *  seeded, so the proxy really does land it on the `no-country` fallback and
- *  the picker really is drawn — this returns true there and the full wait
- *  runs. */
+ *  `shouldShowBluredInfo` (`components/Home/Init.tsx`) is the app's own rule,
+ *  and it reads nothing but the address: a `gb-` prefix ("we do not know where
+ *  you are"), or a `no-country` or `changed-country` mark. On any other address
+ *  there is nothing to wait for. */
 const canAskForCountry = (page: Page): boolean => {
   const url = new URL(page.url());
   const prefix = url.pathname.split("/")[1] ?? "";
@@ -88,136 +63,59 @@ const canAskForCountry = (page: Page): boolean => {
   );
 };
 
-/** Deal with the "Select Your Region" popup, if it is showing.
+/** Answer the country picker, if it is showing.
  *
- *  **It is showing far less often than this comment used to claim.** The old
- *  wording said "more or less always", and that was true only of a navigation
- *  that seeds no country: the app reads the country from a geo header, the
- *  server is reached over loopback, so there is no header, so the proxy sends
- *  the visitor to `?no-country=true` and asks. `gotoHome` is that navigation.
- *  Every other entry point here saves a country first, and on those the popup
- *  cannot be drawn at all — see `canAskForCountry` above, which is why this no
- *  longer waits ten seconds to find that out.
+ *  It covers the whole page and swallows every click until a country is chosen.
+ *  It is the first screen of the start flow (`AppStartFlow.tsx`).
  *
- *  When it does show it is a real modal — `fixed inset-0` with a backdrop — and
- *  it swallows every click until a country is chosen, which is why an unrelated
- *  test would otherwise fail on its first click with a confusing "element
- *  intercepts pointer events".
+ *  Which country: `DEFAULT_TEST_COUNTRY` when the shop offers it, else the first
+ *  one offered.
  *
- *  Which country: the first one offered. The list is whatever the backend
- *  says is available (Iraq, Lebanon, Syria, Türkiye at the time of writing) and
- *  hard-coding one would make every journey fail the day that list changes.
+ *  **The rest of the start flow is left by opening the page again.** For a guest
+ *  the pick is followed by the Quick Preview and Get Started. The country is
+ *  saved at the tap, so a second open lands in it, as it does for a shopper who
+ *  reloads there. The sign-in cases walk those screens.
  *
- *  Returns whether it had to do anything, so a spec about the popup itself can
- *  assert on it rather than guess. */
+ *  Returns whether it had to do anything. */
 export const chooseRegionIfAsked = async (
   page: Page,
 ): Promise<{ chosen: boolean; iso?: string }> => {
-  const backdrop = region.backdrop(page);
-  const popup = region.popup(page);
-
-  // Asked before anything is waited for. The picker is a function of the
-  // address (see `canAskForCountry`), so an address that cannot ask is settled
-  // now rather than after the timeout below has run out. The wait itself is
-  // left at its full length for the address that *can* ask — a picker that is
-  // genuinely coming still gets every second it had.
   if (!canAskForCountry(page)) return { chosen: false };
 
-  // Two waits, and splitting them fixed a real failure.
-  //
-  // The **backdrop** is up as soon as the app knows it has no country, so a
-  // short wait is right for it: on a page that is not going to ask, this is
-  // pure waiting.
-  //
-  // The **list** arrives later. The component spends a moment on a "Preparing
-  // your experience" screen while it fetches the countries, and
-  // `Change-Url-Container` does not exist until that answer lands. The single
-  // 10-second wait this used to be gave up during that fetch and returned "no
-  // popup" — leaving a full-screen backdrop over the page, so the next click in
-  // the case landed on it and failed with "intercepts pointer events" somewhere
-  // unrelated. Once the backdrop is known to be there, the list is worth waiting
-  // properly for.
-  const showing = await backdrop
-    .waitFor({ state: "visible", timeout: 10_000 })
-    .then(() => true)
-    .catch(() => false);
-
-  if (!showing) return { chosen: false };
-
-  // The list, with **one reload if it does not come**.
-  //
-  // `Change-Url-Container` does not exist until `getCountries`
-  // (`components/settings/PersonalInfoCountries.tsx`) answers, and that is a
-  // gateway call made once, on mount, with no retry of its own. When it is lost
-  // the component sits on its "Preparing your experience" screen for ever: the
-  // page is up, the backdrop covers it, and nothing will ever arrive. Waiting
-  // longer cannot help, because there is no second request to wait for.
-  //
-  // A reload is the whole fix: it mounts the component again and asks again.
-  // Safe here by construction — this runs immediately after a navigation, so
-  // there is no work in the page to lose.
-  //
-  // Seen locally on 2026-09-21: `QA-01` spent its whole 45 seconds on a popup
-  // whose list was never coming, on the first home-page visit of the run.
-  const listed = await popup
-    .waitFor({ state: "visible", timeout: COUNTRY_LIST_MS })
-    .then(() => true)
-    .catch(() => false);
-
-  if (!listed) {
-    await page.reload({ waitUntil: "domcontentloaded" });
-    await backdrop.waitFor({ state: "visible", timeout: 10_000 }).catch(() => {});
-    await expect(
-      popup,
-      "the country popup is covering the page and never offered a country to " +
-        "pick, and it was asked twice. The list is a gateway call — " +
-        "`getCountries` in `components/settings/PersonalInfoCountries.tsx` — " +
-        "made once on mount with no retry, so a popup stuck on its loading " +
-        "screen means that call did not answer. The popup itself is fine",
-    ).toBeVisible({ timeout: COUNTRY_LIST_MS });
-  }
-
-  const first = region.anyCountry(page).first();
-  await expect(first).toBeVisible();
-
-  // Which country this is, so we can wait for the URL that proves we arrived.
-  const iso = ((await first.getAttribute("data-pw")) ?? "")
-    .replace("personal-info-countries-", "")
-    .toLowerCase();
-
-  await first.click();
-
-  // Wait for the navigation to actually land, and this wait is the whole point
-  // of the function.
-  //
-  // `changeCountry` (components/settings/PersonalInfoCountries.tsx) sets the
-  // country cookie **immediately**, then awaits a starter-settings round trip to
-  // staging, and only then assigns `window.location.href`. So there is a window,
-  // as long as that request takes, where the cookie already says the new country
-  // while the page still lists the old one's products. Click a card in that
-  // window and the server resolves an old-country slug against the new country,
-  // answers `productNotFound`, and redirects to `?message=product_not_found`.
-  //
-  // A person never sees this — they cannot click faster than the round trip. A
-  // test hits it every single time. Waiting for the URL closes the window.
-  //
-  // `domcontentloaded`, not the `waitUntil: "load"` default: `load` waits for
-  // every last resource — analytics, fonts, CDN media, and any storefront fetch
-  // still retrying against staging — and on a runner that outlives the timeout.
-  // The URL is what this wait is about, and it is settled once the document
-  // parses. `page.goto` below already says the same thing for the same reason.
-  await page.waitForURL(new RegExp(`/${iso}-`), {
-    timeout: 45_000,
-    waitUntil: "domcontentloaded",
-  });
-  // The **backdrop**, not the list. The list can go while the backdrop stays —
-  // the component falls back to its loading screen inside the same overlay — and
-  // it is the backdrop that swallows clicks, so that is what has to be gone
-  // before this returns.
+  const rows = region.anyCountry(page);
   await expect(
-    backdrop,
-    "the country popup's backdrop is still covering the page after a country was chosen",
-  ).toBeHidden({ timeout: 30_000 });
+    rows.first(),
+    "the address asks for a country and the start screen never offered one to " +
+      "pick. The list is a gateway call (`getCountries` in " +
+      "`components/Home/Init.tsx`), so either that call did not answer or the " +
+      "start screen did not come up",
+  ).toBeVisible({ timeout: COUNTRY_LIST_MS });
+
+  const wanted = region.country(page, DEFAULT_TEST_COUNTRY);
+  const row = (await wanted.count()) > 0 ? wanted : rows.first();
+  const iso = ((await row.getAttribute("data-pw")) ?? "").replace(
+    "demo-picker-country-",
+    "",
+  );
+  await row.click();
+
+  await expect
+    .poll(
+      async () =>
+        (await page.context().cookies()).find(({ name }) => name === "country")
+          ?.value ?? "",
+      { message: `"${iso}" was picked, but the app did not save it as the country` },
+    )
+    .toBe(iso);
+
+  const { pathname } = new URL(page.url());
+  const [, prefix = "", ...rest] = pathname.split("/");
+  const language = prefix.split("-")[1] ?? "en";
+  await openPage(page, `/${[`${iso}-${language}`, ...rest].join("/")}`);
+  await expect(
+    region.popup(page),
+    "a country was chosen and the page still asks for one",
+  ).toBeHidden();
 
   return { chosen: true, iso };
 };
@@ -393,52 +291,16 @@ export const gotoAbout = async (
   await expect(shell.tab(page, "home")).toBeVisible();
 };
 
-/** Open the storefront search box, and return its input ready for typing. */
+/** Open the search page from the bottom bar, and return its field. */
 export const openSearchBox = async (page: Page): Promise<Locator> => {
-  // Search opens rather than sitting there ready. The input is in the DOM from
-  // the start but renders `disabled`; clicking the icon is what sets
-  // `searchEnabled` (components/Home/Search/SearchIcon.tsx). Going straight for
-  // the input waits forever on "element is not enabled".
-  const icon = search.icon(page);
-  await expect(icon).toBeVisible();
+  await shell.tab(page, "search").click();
+  await expect(
+    page,
+    "the Search tab of the bottom bar did not open the search page",
+  ).toHaveURL(/\/search(\?|$)/, { timeout: 30_000 });
 
   const input = search.input(page);
-  await expect(input).toBeVisible();
-
-  // **Clicked until it opens, not clicked once.**
-  //
-  // The icon's `onClick` is the only thing that sets `searchEnabled`, and it is
-  // React's handler — so a click that lands before the page has hydrated does
-  // nothing at all, and the input stays `disabled` for ever. A single click then
-  // fails thirty seconds later with `Received: disabled`, which reads like a
-  // broken search box and is really a click that arrived too early.
-  //
-  // It went unnoticed while `gotoHome` walked through the country picker,
-  // because choosing a country reloads the whole page and the reload left plenty
-  // of time to hydrate. Seeding the country removed the reload and the race came
-  // out at once — measured on a local solo run on 2026-09-21.
-  //
-  // Two seconds between tries, and the same thirty-second budget as before: a
-  // search box that genuinely never opens is still reported.
-  await expect
-    .poll(
-      async () => {
-        if (await input.isEnabled().catch(() => false)) return true;
-        await icon.click().catch(() => undefined);
-        return await input.isEnabled().catch(() => false);
-      },
-      {
-        timeout: 30_000,
-        intervals: [500, 1_000, 2_000, 2_000, 2_000],
-        message:
-          "the search box never became usable. Clicking the icon is what " +
-          "enables it (`searchEnabled` in " +
-          "`components/Home/Search/SearchIcon.tsx`), so an input that stays " +
-          "disabled means the click never reached React",
-      },
-    )
-    .toBe(true);
-
+  await expect(input, "the search page drew no field to type in").toBeVisible();
   return input;
 };
 
@@ -593,6 +455,37 @@ export const localeParts = (
 ): { country: string; language: string } => {
   const [country = "", language = ""] = localePrefix(page).split("-");
   return { country, language };
+};
+
+/** Press a control of the product page's body, the way a shopper does: scroll to
+ *  it, let the buy bar make room, then press.
+ *
+ *  The buy bar covers the foot of the window. It shrinks on a scroll down and
+ *  comes back on a scroll up. A plain `click()` tries one scroll after another,
+ *  up and down, so near the end of the page it keeps bringing the bar back over
+ *  the control it wants. */
+export const pressClearOfBuyBar = async (
+  control: Locator,
+  what: string,
+): Promise<void> => {
+  await control.evaluate((element) =>
+    element.scrollIntoView({ block: "center", behavior: "instant" }),
+  );
+  await expect
+    .poll(
+      () =>
+        control.evaluate((element) => {
+          const box = element.getBoundingClientRect();
+          const top = document.elementFromPoint(
+            box.x + box.width / 2,
+            box.y + box.height / 2,
+          );
+          return element.contains(top);
+        }),
+      { message: `${what} is on the page, and something lies over it, so a shopper cannot press it` },
+    )
+    .toBe(true);
+  await control.click();
 };
 
 /** Where the window is, in pixels from the top of the document. */

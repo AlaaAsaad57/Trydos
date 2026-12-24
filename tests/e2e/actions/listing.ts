@@ -139,7 +139,9 @@ export const categoriesInBar = async (page: Page): Promise<string[]> => {
     await listing
       .categoryLinks(page)
       .evaluateAll((links) =>
-        links.map((link) => link.getAttribute("data-id") ?? ""),
+        links.map((link) =>
+          (link.getAttribute("data-pw") ?? "").replace("demo-category-", ""),
+        ),
       )
   ).filter(Boolean);
 };
@@ -191,7 +193,7 @@ export const tapCategory = async (
     `the category bar lost the "${options.slug}" entry after the tap`,
   ).toBeVisible({ timeout: 30_000 });
   const markedOpen = await expect
-    .poll(async () => (await listing.activeCategoryMark(after).count()) > 0, {
+    .poll(async () => (await after.getAttribute("aria-current")) === "page", {
       timeout: 30_000,
     })
     .toBe(opening)

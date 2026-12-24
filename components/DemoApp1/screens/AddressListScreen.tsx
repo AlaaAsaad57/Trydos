@@ -194,6 +194,7 @@ export default function AddressListScreen() {
         {empty && (
           <motion.div
             key="empty"
+            data-pw="demo-address-empty"
             className="flex flex-col shrink-0"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -321,6 +322,7 @@ export function AddressLines({
         style={{ marginTop: 12, height: 15, paddingInlineEnd: 70 }}
       >
         <span
+          data-pw="demo-address-row-title"
           className="font-medium whitespace-nowrap"
           style={{ fontSize: 12, color }}
         >

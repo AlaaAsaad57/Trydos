@@ -193,7 +193,7 @@ function Tile({
         <Txt size={11} color={C.grey} ml={labelX} mt={textTop(356, 11) - (317 + 20)} className="truncate">
           {label}
         </Txt>
-        <Txt size={13} ml={valueX} mt={textTop(378, 13) - textBottom(356, 11)} className="truncate">
+        <Txt size={13} ml={valueX} mt={textTop(378, 13) - textBottom(356, 11)} className="truncate" data-pw={`${testId}-value`}>
           {children}
         </Txt>
       </Box>

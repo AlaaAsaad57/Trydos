@@ -64,6 +64,8 @@ export type OrderCardView = {
   dayText: string;
   /** The time after the bar. */
   timeText: string;
+  /** The group's status as the backend names it ("pending"), never translated. */
+  status?: string;
   /** The status word of a card that is not in progress. */
   statusLabel: string;
   thumbs: readonly string[];
@@ -152,6 +154,8 @@ export type OrderShippingView = {
 
 /** Everything the details view draws. */
 export type OrderDetailData = {
+  /** The group's status as the backend names it, never translated. */
+  status?: string;
   number: string;
   dayText: string;
   timeText: string;

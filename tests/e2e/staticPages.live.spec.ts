@@ -66,9 +66,10 @@ test.describe("static trust pages", () => {
     const back = staticPage.backButton(page);
     await expect(back).toBeVisible();
 
-    // The back bar is given /[lang]/settings as its previous page, and a page
+    // The back bar is given /[lang]/settings as its previous page, which for a
+    // guest is the Settings screen (`settingsHomePath`), and a page
     // opened directly has no history to go back to, so that push is what runs.
-    const onSettings = /\/[a-z]{2}-[a-z]{2}\/settings$/;
+    const onSettings = /\/[a-z]{2}-[a-z]{2}\/settings\/preferences$/;
 
     // Pressed until it takes, up to three times, and the reason is hydration.
     // This is a server-rendered page, so the bar is painted before React

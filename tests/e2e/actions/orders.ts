@@ -14,9 +14,9 @@
 // names the one that did not open.
 //
 // **The backend decides whether an order may be cancelled at all.** The option
-// is drawn only when the order answers `can_cancele_order`
-// (`components/setting/orders/OrderOptionsMenu.tsx`). Its absence is an answer,
-// not a slow render, so it comes back as an outcome instead of a timeout.
+// is drawn only when the order answers `can_cancele_order` (`packActions` in
+// `components/DemoApp1/orderActions.ts`). Its absence is an answer, not a slow
+// render, so it comes back as an outcome instead of a timeout.
 
 import { expect, type Locator, type Page } from "@playwright/test";
 
@@ -40,14 +40,6 @@ const CANCEL_MS = 60_000;
 const escapeForRegExp = (value: string): string =>
   value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** Text that is **exactly** this group id.
- *
- *  Not a substring. The shared account holds many orders, and a substring match
- *  would let id `12` find the row of order `1234` — and a case that writes to an
- *  order must never write to one it did not place. */
-export const exactGroupId = (groupId: string): RegExp =>
-  new RegExp(`^\\s*${escapeForRegExp(groupId)}\\s*$`);
-
 /** This order's own page address, anchored so `…/orders/12` never matches
  *  `…/orders/1234`. */
 export const orderPageAddress = (groupId: string): RegExp =>
@@ -59,20 +51,24 @@ export const onOrderPage = (page: Page, groupId: string): boolean =>
 
 /** Open the shopper's order list from the settings page.
  *
- *  Through the card a shopper presses rather than by address: the card is
- *  rendered as a link only for a visitor the app considers signed in, so going
- *  straight to the address would hide a lost session behind an empty list. */
+ *  Through the card a shopper presses rather than by address, so a card that
+ *  leads nowhere is seen. */
 export const gotoOrdersFromSettings = async (page: Page): Promise<void> => {
   const card = orders.settingsCard(page);
   await expect(
     card,
-    "the settings page shows no Orders card, so this visitor is not signed in",
+    "the profile page shows no Orders card, so this visitor is not signed in",
   ).toBeVisible({ timeout: ORDERS_ANSWER_MS });
-  await card.click();
-
+  // Pressed more than once: a press before the page is ready does nothing.
+  const onList = /\/settings\/orders/;
+  for (let press = 0; press < 3 && !onList.test(page.url()); press += 1) {
+    await card.click({ timeout: 10_000 }).catch(() => undefined);
+    await page
+      .waitForURL(onList, { timeout: 15_000, waitUntil: "commit" })
+      .catch(() => undefined);
+  }
   await expect(page, "the Orders card did not open the order list").toHaveURL(
-    /\/settings\/orders/,
-    { timeout: ORDERS_ANSWER_MS },
+    onList,
   );
 };
 
@@ -91,7 +87,8 @@ export const findOrderInList = async (
   page: Page,
   options: { groupId: string; maxScrolls?: number },
 ): Promise<{ listed: boolean; status: string | null }> => {
-  const rows = orders.groupId(page);
+  const rows = orders.listCards(page);
+  const card = orders.listCard(page, options.groupId);
 
   await rows
     .first()
@@ -100,31 +97,21 @@ export const findOrderInList = async (
 
   const scrolls = options.maxScrolls ?? 5;
   for (let round = 0; round <= scrolls; round += 1) {
-    const row = rows.filter({ hasText: exactGroupId(options.groupId) }).first();
-
-    if (await row.isVisible().catch(() => false)) {
-      // The status sits in the same card as the id. Walk up to the card rather
-      // than taking the first status on the page, which would be another order's.
-      const card = row.locator(
-        'xpath=ancestor::a[contains(@href,"/settings/orders/")][1]',
-      );
-      const status = card.locator('[data-pw="order-status"]').first();
-      const value = await status.getAttribute("data-status").catch(() => null);
+    if (await card.isVisible().catch(() => false)) {
+      const value = await card.getAttribute("data-status").catch(() => null);
       return { listed: true, status: value };
     }
 
     const before = await rows.count();
-    if (before === 0) break;
+    if (before === 0 || round === scrolls) break;
 
-    // Scrolled by bringing the last row into view, not with the mouse wheel.
-    // The list scrolls **inside its own container** (`overflow-y-auto` in
-    // `OrdersListWrapper`), not the window, and a wheel event scrolls whatever
-    // happens to be under the pointer — which, with the pointer where a fresh
-    // page leaves it, is not this list. Bringing an element into view asks the
-    // browser to scroll the right container.
-    await rows
-      .nth(before - 1)
-      .scrollIntoViewIfNeeded()
+    // The next page loads when the end of the list comes into view. The mark
+    // there has no height, so the browser is asked to scroll to it directly.
+    const more = orders.nextPage(page);
+    if ((await more.count()) === 0) break;
+    await more
+      .first()
+      .evaluate((mark) => mark.scrollIntoView({ block: "end" }))
       .catch(() => undefined);
 
     const grew = await expect
@@ -147,10 +134,7 @@ export const openOrderFromList = async (
   page: Page,
   options: { groupId: string },
 ): Promise<void> => {
-  const row = orders
-    .groupId(page)
-    .filter({ hasText: exactGroupId(options.groupId) })
-    .first();
+  const row = orders.listCard(page, options.groupId);
   await expect(
     row,
     `order ${options.groupId} is not in the list, so there is nothing to open`,
@@ -177,6 +161,81 @@ export const readOrderStatus = async (page: Page): Promise<string | null> =>
     .first()
     .getAttribute("data-status")
     .catch(() => null);
+
+/** Wait for the order page to show another state than `before`, and return the
+ *  state it shows.
+ *
+ *  The app closes its windows as soon as the write is answered, and reads the
+ *  order again after that. So a state read right away is still the old one. */
+const statusOnceChanged = async (
+  page: Page,
+  before: string | null,
+): Promise<string | null> => {
+  await expect
+    .poll(() => readOrderStatus(page), { timeout: ORDERS_ANSWER_MS })
+    .not.toBe(before)
+    .catch(() => undefined);
+  return await readOrderStatus(page);
+};
+
+/** How long an open menu gets to draw an option. Its rows are all drawn
+ *  together, so one that is not there by now is not offered. */
+const OPTION_MS = 5_000;
+
+/** Open the menu of the order this page shows.
+ *
+ *  An order of several packs asks which pack first; the first one is taken.
+ *  Pressed more than once, because the three dots do nothing until the order
+ *  has been read. */
+const openPackMenu = async (page: Page): Promise<void> => {
+  const dots = orders.optionsButton(orders.detail(page));
+  await expect(
+    dots,
+    "the order page drew no options control, so a shopper cannot reach its menu at all",
+  ).toBeVisible({ timeout: ORDERS_ANSWER_MS });
+
+  const menu = orders.packMenu(page);
+  const choice = orders.packChoices(page).first();
+  for (let press = 0; press < 3 && !(await menu.isVisible()); press += 1) {
+    await dots.click();
+    await menu
+      .or(choice)
+      .first()
+      .waitFor({ state: "visible", timeout: 10_000 })
+      .catch(() => undefined);
+    if (await choice.isVisible()) {
+      await choice.click();
+      await menu
+        .waitFor({ state: "visible", timeout: 10_000 })
+        .catch(() => undefined);
+    }
+  }
+  await expect(
+    menu,
+    "the order's three dots were pressed three times and its menu never opened",
+  ).toBeVisible();
+};
+
+/** Does the open menu offer this option? */
+const isOffered = (option: Locator): Promise<boolean> =>
+  option
+    .waitFor({ state: "visible", timeout: OPTION_MS })
+    .then(() => true)
+    .catch(() => false);
+
+/** Tick the terms on the confirmation that is open.
+ *
+ *  Its button is off until this is ticked. The tick box is pressed, not the
+ *  row: the row also holds the terms link, which opens a tab and ticks
+ *  nothing. */
+const tickTerms = async (page: Page): Promise<void> => {
+  const row = orders.termsAgree(page);
+  await orders.agreeTick(row).click();
+  await expect(
+    row,
+    "the terms were pressed and stayed unticked, so the confirmation cannot be sent",
+  ).toHaveAttribute("aria-checked", "true");
+};
 
 /** What a cancel attempt did, step by step.
  *
@@ -207,18 +266,11 @@ export const attemptCancelOrder = async (
     statusAfter: null,
   };
 
-  const menu = orders.optionsButton(page);
-  await expect(
-    menu,
-    "the order page drew no options control, so a shopper cannot reach cancelling at all",
-  ).toBeVisible({ timeout: ORDERS_ANSWER_MS });
-  await menu.click();
+  const statusBefore = await readOrderStatus(page);
+  await openPackMenu(page);
 
   const cancelOption = orders.cancelOption(page);
-  result.offered = await cancelOption
-    .waitFor({ state: "visible", timeout: ORDERS_ANSWER_MS })
-    .then(() => true)
-    .catch(() => false);
+  result.offered = await isOffered(cancelOption);
 
   if (!result.offered) {
     result.statusAfter = await readOrderStatus(page);
@@ -228,7 +280,7 @@ export const attemptCancelOrder = async (
   await cancelOption.click();
 
   // A reason is compulsory: with none picked the submit shows an error and
-  // posts nothing (`components/setting/orders/CancelOrderWrapper.tsx`).
+  // posts nothing (`CancelReasonsSheet` in `OrderActionSheets.tsx`).
   const reason = orders.cancelReason(page).first();
   await expect(
     reason,
@@ -249,20 +301,16 @@ export const attemptCancelOrder = async (
     return result;
   }
 
-  // The confirmation has its own terms tick, and the button does nothing until
-  // it is ticked — no error, no request. The tick box is pressed, not the row:
-  // the row also holds the terms link, which opens a tab and ticks nothing.
-  await orders.agreeTick(orders.cancelAgree(page)).click();
+  await tickTerms(page);
   await confirm.click();
 
-  // The window closes itself once the cancel has been answered **and** the order
-  // has been read back. Waiting for it to go is waiting for the whole thing to
-  // settle, which is what makes the status below worth reading.
+  // The window closes once the cancel has been answered. The order is read
+  // again after that, so the new state is waited for.
   await confirm
     .waitFor({ state: "hidden", timeout: CANCEL_MS })
     .catch(() => undefined);
 
-  result.statusAfter = await readOrderStatus(page);
+  result.statusAfter = await statusOnceChanged(page, statusBefore);
   return result;
 };
 
@@ -306,13 +354,14 @@ export const listShowsOtherOrders = async (
   page: Page,
   options: { groupId: string },
 ): Promise<boolean> => {
-  const rows = orders.groupId(page);
-  await rows
+  const cards = orders.listCards(page);
+  await cards
     .first()
     .waitFor({ state: "visible", timeout: ORDERS_ANSWER_MS })
     .catch(() => undefined);
-  const ids = await rows.allTextContents().catch(() => [] as string[]);
-  return ids.some((id) => id.trim() !== "" && id.trim() !== options.groupId);
+  const others = await cards.count();
+  const own = await orders.listCard(page, options.groupId).count();
+  return others > own;
 };
 
 /** What a change of delivery address did, step by step. */
@@ -346,24 +395,20 @@ export const attemptChangeAddress = async (
   };
   if (!result.onOwnOrder) return result;
 
-  await orders.optionsButton(page).click();
-  result.offered = await orders
-    .changeAddressOption(page)
-    .waitFor({ state: "visible", timeout: ORDERS_ANSWER_MS })
-    .then(() => true)
-    .catch(() => false);
+  await openPackMenu(page);
+  result.offered = await isOffered(orders.changeAddressOption(page));
   if (!result.offered) return result;
 
   await orders.changeAddressOption(page).click();
+  await orders.changeAddressPick(page).click();
 
   // The sheet fetches the address list on arrival, so the probe's row may not
   // be drawn yet. Asked again until it is, or until the wait runs out.
-  const findRow = async (): Promise<number> =>
-    await page.evaluate(
-      (wanted) =>
-        [...document.querySelectorAll('[data-pw="Address"]')].findIndex(
-          (row) => (row.textContent ?? "").includes(wanted),
-        ),
+  const rows = orders.changeAddressRow(page);
+  const findRow = (): Promise<number> =>
+    rows.evaluateAll(
+      (all, wanted) =>
+        all.findIndex((row) => (row.textContent ?? "").includes(wanted)),
       options.recipient,
     );
   const index = await expect
@@ -375,9 +420,7 @@ export const attemptChangeAddress = async (
 
   // Pressed by position, and a failure is caught here: a click error can print
   // the element it hit, and every row here is one of the account's addresses.
-  // The position keeps clear of the edit icon in the row's top corner.
-  result.picked = await orders
-    .changeAddressRow(page)
+  result.picked = await rows
     .nth(index)
     .click({ position: { x: 20, y: 40 }, timeout: 15_000 })
     .then(() => true)
@@ -393,10 +436,7 @@ export const attemptChangeAddress = async (
     .catch(() => false);
   if (!result.confirmationShown) return result;
 
-  // The confirmation has its own terms tick; the button does nothing until it
-  // is ticked — no error, no request. The tick box is pressed, not the row: the
-  // middle of the row is on the terms link, which opens a tab and ticks nothing.
-  await orders.agreeTick(orders.changeAddressAgree(page)).click();
+  await tickTerms(page);
 
   const answered = watchCommentCall(page, {
     endpoint,
@@ -406,7 +446,7 @@ export const attemptChangeAddress = async (
   await orders.changeAddressConfirm(page).click();
   result.write = await answered;
 
-  // The sheet closes itself once the change is answered and the order re-read.
+  // The sheets close themselves once the change is answered.
   await orders
     .changeAddressSubmit(page)
     .waitFor({ state: "hidden", timeout: WRITE_MS })
@@ -418,17 +458,21 @@ export const attemptChangeAddress = async (
 /** Does the order page show `recipient` as the delivery recipient?
  *
  *  A boolean on purpose: the card's text belongs to the account, so it is
- *  compared here and never handed to an assertion that could print it. */
+ *  compared here and never handed to an assertion that could print it. Asked
+ *  again for a while: the app reads the order again after a change, and the
+ *  old recipient is on the page until that answer is in. */
 export const pageShowsRecipient = async (
   page: Page,
   recipient: string,
 ): Promise<boolean> => {
-  const shown = orders.addressRecipient(page).first();
-  await shown
-    .waitFor({ state: "visible", timeout: ORDERS_ANSWER_MS })
-    .catch(() => undefined);
-  const text = await shown.textContent().catch(() => null);
-  return (text ?? "").trim() === recipient;
+  const isShown = async (): Promise<boolean> =>
+    ((await orders.addressRecipient(page).first().textContent()) ?? "").trim() ===
+    recipient;
+  return await expect
+    .poll(() => isShown().catch(() => false), { timeout: ORDERS_ANSWER_MS })
+    .toBe(true)
+    .then(() => true)
+    .catch(() => false);
 };
 
 /** What hiding an order did. */
@@ -461,12 +505,8 @@ export const attemptHideOrder = async (
   };
   if (!result.onOwnOrder) return result;
 
-  await orders.optionsButton(page).click();
-  result.offered = await orders
-    .hideOption(page)
-    .waitFor({ state: "visible", timeout: ORDERS_ANSWER_MS })
-    .then(() => true)
-    .catch(() => false);
+  await openPackMenu(page);
+  result.offered = await isOffered(orders.hideOption(page));
   if (!result.offered) return result;
 
   await orders.hideOption(page).click();
@@ -498,62 +538,40 @@ export const attemptHideOrder = async (
   return result;
 };
 
-/** Open the hidden-orders view from the order list, the way a shopper does.
- *  Returns whether the hidden screen is really showing. */
+/** Open the hidden orders from the order list, the way a shopper does. They are
+ *  a sheet over the list. Returns whether that sheet is really showing. */
 export const openHiddenOrders = async (page: Page): Promise<boolean> => {
-  await orders.optionsButton(page).click();
-  const offered = await orders
-    .openHidden(page)
-    .waitFor({ state: "visible", timeout: ORDERS_ANSWER_MS })
-    .then(() => true)
-    .catch(() => false);
-  if (!offered) return false;
+  await orders.optionsButton(orders.list(page)).click();
+  if (!(await isOffered(orders.openHidden(page)))) return false;
 
   await orders.openHidden(page).click();
   return await orders
-    .hiddenScreenBack(page)
+    .hiddenSheet(page)
     .waitFor({ state: "visible", timeout: ORDERS_ANSWER_MS })
-    .then(() => /[?&]view=hidden\b/.test(page.url()))
+    .then(() => true)
     .catch(() => false);
 };
 
-/** The hidden card for this group, and the wrapper it shares with its eye.
+/** Is this order in the hidden sheet, and is it hidden as a whole?
  *
- *  The eye is a **sibling** of the card, and the wrapper is the card's
- *  **direct** parent (`xpath=..`). A wider parent is the whole hidden list,
- *  where an eye could belong to another order and restore it. */
-const hiddenCardOf = (
-  page: Page,
-  groupId: string,
-): { card: Locator; wrapper: Locator } => {
-  const card = orders.hiddenCard(page).filter({
-    has: orders.groupId(page).filter({ hasText: exactGroupId(groupId) }),
-  });
-  return { card, wrapper: card.first().locator("xpath=..") };
-};
-
-/** Is this order on the hidden screen, and is it hidden as a whole?
- *
- *  `fullyHidden` is exactly one order-level eye in the card's own wrapper. A
- *  card with per-product eyes instead is a partly hidden order, which this
- *  journey never makes. */
+ *  `fullyHidden` is exactly one order-level eye on its card. A card with
+ *  per-product eyes instead is a partly hidden order, which this journey never
+ *  makes. */
 export const findHiddenOrder = async (
   page: Page,
   options: { groupId: string },
 ): Promise<{ listed: boolean; fullyHidden: boolean }> => {
-  const { card, wrapper } = hiddenCardOf(page, options.groupId);
+  const card = orders.hiddenCard(page, options.groupId).first();
   const listed = await card
-    .first()
     .waitFor({ state: "visible", timeout: ORDERS_ANSWER_MS })
     .then(() => true)
     .catch(() => false);
   if (!listed) return { listed, fullyHidden: false };
 
-  const eyes = await wrapper.getByTestId("restore-hidden-order").count();
-  return { listed, fullyHidden: eyes === 1 };
+  return { listed, fullyHidden: (await orders.restoreOrder(card).count()) === 1 };
 };
 
-/** Restore this whole hidden order from the hidden screen. */
+/** Restore this whole hidden order from the hidden sheet. */
 export const attemptRestoreOrder = async (
   page: Page,
   options: { groupId: string; packId: number | string },
@@ -563,9 +581,7 @@ export const attemptRestoreOrder = async (
   write: CallOutcome;
 }> => {
   const endpoint = `/customer/order/${options.packId}/visibility`;
-  const eye = hiddenCardOf(page, options.groupId).wrapper.getByTestId(
-    "restore-hidden-order",
-  );
+  const eye = orders.restoreOrder(orders.hiddenCard(page, options.groupId));
 
   const result = {
     offered: (await eye.count()) === 1,
@@ -592,20 +608,22 @@ export const attemptRestoreOrder = async (
   return result;
 };
 
-/** Leave the hidden screen for the order list, with its own back arrow.
+/** Leave the hidden orders for the list behind them.
  *
- *  The hidden view is swapped in over the list, and its cards carry the same id
- *  hook a list row does — so a list check made before leaving could read a
- *  hidden card. Returns whether the address no longer asks for the hidden
- *  view. */
+ *  The sheet has no back arrow: a tap on the dimmed page above it closes it.
+ *  Returns whether it is gone and the list is showing. */
 export const leaveHiddenOrders = async (page: Page): Promise<boolean> => {
-  await orders.hiddenScreenBack(page).click();
-  return await page
-    .waitForURL((url) => !/[?&]view=hidden\b/.test(url.search), {
-      timeout: ORDERS_ANSWER_MS,
-    })
+  await orders
+    .restoreConfirm(page)
+    .waitFor({ state: "hidden", timeout: WRITE_MS })
+    .catch(() => undefined);
+  await page.mouse.click(20, 20);
+  const closed = await orders
+    .hiddenSheet(page)
+    .waitFor({ state: "hidden", timeout: ORDERS_ANSWER_MS })
     .then(() => true)
     .catch(() => false);
+  return closed && (await orders.list(page).isVisible());
 };
 
 /** What cancelling the only line did. */
@@ -636,25 +654,13 @@ export const attemptCancelLine = async (
   };
   if (!result.onOwnOrder) return result;
 
-  // **The lines are drawn only after the "Order Details" card is tapped.** The
-  // card toggles, so it is tapped only when no line is showing yet — a second
-  // tap would fold the lines away again.
-  const line = orders.lineOptions(page).first();
-  const alreadyOpen = await line
-    .waitFor({ state: "visible", timeout: 3_000 })
-    .then(() => true)
-    .catch(() => false);
-  if (!alreadyOpen) {
-    const card = orders.productsCount(page).first();
-    await expect(
-      card,
-      "the order page drew no \"Order Details\" card, so its product lines cannot be opened",
-    ).toBeVisible({ timeout: ORDERS_ANSWER_MS });
-    await card.click();
-  }
+  const statusBefore = await readOrderStatus(page);
+
+  // Pressing a product line opens its own menu.
+  const line = orders.lines(page).first();
   await expect(
     line,
-    "the \"Order Details\" card was opened but drew no menu on its product line, so a shopper cannot reach cancelling a line at all",
+    "the order page drew no product line, so a shopper cannot reach cancelling a line at all",
   ).toBeVisible({ timeout: ORDERS_ANSWER_MS });
   await line.click();
 
@@ -671,7 +677,7 @@ export const attemptCancelLine = async (
   await orders.cancelLineOption(page).click();
 
   // A reason is compulsory: with none picked the button closes the screen and
-  // posts nothing (`components/setting/orders/CancelOrderItemWrapper.tsx`).
+  // posts nothing (`CancelReasonsSheet` in `OrderActionSheets.tsx`).
   const reason = orders.cancelLineReason(page).first();
   await expect(
     reason,
@@ -680,7 +686,7 @@ export const attemptCancelLine = async (
   await reason.click();
   await orders.cancelLineSubmit(page).click();
 
-  const confirm = orders.cancelLineConfirm(page);
+  const confirm = orders.cancelConfirm(page);
   result.confirmationShown = await confirm
     .waitFor({ state: "visible", timeout: ORDERS_ANSWER_MS })
     .then(() => true)
@@ -690,9 +696,7 @@ export const attemptCancelLine = async (
     return result;
   }
 
-  // The confirmation has its own terms tick, and the button does nothing until
-  // it is ticked — no error, no request.
-  await orders.cancelLineAgree(page).click();
+  await tickTerms(page);
 
   const answered = watchCommentCall(page, {
     endpoint,
@@ -702,11 +706,10 @@ export const attemptCancelLine = async (
   await confirm.click();
   result.write = await answered;
 
-  // The window closes once the cancel is answered **and** the order re-read.
   await confirm
     .waitFor({ state: "hidden", timeout: WRITE_MS })
     .catch(() => undefined);
 
-  result.statusAfter = await readOrderStatus(page);
+  result.statusAfter = await statusOnceChanged(page, statusBefore);
   return result;
 };

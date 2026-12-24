@@ -49,6 +49,7 @@ import {
   CHAT_BROWSER_CHANNEL,
   CHAT_ENDPOINT,
   addTag,
+  archiveChat,
   cancelReminder,
   channelWithPhone,
   deleteChat,
@@ -56,6 +57,7 @@ import {
   editMessage,
   forwardMessage,
   isMainListRequest,
+  openArchivedFolder,
   openConversationById,
   openConversationByPhone,
   prepareChatBrowser,
@@ -64,12 +66,12 @@ import {
   requireChatAccepted,
   sendText,
   setReminder,
-  toggleArchive,
   toggleBlock,
   toggleMute,
   togglePin,
   toggleTag,
   toggleUnread,
+  unarchiveChat,
   watchChatCall,
 } from "./actions/chat";
 import { gotoAbout } from "./actions/nav";
@@ -326,8 +328,7 @@ test.describe("the chat journey, in order", () => {
     const message = text("first message");
 
     await test.step("the conversation with Shopper B is open", async () => {
-      const onScreen = await chat.conversation(page).getAttribute("data-open");
-      if (onScreen !== "true") {
+      if (!(await chat.conversation(page).isVisible())) {
         await reloadAndOpenChat(page);
         await openConversationByPhone(page, { phone: phoneOfB(), who: "Shopper B" });
       }
@@ -348,7 +349,7 @@ test.describe("the chat journey, in order", () => {
       await expect(
         chat.messageStatus(chat.message(page, firstMessage())),
         "the saved message still shows the 'sending' clock",
-      ).not.toHaveAttribute("data-status", "pending");
+      ).not.toHaveAttribute("data-status", "sending");
     });
 
     await test.step("after a reload the chat backend still has the message, with its text", async () => {
@@ -417,7 +418,7 @@ test.describe("the chat journey, in order", () => {
       await expect(
         chat.messageStatus(chat.message(pageA, id)),
         "Shopper B opened the chat, but A's message does not show as read — the chat backend did not record the read",
-      ).toHaveAttribute("data-status", "watched");
+      ).toHaveAttribute("data-status", "read");
     });
   });
 
@@ -607,9 +608,32 @@ test.describe("the chat journey, in order", () => {
         chat.markReminder(chat.message(page, id)),
         "the reminder was cancelled, but the message still shows the reminder mark",
       ).toHaveCount(0);
+      const listed = watchChatCall(page, {
+        endpoint: CHAT_ENDPOINT.myReminders,
+        method: "GET",
+      });
       await reloadAndOpenChat(page);
+      const outcomeOfList = await listed;
+      requireChatAccepted(outcomeOfList, "loading the Reminders folder again");
+      const left: any[] = Array.isArray(outcomeOfList.data) ? outcomeOfList.data : [];
+      expect(
+        left.some((reminder) => String(reminder?.message_id) === id),
+        "after the reload the chat backend still lists the cancelled reminder",
+      ).toBe(false);
+      // The folder's row is drawn only while a reminder is left. With none
+      // left, the missing row is the proof.
+      if (left.length === 0) {
+        await expect(
+          chat.remindersFolder(page),
+          "no reminder is left, but the chat list still shows the Reminders folder",
+        ).toHaveCount(0);
+        return;
+      }
       await chat.remindersFolder(page).click();
-      await expect(chat.remindersList(page)).toBeVisible();
+      await expect(
+        chat.remindersList(page),
+        "pressing the Reminders row did not open the Reminders folder",
+      ).toBeVisible();
       await expect(
         chat.reminderRow(page, id),
         "after the reload the Reminders folder still lists the cancelled reminder",
@@ -831,13 +855,22 @@ test.describe("the chat journey, in order", () => {
     browser,
   }) => {
     const page = await heldA(browser);
+    let folder: ReturnType<typeof watchChatCall> | null = null;
 
     await test.step("archiving is saved, and after a reload the chat is out of the main list", async () => {
       await reloadAndOpenChat(page);
-      const outcome = await toggleArchive(page, { chatId: chatId() });
+      const outcome = await archiveChat(page, { chatId: chatId() });
       leftChanged.archived = true;
       requireChatAccepted(outcome, "archiving the chat");
       expect(outcome.sent?.archived, "the archive was sent as an unarchive").toBe(1);
+      // The app loads the Archived folder together with the chat list, so the
+      // watch is armed before the reload and read in the next step.
+      folder = watchChatCall(page, {
+        endpoint: CHAT_ENDPOINT.channels,
+        method: "POST",
+        sentMatches: (sent) => !isMainListRequest(sent),
+        timeout: 60_000,
+      });
       await reloadAndOpenChat(page);
       await expect(
         chat.row(page, chatId()),
@@ -846,27 +879,22 @@ test.describe("the chat journey, in order", () => {
     });
 
     await test.step("the Archived folder shows the chat", async () => {
-      const folder = watchChatCall(page, {
-        endpoint: CHAT_ENDPOINT.channels,
-        method: "POST",
-        sentMatches: (sent) => !isMainListRequest(sent),
-      });
-      await chat.archivedFolder(page).click();
-      const outcome = await folder;
+      const outcome = await folder!;
       requireChatAccepted(outcome, "loading the Archived folder");
       const listed = [...(outcome.data?.channels ?? []), ...(outcome.data?.pinned_channels ?? [])];
       expect(
         listed.some((c: any) => String(c.id) === chatId()),
         "the chat backend's archived list does not include the chat that was archived",
       ).toBe(true);
+      await openArchivedFolder(page);
       await expect(
-        chat.row(page, chatId()),
+        chat.archivedRow(page, chatId()),
         "the chat backend lists the chat as archived, but the Archived folder does not show it",
       ).toBeVisible();
     });
 
     await test.step("unarchiving is saved, and after a reload the chat is back in the main list", async () => {
-      const outcome = await toggleArchive(page, { chatId: chatId() });
+      const outcome = await unarchiveChat(page, { chatId: chatId() });
       requireChatAccepted(outcome, "unarchiving the chat");
       expect(outcome.sent?.archived, "the unarchive was sent as an archive").toBe(0);
       await reloadAndOpenChat(page);
@@ -989,8 +1017,8 @@ test.afterAll(async () => {
       }
       if (leftChanged.archived) {
         await reloadAndOpenChat(page);
-        await chat.archivedFolder(page).click();
-        await toggleArchive(page, { chatId: run.chatId });
+        await openArchivedFolder(page);
+        await unarchiveChat(page, { chatId: run.chatId });
       }
       if (leftChanged.pinned) {
         await reloadAndOpenChat(page);

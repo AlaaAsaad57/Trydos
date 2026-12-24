@@ -86,17 +86,20 @@ import {
   mockBackendSequence,
   type MockMap,
 } from "./actions/mock";
+import { seedFakeShopper } from "./harness/fakeShopper";
 import { newLiveContext } from "./harness/liveSession";
 import { messagesShown, recordNotifications } from "./harness/notifications";
 import {
   bagEmptiedSince,
+  bagWithCoupon,
   credentialRefusedMidCheckout,
   ENDPOINTS,
   FAKE_COUPON_DISCOUNT,
   FAKE_ORDER_GROUP_ID,
+  FAKE_SHOPPER,
   scenarios,
 } from "./scenarios";
-import { checkout } from "./selectors";
+import { cart, checkout } from "./selectors";
 
 /** A page with the fakes in place, the guard on, and the messages recorded.
  *
@@ -117,6 +120,7 @@ const openScriptedShopper = async (
 ) => {
   const context = await newLiveContext(browser);
   const guard = await closeUnnamedCalls(context);
+  await seedFakeShopper(context, FAKE_SHOPPER);
 
   const page = await context.newPage();
   await recordNotifications(page);
@@ -397,12 +401,19 @@ test("SCRIPT-18 a bag that empties between the two checkout steps sends the shop
     // the case would fail on a control it was never about.
     await mockBackend(page, bagEmptiedSince);
 
-    const review = await confirmShippingAndPayment(page);
+    // The checkout is one page: the bag is read again when the shopper presses
+    // Checkout / Complete, so that press is the second step here.
+    const placed = await placeOrder(page);
     expect(
-      review.reached,
-      "the bag emptied between the two checkout steps and the app still reached " +
-        "the review step, where Place Order would post a checkout for nothing",
+      placed.panelShown,
+      "the bag emptied between the two checkout steps and the app still showed " +
+        "the purchase-complete page",
     ).toBe(false);
+
+    await expect(
+      cart.page(page),
+      "the bag emptied during the checkout and the shopper was not sent back to it",
+    ).toBeVisible();
 
     expect(
       fakes.used(ENDPOINTS.checkoutCashOnDelivery),
@@ -511,6 +522,27 @@ const reachTheCheckoutScreen = async (page: Parameters<typeof openCart>[0]) => {
   ).toBe(true);
 };
 
+/** From a faked bag to the checkout screen with a payment method chosen.
+ *
+ *  The bag gains the coupon the moment the code is sent, as it does in the shop:
+ *  not earlier, or the box opens with a coupon nobody applied. The listener goes
+ *  in first, because a code from a link is sent as soon as the box is drawn. */
+const reachTheCouponBox = async (page: Parameters<typeof openCart>[0]) => {
+  page.on("request", (request) => {
+    if (
+      (request.headers()["x-proxy-url"] ?? "").includes(ENDPOINTS.applyCoupon)
+    ) {
+      void mockBackend(page, bagWithCoupon(ACCEPTED_COUPON));
+    }
+  });
+  await reachTheCheckoutScreen(page);
+  const cod = await chooseCashOnDelivery(page);
+  expect(
+    cod.chosen,
+    `the faked shopper could not choose a payment method, so the coupon box is never drawn: ${cod.note}`,
+  ).toBe(true);
+};
+
 /** Count the bag reads from here on. */
 const countBagReads = (page: Parameters<typeof openCart>[0]) => {
   let reads = 0;
@@ -534,7 +566,7 @@ test("SCRIPT-21 a coupon the shop accepts is applied, and the bag is read again"
 
   try {
     await gotoHome(page);
-    await reachTheCheckoutScreen(page);
+    await reachTheCouponBox(page);
 
     const bagReads = countBagReads(page);
     const { answer, box } = await test.step(
@@ -610,7 +642,7 @@ test("SCRIPT-22 a coupon from a shared link is applied at checkout by itself", a
     // that walk alone can take most of a minute on a slow staging.
     const answered = watchCouponAnswer(page, { timeout: 120_000 });
     await test.step("the shopper goes to the checkout", async () => {
-      await reachTheCheckoutScreen(page);
+      await reachTheCouponBox(page);
     });
 
     await test.step("the checkout applied the link's code without being asked", async () => {

@@ -373,7 +373,7 @@ function BagRow({
         </span>
       </div>
       <div className="flex items-start" style={{ marginTop: 280 - 278 }}>
-        <QtyBox count={item.qty} busy={item.busy === true} onTake={onTake} onAdd={onAdd} t={t} />
+        <QtyBox count={item.qty} busy={item.busy === true} full={item.full === true} onTake={onTake} onAdd={onAdd} t={t} />
         <LabelRow labels={item.labels} t={t} />
       </div>
       {!last && (
@@ -396,12 +396,14 @@ function BagRow({
 function QtyBox({
   count,
   busy,
+  full,
   onTake,
   onAdd,
   t,
 }: {
   count: number;
   busy: boolean;
+  full: boolean;
   onTake: () => void;
   onAdd: () => void;
   t: T;
@@ -440,6 +442,7 @@ function QtyBox({
         type="button"
         aria-label={t("Add one more")}
         data-pw="demo-bag-add"
+        aria-disabled={full || undefined}
         onClick={onAdd}
         className="absolute top-0 h-full cursor-pointer active:opacity-60 [-webkit-tap-highlight-color:transparent]"
         style={{ insetInlineEnd: 0, width: 30 }}

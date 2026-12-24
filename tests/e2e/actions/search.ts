@@ -665,10 +665,12 @@ export const cardOnListing = async (
 
 /** The AI mark of every visible card, by product slug. */
 export const listingMarks = async (page: Page): Promise<Map<string, boolean>> => {
-  const cards = await listing.cardLink(page).filter({ visible: true }).all();
+  const cards = await listing.card(page).filter({ visible: true }).all();
   const marks = new Map<string, boolean>();
   for (const card of cards) {
-    const slug = /\/products\/([^/?#]+)/.exec((await card.getAttribute("href")) ?? "")?.[1];
+    const slug = /\/products\/([^/?#]+)/.exec(
+      (await card.getByTestId("product_link").getAttribute("href")) ?? "",
+    )?.[1];
     if (slug) marks.set(decodeURIComponent(slug), (await meaningMark(card).count()) > 0);
   }
   return marks;

@@ -250,7 +250,7 @@ function ScanSteps({
           </span>
         )}
         {(step === "approved" || step === "denied") && (
-          <span data-pw={`qr-scan-${step}`} className="block shrink-0" style={{ height: 24 }} />
+          <span data-pw={`qr-scan-${step}`} className="block shrink-0 self-stretch" style={{ height: 24 }} />
         )}
       </QrSheet>
     </>

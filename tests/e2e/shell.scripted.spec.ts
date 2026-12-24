@@ -1,11 +1,11 @@
 // SHELL-01 to SHELL-08 — the new bottom bar on the real pages (Stage 3).
 //
-//   SHELL-01  Home -> Profile -> Home: each tab opens its page and is the one lit
-//   SHELL-02  browser back from the settings page returns home, with Home lit
+//   SHELL-01  Home -> Cart -> Home: each tab opens its page and is the one lit
+//   SHELL-02  browser back from the cart page returns home, with Home lit
 //   SHELL-03  a deep link to the cart page, and a reload of it, keep the cart
 //             page with Cart lit
-//   SHELL-04  a product from home and back: no tab lit on the product, Home lit
-//             after back, the browser keeps its own scroll restore, and the
+//   SHELL-04  a product from home and back: no bottom bar on the product, Home
+//             lit after back, the browser keeps its own scroll restore, and the
 //             home page comes back where it was
 //   SHELL-05  an old `?cart=true` address lands on the cart page
 //   SHELL-06  the add-to-cart sheet covers the bar
@@ -41,6 +41,12 @@
 // too, so the proxy has no reason to send the page anywhere else.
 //
 // ---------------------------------------------------------------------------
+// Why Cart and not Profile
+//
+// The Profile tab needs an account: its page sends a guest to the login. The
+// cart is open to a guest, and `guestBoot` already answers for it.
+//
+// ---------------------------------------------------------------------------
 // How a tab is judged
 //
 // The lit tab carries `aria-current="page"`. "The right tab is lit" is judged
@@ -49,10 +55,8 @@
 // would miss.
 
 import { expect, test } from "./fixtures";
-import { openAddToBagSheet } from "./actions/cart";
 import { closeUnnamedCalls, mockBackend } from "./actions/mock";
 import {
-  gotoFirstProduct,
   openProductFromLastBoutique,
   readScrollPosition,
   readScrollRestoration,
@@ -63,14 +67,22 @@ import { newLiveContext } from "./harness/liveSession";
 import { openPage } from "./harness/pageOpen";
 import { waitForRenewalSettled } from "./harness/renewalGate";
 import { guestBoot } from "./scenarios";
-import { addToCartSheet, auth, cart, chat, shell, type ShellTab } from "./selectors";
+import {
+  addToCartSheet,
+  auth,
+  cart,
+  chat,
+  listing,
+  product,
+  shell,
+  type ShellTab,
+} from "./selectors";
 
 /** The country and language every case shops in. See the header. */
 const SHOP = "sy-en";
 const SHOP_COUNTRY = "sy";
 
 const HOME_PATH = `/${SHOP}`;
-const SETTINGS_PATH = `/${SHOP}/settings`;
 const CART_PATH = `/${SHOP}/cart`;
 
 const ALL_TABS: ShellTab[] = ["home", "search", "cart", "chat", "settings"];
@@ -140,19 +152,6 @@ const expectLit = async (
   }
 };
 
-/** No tab is lit: the page belongs to no tab. */
-const expectNoneLit = async (
-  page: Parameters<typeof openPage>[0],
-  where: string,
-): Promise<void> => {
-  for (const tab of ALL_TABS) {
-    await expect(
-      shell.tab(page, tab),
-      `on ${where} the ${TAB_NAME[tab]} tab is lit, but this page belongs to no tab`,
-    ).not.toHaveAttribute("aria-current", "page");
-  }
-};
-
 /** The address is `path`. The predicate form lets `/sy-en` and `/sy-en/`
  *  agree; the message says which path was wanted. */
 const expectPath = async (
@@ -179,7 +178,7 @@ const expectNothingRefused = (guard: { blocked: () => string[] }): void => {
 // lane. On the default single worker this changes nothing.
 test.describe.configure({ mode: "parallel" });
 
-test("SHELL-01 Home -> Profile -> Home lights the right tab on each page", async ({
+test("SHELL-01 Home -> Cart -> Home lights the right tab on each page", async ({
   browser,
 }) => {
   const { context, page, guard } = await openGuest(browser);
@@ -191,17 +190,17 @@ test("SHELL-01 Home -> Profile -> Home lights the right tab on each page", async
       await expectLit(page, "home", "the home page");
     });
 
-    await test.step("the Profile tab opens the settings page", async () => {
-      await shell.tab(page, "settings").click();
+    await test.step("the Cart tab opens the cart page", async () => {
+      await shell.tab(page, "cart").click();
       await expectPath(
         page,
-        SETTINGS_PATH,
-        "pressing the Profile tab did not open the settings page",
+        CART_PATH,
+        "pressing the Cart tab did not open the cart page",
       );
     });
 
-    await test.step("Profile is lit on the settings page", async () => {
-      await expectLit(page, "settings", "the settings page");
+    await test.step("Cart is lit on the cart page", async () => {
+      await expectLit(page, "cart", "the cart page");
     });
 
     await test.step("the Home tab opens the home page", async () => {
@@ -209,7 +208,7 @@ test("SHELL-01 Home -> Profile -> Home lights the right tab on each page", async
       await expectPath(
         page,
         HOME_PATH,
-        "pressing the Home tab on the settings page did not open the home page",
+        "pressing the Home tab on the cart page did not open the home page",
       );
     });
 
@@ -222,7 +221,7 @@ test("SHELL-01 Home -> Profile -> Home lights the right tab on each page", async
   }
 });
 
-test("SHELL-02 browser back from the settings page returns home with Home lit", async ({
+test("SHELL-02 browser back from the cart page returns home with Home lit", async ({
   browser,
 }) => {
   const { context, page, guard } = await openGuest(browser);
@@ -233,14 +232,14 @@ test("SHELL-02 browser back from the settings page returns home with Home lit", 
       await expectBar(page, "the home page");
     });
 
-    await test.step("the Profile tab opens the settings page", async () => {
-      await shell.tab(page, "settings").click();
+    await test.step("the Cart tab opens the cart page", async () => {
+      await shell.tab(page, "cart").click();
       await expectPath(
         page,
-        SETTINGS_PATH,
-        "pressing the Profile tab did not open the settings page",
+        CART_PATH,
+        "pressing the Cart tab did not open the cart page",
       );
-      await expectLit(page, "settings", "the settings page");
+      await expectLit(page, "cart", "the cart page");
     });
 
     await test.step("browser back returns to the home page", async () => {
@@ -249,7 +248,7 @@ test("SHELL-02 browser back from the settings page returns home with Home lit", 
       await expectPath(
         page,
         HOME_PATH,
-        "browser back from the settings page did not return to the home page",
+        "browser back from the cart page did not return to the home page",
       );
     });
 
@@ -311,7 +310,7 @@ test("SHELL-03 a deep link to the cart page, and a reload, keep the cart page wi
   }
 });
 
-test("SHELL-04 a product from home and back: no tab lit on it, Home lit after, the home page back where it was", async ({
+test("SHELL-04 a product from home and back: no bottom bar on it, Home lit after, the home page back where it was", async ({
   browser,
 }) => {
   test.setTimeout(3 * 60 * 1000);
@@ -341,9 +340,15 @@ test("SHELL-04 a product from home and back: no tab lit on it, Home lit after, t
       await openProductFromLastBoutique(page);
     });
 
-    await test.step("the bar is on the product page and no tab is lit", async () => {
-      await expectBar(page, "the product page");
-      await expectNoneLit(page, "the product page");
+    await test.step("the product page draws its own buy bar and no bottom bar", async () => {
+      await expect(
+        product.addToCart(page).first(),
+        "the product page drew no buy bar",
+      ).toBeVisible();
+      await expect(
+        shell.tab(page, "home"),
+        "the bottom bar is on the product page, where it covers the buy bar",
+      ).toBeHidden();
     });
 
     await test.step("browser back returns to the home page", async () => {
@@ -434,15 +439,15 @@ test("SHELL-06 the add-to-cart sheet covers the bar", async ({ browser }) => {
   const { context, page, guard } = await openGuest(browser);
 
   try {
-    await test.step("a product opens from the home page", async () => {
+    // From a card, not from the product page: a product page has no bottom bar.
+    await test.step("the Add button of a product card opens the sheet", async () => {
       await openAt(page, HOME_PATH);
       await expectBar(page, "the home page");
-      await gotoFirstProduct(page);
-    });
-
-    await test.step("Buy opens the add-to-cart sheet", async () => {
-      // Opens the sheet and waits until it has read the product. Adds nothing.
-      await openAddToBagSheet(page);
+      await listing.addOnCard(page).first().click();
+      await expect(
+        addToCartSheet.card(page),
+        "pressing Add on a product card did not open the add-to-bag sheet",
+      ).toBeVisible({ timeout: 45_000 });
     });
 
     await test.step("the add-to-cart sheet covers the bar", async () => {
@@ -454,23 +459,22 @@ test("SHELL-06 the add-to-cart sheet covers the bar", async ({ browser }) => {
       const box = await shell.tab(page, "cart").boundingBox();
       expect(
         box,
-        "the Cart tab has no box on the product page, so there is no place to test",
+        "the Cart tab has no box on the home page, so there is no place to test",
       ).not.toBeNull();
       const x = box!.x + box!.width / 2;
       const y = box!.y + box!.height / 2;
 
-      // The sheet's panel is the parent of `add-to-cart-sheet`: `BottomSheet`
-      // puts its children straight into the panel, and the fixed bottom row
-      // with the price and "Add To Bag" is a sibling of that marker. The
-      // browser is asked from inside the panel and from inside the bar, so no
-      // marker is named here.
+      // The buy bar with "Add to bag" is drawn over the sheet's lower end, as a
+      // part of its own. A tap that lands on either one is a tap on the sheet.
       const readHit = async () => {
-        const fromSheet = await addToCartSheet.sheet(page).evaluate(
-          (marker, at) => {
+        const fromSheet = await page.evaluate(
+          (at) => {
             const hit = document.elementFromPoint(at.x, at.y);
             const named = hit?.closest("[data-pw]")?.getAttribute("data-pw");
             return {
-              inSheet: Boolean(hit && marker.parentElement?.contains(hit)),
+              inSheet: Boolean(
+                hit?.closest('[data-pw="demo-buy-sheet"], [data-pw="demo-buy-panel"]'),
+              ),
               what: hit
                 ? `<${hit.tagName.toLowerCase()}> inside data-pw="${named ?? "none"}"`
                 : "nothing",

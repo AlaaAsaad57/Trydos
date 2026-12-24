@@ -112,7 +112,7 @@ export function RemindersSheet({
             <XdIcon name="menuRemind" />
           </PickBox>
           <span className="flex flex-col min-w-0 grow" style={{ marginInlineStart: 12, marginInlineEnd: 8 }}>
-            <Txt size={14} weight="medium" className="overflow-hidden whitespace-nowrap" style={{ textOverflow: "ellipsis" }}>
+            <Txt data-message-id={r.message} size={14} weight="medium" className="overflow-hidden whitespace-nowrap" style={{ textOverflow: "ellipsis" }}>
               {r.text}
             </Txt>
             <Txt size={12} color={C.grey} className="overflow-hidden whitespace-nowrap" style={{ textOverflow: "ellipsis" }}>

@@ -1145,45 +1145,38 @@ export const openCartAndProveBackendAnswered = async (
 // Signing out.
 // ---------------------------------------------------------------------------
 
-/** How long the sign-out item has to appear once the menu is open.
+/** How long one press on the logout row gets to leave the profile page.
  *
- *  The menu reads the store, and the store is filled by a client fetch that
- *  runs after the page is interactive — so this has to allow for that fetch
- *  noticing a refused credential, exchanging it and trying again. */
-const SIGN_OUT_ITEM_MS = 20_000;
+ *  The app clears the session with a call first, and only then loads the home
+ *  page. */
+const SIGN_OUT_LEAVES_MS = 15_000;
+const SIGN_OUT_PRESSES = 3;
 
-/** How much longer it is waited for **after** the budget above has run out.
+/** Why the logout row did nothing.
  *
- *  Spent only on a run that is already failing, so it costs a healthy suite
- *  nothing. It exists to turn "it never came" into "it came at 23 seconds",
- *  which are two different findings with two different fixes. */
-const SIGN_OUT_ITEM_LATE_MS = 25_000;
-
-/** Why the open account menu offered no sign-out.
- *
- *  `shouldShowLogout` (`components/Home/Menu.tsx`) hides the item unless the
- *  **store** holds a user whose phone is neither empty nor `"0"`. Three quite
- *  different faults end there, and each needs the opposite action from the
- *  other two:
+ *  `logoutFromProfile` (`components/DemoApp1/logoutFromProfile.ts`) returns
+ *  without a word unless the **store** holds a user whose phone is neither
+ *  empty nor `"0"`. Three quite different faults end there, and each needs the
+ *  opposite action from the other two:
  *
  *    1. **The session was replaced.** On a credential the gateway will not
  *       renew, `/api/auth/expire` mints a fresh guest and rewrites `User-Data`
  *       (`app/api/auth/expire/route.ts`). `getCustomerInfo` then syncs that
  *       guest, and `updateUserInfo` **assigns** rather than merges
  *       (`store/auth/reducer.tsx`), so the shopper's phone is gone. The app is
- *       behaving as designed and the finding is the renewal, not the menu.
+ *       behaving as designed and the finding is the renewal, not the row.
  *    2. **The store never got the profile.** Cookies still name a
  *       phone-verified shopper, so the session is alive and only the client
  *       copy is missing. That is a front-end fault, in this repository.
- *    3. **The account has no usable phone.** Then the menu is right to hide
- *       the item, and the case is asking for something the account cannot do.
+ *    3. **The account has no usable phone.** Then the row is right to do
+ *       nothing, and the case is asking for something the account cannot do.
  *
  *  Told apart by the app's own answer, read at the moment of the failure —
  *  never by guessing. `/api/auth/me` returns the `User-Data` cookie with the
  *  tokens stripped, which is the same copy the sync writes.
  *
  *  **The phone is never printed**, here or anywhere: only whether the app would
- *  call it usable, by the same rule the menu applies. Job logs and artifacts in
+ *  call it usable, by the same rule the row applies. Job logs and artifacts in
  *  this repository are public. */
 /** What the app's two start-up calls answer, read by doing them again.
  *
@@ -1307,7 +1300,7 @@ const whySignOutIsMissing = async (page: Page): Promise<string> => {
     .isVisible()
     .catch(() => false);
 
-  const opened = "the account menu opened but never offered sign-out";
+  const opened = "the logout row on the profile page was pressed and the app never signed out";
 
   if (said === null) {
     return (
@@ -1323,7 +1316,7 @@ const whySignOutIsMissing = async (page: Page): Promise<string> => {
       `${opened} — and the app is right: it no longer holds a phone-verified ` +
       `shopper, it holds ${who}. The session was replaced while this case was ` +
       `running. /api/auth/expire mints a guest when the credential cannot be ` +
-      `renewed, so the finding is the renewal, not the menu. The app ` +
+      `renewed, so the finding is the renewal, not the logout row. The app ` +
       `${askedToSignInAgain ? "is" : "is not"} showing the "please sign in ` +
       `again" prompt, which it arms only for a session that was verified.`
     );
@@ -1331,10 +1324,10 @@ const whySignOutIsMissing = async (page: Page): Promise<string> => {
 
   if (!said.phoneUsable) {
     return (
-      `${opened}, and the menu is right to hide it: the cookies name ${who} ` +
+      `${opened}, and the row is right to do nothing: the cookies name ${who} ` +
       `as phone-verified, but the account carries no usable phone, so ` +
-      `shouldShowLogout can never be true for it. That is the account this ` +
-      `case signs in as, not the session and not the menu.`
+      `the logout can never run for it. That is the account this case signs ` +
+      `in as, not the session and not the row.`
     );
   }
 
@@ -1348,7 +1341,7 @@ const whySignOutIsMissing = async (page: Page): Promise<string> => {
     `${opened}, yet the cookies still name ${who} as a phone-verified shopper ` +
     `with a usable phone — so the session is alive and only the client copy is ` +
     `missing. The store is filled by getCustomerInfo -> updateUserInfo ` +
-    `(services/home.ts), and it did not arrive in ${SIGN_OUT_ITEM_MS}ms. ` +
+    `(services/home.ts), and it did not arrive in ${SIGN_OUT_PRESSES * SIGN_OUT_LEAVES_MS}ms. ` +
     `${howTheClientStarted(page)}. ` +
     `Starting the page again, the two calls that fill it said: ${boot}. ` +
     `getClientData runs them in one chain and throws on the first, so a ` +
@@ -1357,148 +1350,54 @@ const whySignOutIsMissing = async (page: Page): Promise<string> => {
   );
 };
 
-/** Open the account menu from the navigation bar.
+/** Open the shopper's profile page from the bottom bar.
  *
- *  The trigger carries the same marker whether or not the account has a picture,
- *  and the branch shown to a visitor who is not signed in carries it too — so
- *  the marker being there proves nothing about being signed in. What proves it
- *  is the sign-out item inside, which the app only offers to an account with a
- *  usable phone. */
-export const openAccountMenu = async (page: Page): Promise<void> => {
-  const trigger = auth.accountMenuTrigger(page);
-  // The account menu lived in the old top nav, which Stage 3 (Task 9) removed.
-  // Its sign-out comes back as the logout row of the new profile screen, which
-  // Stage 4 turns on (UI-MIGRATION-PLAN.md, S3-9). Until then every case that
-  // signs out stops here, and says why.
+ *  Its last row signs out. The app serves this page to a signed-in shopper
+ *  only and sends a guest to the login, so seeing it is the proof that
+ *  somebody is signed in. */
+const openProfilePage = async (page: Page): Promise<void> => {
+  const tab = shell.tab(page, "settings");
   await expect(
-    trigger,
-    "there is no account menu to sign out from: the old top nav that held it was removed in " +
-      "Stage 3 (Task 9), and the new profile screen with its logout row is turned on only in " +
-      "Stage 4. This is a known gap on the ui-migrations branch, not a sign-in fault",
-  ).toHaveCount(1);
-
-  const signOut = auth.signOutItem(page);
-  const anyItem = auth.accountMenuAnyItem(page);
-
-  // Opening the menu and finding sign-out in it are **two questions**, and the
-  // first version of this asked them as one. That is what made `AUTH-03` fail
-  // with a bare "Timeout 20000ms exceeded" naming nothing.
-  //
-  // First question: is the menu open? Pressed up to three times, because the
-  // trigger is server-rendered and a press landing before React attaches does
-  // nothing at all. **Never pressed while it is already open** — an open menu
-  // lays a full-screen click-catcher over the page (the `setMenuOpen(false)`
-  // div in `components/Home/Menu.tsx`), so the second press is swallowed by
-  // that catcher and Playwright reports a click timeout instead of anything a
-  // reader can act on. Settings answers this question because the menu renders
-  // it whoever is looking.
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    if (await anyItem.isVisible().catch(() => false)) break;
-
-    await trigger.click();
-    await anyItem
-      .waitFor({ state: "visible", timeout: 5_000 })
-      .catch(() => undefined);
-  }
-
-  await expect(
-    anyItem,
-    "the account menu never opened — three presses on the trigger drew nothing",
+    tab,
+    "the bottom bar has no Settings tab, so a shopper cannot reach the sign-out",
   ).toBeVisible();
 
-  // Second question: does it offer sign-out? A different thing entirely. The
-  // menu decides that from the store's own user (`shouldShowLogout`, same
-  // file), and the store is filled by a client fetch after the page is already
-  // interactive. So a menu that is open with no sign-out in it may just be
-  // ahead of that fetch — which is exactly what `AUTH-03` hit, on a page whose
-  // cookies said signed-in and whose header still read "Hello ,".
-  const waitingSince = Date.now();
-  const offered = await signOut
-    .waitFor({ state: "visible", timeout: SIGN_OUT_ITEM_MS })
-    .then(() => true)
-    .catch(() => false);
-  if (offered) return;
-
-  // **Missing at the budget is not the same as missing.** A store that fills at
-  // twenty-three seconds and a store that never fills leave the same empty menu
-  // at twenty, and they are two different findings: one is this budget, the
-  // other is the app. So the wait is carried on once, and the answer goes in the
-  // message. Only on the failing path — a healthy run has already returned.
-  const lateBy = await signOut
-    .waitFor({ state: "visible", timeout: SIGN_OUT_ITEM_LATE_MS })
-    .then(() => Date.now() - waitingSince)
-    .catch(() => null);
-
-  if (lateBy !== null) {
-    expect(
-      false,
-      `the account menu offered sign-out after ${lateBy}ms, which is inside ` +
-        `the ${SIGN_OUT_ITEM_MS + SIGN_OUT_ITEM_LATE_MS}ms this waits in total ` +
-        `but outside the ${SIGN_OUT_ITEM_MS}ms first budget. Nothing is broken ` +
-        `in the app: the item arrives with the store's user, and the store is ` +
-        `filled by getCustomerInfo (services/home.ts) over two round trips to ` +
-        `staging. This budget is the thing to change, and this message is the ` +
-        `measurement to change it by.`,
-    ).toBe(true);
-  }
-
-  // **Close it and open it again.** One question, and it separates the two
-  // findings that are left.
-  //
-  // The item is drawn from `shouldShowLogout` (`components/Home/Menu.tsx`),
-  // which reads the store through `auth.getUser()` — a `getState()` call, not a
-  // subscription. The menu is mounted when it is opened and unmounted when it
-  // is closed (`{menuOpen && <Menu …/>}`, `UserNavTopSection.tsx`). So:
-  //
-  //   * it appears on a second opening — the store had the shopper all along
-  //     and the **mounted** menu never re-read it. Nothing will fix that for a
-  //     shopper except closing the menu, which no shopper knows to do.
-  //   * it is still missing — the store really is empty, and the reading below
-  //     says which call failed to fill it.
-  // Closed the way a shopper closes it. **Not with Escape** — the menu has no
-  // key handler; it closes through the full-screen catcher it lays over the
-  // page (the `setMenuOpen(false)` div, same file), so the close is a click
-  // somewhere away from the panel. The panel is pinned to the top right, so the
-  // far left is safely off it.
-  const reopened = await (async () => {
-    const box = page.viewportSize();
-    await page.mouse
-      .click(5, Math.round((box?.height ?? 800) / 2))
+  const signOut = auth.signOutItem(page);
+  for (let press = 0; press < 3 && !(await signOut.isVisible()); press += 1) {
+    await tab.click();
+    await signOut
+      .waitFor({ state: "visible", timeout: AUTH_SCREEN_MS })
       .catch(() => undefined);
-
-    const closed = await anyItem
-      .waitFor({ state: "hidden", timeout: 5_000 })
-      .then(() => true)
-      .catch(() => false);
-    // It never closed, so opening it again proves nothing either way.
-    if (!closed) return false;
-
-    await trigger.click().catch(() => undefined);
-    return await signOut
-      .waitFor({ state: "visible", timeout: SIGN_OUT_ITEM_MS })
-      .then(() => true)
-      .catch(() => false);
-  })();
-
-  if (reopened) {
-    expect(
-      false,
-      `the account menu offered no sign-out while it was open, and offered it ` +
-        `as soon as it was closed and opened again. So the store held the ` +
-        `shopper the whole time and the mounted menu never re-read it: ` +
-        `shouldShowLogout calls auth.getUser(), which is a getState() read and ` +
-        `not a subscription (components/Home/Menu.tsx). A shopper who opens ` +
-        `the menu before the profile lands is left with no way to sign out.`,
-    ).toBe(true);
   }
+  await expect(
+    signOut,
+    "the Settings tab was pressed three times and never opened the profile page with its logout row. The app sends a guest to the login from there",
+  ).toBeVisible();
+};
 
-  // Only now, and only because it is missing, ask the app who it thinks it is.
-  // The previous version of this asserted the answer instead of reading it: it
-  // said "so it is treating this visitor as a guest" for a state it had never
-  // looked at. Three different faults produce a menu with no sign-out in it,
-  // and they need three different actions — so the reading below is what goes
-  // in the message.
-  expect(offered, await whySignOutIsMissing(page)).toBe(true);
+/** Press the logout row until the app leaves the profile page.
+ *
+ *  The row is always drawn, but it does nothing until the page holds the
+ *  shopper's own data, which arrives after the page is drawn. So a press that
+ *  did nothing is pressed again, as a shopper would. A second press while a
+ *  sign-out is running changes nothing. */
+const pressSignOut = async (page: Page): Promise<void> => {
+  const onProfile = (): boolean =>
+    /\/settings\/?$/.test(new URL(page.url()).pathname);
+
+  for (let press = 0; press < SIGN_OUT_PRESSES && onProfile(); press += 1) {
+    await auth
+      .signOutItem(page)
+      .click({ timeout: SIGN_OUT_LEAVES_MS })
+      .catch(() => undefined);
+    await page
+      .waitForURL((url) => !/\/settings\/?$/.test(url.pathname), {
+        timeout: SIGN_OUT_LEAVES_MS,
+        waitUntil: "commit",
+      })
+      .catch(() => undefined);
+  }
+  if (onProfile()) expect(false, await whySignOutIsMissing(page)).toBe(true);
 };
 
 /** Sign out, and wait until the visitor is a guest again.
@@ -1524,8 +1423,8 @@ export const signOutAndSettle = async (
   page: Page,
   options: { signedIn: CredentialSnapshot },
 ): Promise<void> => {
-  await openAccountMenu(page);
-  await auth.signOutItem(page).click();
+  await openProfilePage(page);
+  await pressSignOut(page);
 
   await expect
     .poll(

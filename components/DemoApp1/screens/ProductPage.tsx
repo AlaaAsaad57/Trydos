@@ -1117,9 +1117,12 @@ export function LikesView({
   burst,
   count,
   onToggle,
+  mark,
   t,
 }: {
   top: number;
+  /** Which review, question or answer this heart is for. Not on the cards with no backend. */
+  mark?: { commentId: string; targetType: string; likes: number };
   liked: boolean;
   burst: number;
   count: React.ReactNode;
@@ -1132,6 +1135,9 @@ export function LikesView({
       aria-label={t("Like")}
       aria-pressed={liked}
       data-pw="demo-product-card-like"
+      data-comment-id={mark?.commentId.replace("-seller_reply", "")}
+      data-target-type={mark?.targetType}
+      data-likes={mark?.likes}
       onClick={onToggle}
       className="absolute flex items-start cursor-pointer font-normal [-webkit-tap-highlight-color:transparent]"
       style={{ insetInlineStart: 0, top: top - 10, padding: "10px 8px", color: INK, ...LINE_9 }}
@@ -1157,7 +1163,9 @@ function CardText({
   date,
   line,
   text,
+  textId,
 }: {
+  textId?: string;
   /** Where the name's line starts: 8 for the first entry of a card, 119 for the answer. */
   top: number;
   name: React.ReactNode;
@@ -1182,6 +1190,7 @@ function CardText({
           buyer writes in any language, whatever the page's language is. */}
       <p
         dir="auto"
+        data-pw={textId}
         className="absolute font-normal overflow-hidden"
         style={{
           insetInlineStart: 8,
@@ -1289,9 +1298,9 @@ function SeeAll({ onClick, testId, t }: { onClick: () => void; testId: string; t
 }
 
 /** A review card's box: 386 x 111, round 15, #FCFCFC, a 0.3 px purple line. */
-function ReviewBox({ children, testId, onOpen }: { children: React.ReactNode; testId: string; onOpen?: () => void }) {
+function ReviewBox({ children, testId, id, onOpen }: { children: React.ReactNode; testId: string; id?: string; onOpen?: () => void }) {
   return (
-    <li data-pw={testId} onClick={onOpen && ((e) => tapped(e, onOpen))} className={`relative shrink-0 ${onOpen ? "cursor-pointer" : ""}`} style={{ width: 386, height: 111, borderRadius: 15, background: "#FCFCFC" }}>
+    <li data-pw={testId} data-comment-id={id} onClick={onOpen && ((e) => tapped(e, onOpen))} className={`relative shrink-0 ${onOpen ? "cursor-pointer" : ""}`} style={{ width: 386, height: 111, borderRadius: 15, background: "#FCFCFC" }}>
       {children}
       <Stroke color={C.purple} width={0.3} radius={15} />
     </li>
@@ -1333,7 +1342,7 @@ function ReviewCard({
   t: T;
 }) {
   return (
-    <ReviewBox testId="demo-product-review-card" onOpen={taps?.all}>
+    <ReviewBox testId="demo-product-review-card" id={review.id} onOpen={taps?.all}>
       <Avatar top={8} src={review.avatar} />
       <CardText
         top={8}
@@ -1341,6 +1350,7 @@ function ReviewCard({
         date={review.date}
         line={review.variant}
         text={review.text}
+        textId="demo-product-review-text"
       />
       {taps && <DotsMark onClick={() => taps.menu(review)} t={t} />}
       <Likes top={92} like={review.like} t={t} />
@@ -1373,6 +1383,8 @@ function QuestionCard({
   return (
     <li
       data-pw="demo-product-question-card"
+      data-comment-id={question.id}
+      data-has-reply={!!answer}
       onClick={taps && ((e) => tapped(e, taps.all))}
       className={`relative shrink-0 ${taps ? "cursor-pointer" : ""}`}
       style={{ width: 386, height: answer ? 222 : waiting ? 141 : 111, borderRadius: 15, background: "#FCFCFC" }}
@@ -1384,6 +1396,7 @@ function QuestionCard({
         date={question.date}
         line={question.variant}
         text={question.text}
+        textId="demo-product-question-text"
       />
       {taps && <DotsMark onClick={() => taps.menu(question)} t={t} />}
       <Likes top={92} like={question.like} t={t} />
@@ -1412,6 +1425,7 @@ function QuestionCard({
             date={answer.date}
             line={answer.greeting}
             text={answer.text}
+            textId="demo-product-answer-text"
           />
           <Likes top={203} like={answer.like} t={t} />
           {answer.minutes !== null && (

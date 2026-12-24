@@ -33,7 +33,7 @@
 //      write because the screen hides a refusal.
 //
 // The storefront draws the rating stars only for a delivered order
-// (`OrderItemsList.tsx`, `isDelevired`). That one line is why steps 2 and 3
+// (`OrderDetailView.tsx`). That one rule is why steps 2 and 3
 // exist at all: without them there is no way to reach the rating screen, and a
 // case that tried would sit waiting for a control that is never drawn.
 //
@@ -93,6 +93,7 @@ import {
   waitForBuyersComment,
   buyersCommentText,
 } from "./actions/productRating";
+import { productReviews } from "./selectors";
 import { markOrderStatusInAdmin } from "./harness/adminOrders";
 import { markOrderDeliveredInFleet } from "./harness/fleetOrders";
 import { type CallRecord } from "./harness/adminSession";
@@ -432,17 +433,23 @@ test("CMT-09 a delivered order earns a review, which is written, changed and rem
     });
 
     await test.step("the order page shows the stars the shopper gave", async () => {
-      // **No reload here, on purpose.** The app re-reads the order by itself
-      // once a rating lands (`router.refresh()` and `getOrderDetails()` in
-      // `RatingOrderItem`), so there is nothing to force. A reload would restart
-      // the client-side fetch and the read would race the skeleton — which is
-      // what it did on the first run, reporting 0 stars for a rating the shop
-      // had accepted.
+      // **Reloaded before each read, on purpose.** The page keeps the stars the
+      // shopper just gave on screen by itself, so without a reload this would
+      // read the app's own memory. After a reload the stars come from the order
+      // the backends answer with. `-1` (not drawn yet) is simply asked again.
       const held = await expect
-        .poll(async () => await starsShownOnOrder(page), {
-          timeout: 90_000,
-          intervals: [2_000, 3_000, 5_000, 5_000, 10_000, 10_000],
-        })
+        .poll(
+          async () => {
+            await page
+              .reload({ waitUntil: "domcontentloaded" })
+              .catch(() => undefined);
+            return await starsShownOnOrder(page);
+          },
+          {
+            timeout: 90_000,
+            intervals: [2_000, 3_000, 5_000, 5_000, 10_000, 10_000],
+          },
+        )
         .toBe(FIRST_STARS)
         .then(() => true)
         .catch(() => false);
@@ -533,7 +540,7 @@ test("CMT-09 a delivered order earns a review, which is written, changed and rem
 
       for (let attempt = 1; attempt <= reloads; attempt += 1) {
         await page.reload({ waitUntil: "load" });
-        stillThere = (await page.locator(`#comment-${reviewId}`).count()) > 0;
+        stillThere = (await productReviews.card(page, String(reviewId)).count()) > 0;
         if (!stillThere) break;
 
         if (Date.now() - startedAt + gapMs >= boundMs) break;

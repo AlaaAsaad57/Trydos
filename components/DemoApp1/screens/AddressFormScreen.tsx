@@ -933,6 +933,7 @@ function PlaceSheet({
                 key={i}
                 type="button"
                 data-pw={`demo-place-${i}`}
+                data-kind={results ? "place" : "province"}
                 whileTap={{ scale: 0.98 }}
                 onClick={row.onClick}
                 className="flex items-center shrink-0 cursor-pointer text-start"

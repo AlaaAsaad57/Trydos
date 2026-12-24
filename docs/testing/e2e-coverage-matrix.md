@@ -945,7 +945,7 @@ Scope: the settings home card, the profile screens (info, size, picture, address
 | PROF-x9 | Personal info form is filled from the account (name, phone) | ✅ | profile.live.spec.ts › PROF-01 | Checks the content, not only that a field exists. |
 | PROF-x10 | Change the name and save | ✅ | profile.live.spec.ts › PROF-02 | Puts the name back in `finally`. |
 | PROF-x11 | One save fans out to stories, chat and core, and each leg is judged on its own | ✅ | profile.live.spec.ts › PROF-02, PROF-03, PROF-04 | `the ${leg} backend took the change` steps. Wallet leg is commented out in code. |
-| PROF-x12 | Gender, e-mail and alternative phone save and survive a reload | ✅ | profile.live.spec.ts › PROF-03 | One check per field. |
+| PROF-x12 | A changed gender saves and survives a reload | ✅ | profile.live.spec.ts › PROF-03 | The new form has no alternative phone (owner). |
 | PROF-x13 | After a save the app moves on, and its stored copy (cookie) keeps the value after a reload | ✅ | profile.live.spec.ts › PROF-02, PROF-03, PROF-04 | A reload proves only the app's own copy. |
 | PROF-x14 | Backends' own copy still holds the new name and picture after sign-out and sign-in | ✅ | profile.live.spec.ts › PROF-08 | Red on purpose per the doc: the stories/chat row mismatch. |
 | PROF-x15 | Name validation: empty, or under 8 characters | ❌ | — | unit only: tests/components/setting/profile/PersonalInfoForm.test.tsx |
@@ -1381,7 +1381,7 @@ Scope: `proxy.ts` locale, region and crawler rules, the staging gate, language a
 |---|---|---|---|---|
 | NAV-x1 | Nav logo is visible | ✅ | staticPages.live.spec.ts › GUEST-37 | Also checked in `gotoHome`. |
 | NAV-x2 | Clicking the logo goes home (`href="/"`) | ❌ | — | No case clicks `NavLogo`. |
-| NAV-x3 | Avatar opens the account menu | ⚠️ | actions/auth.ts `openAccountMenu` | Used only on the sign-out path (login area). |
+| NAV-x3 | Settings tab opens the profile page | ⚠️ | actions/auth.ts `openProfilePage` | Used only on the sign-out path (login area). |
 | NAV-x4 | Menu → Settings | ❌ | — | unit only: tests/components/Home/Menu.test.tsx |
 | NAV-x5 | Menu → Notifications | ❌ | — | unit only: tests/components/Home/Menu.test.tsx |
 | NAV-x6 | Menu → Compare | ❌ | — | The CMP cases open `/compare` by address. unit only: Menu.test.tsx |

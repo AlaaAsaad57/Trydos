@@ -64,6 +64,7 @@ import type { Browser } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import {
   attemptAuth,
+  enterPhone,
   selectOtpMethod,
   signedInSession,
   submitOtp,
@@ -72,10 +73,12 @@ import { gotoAbout } from "./actions/nav";
 import {
   attemptPictureSave,
   choosePicture,
+  PROBE_PICTURE,
+  gotoClientInfo,
   gotoPersonalInfo,
   gotoPicture,
+  openPhoneChange,
   typeName,
-  typePhone,
   watchNotifications,
   attemptSave,
 } from "./actions/profile";
@@ -96,7 +99,7 @@ import { PROFILE_LEGS, recordProfileWrites } from "./harness/profileWrites";
  *  cases between one identity's sign-ins.
  *
  *  `SCRIPT-12` must be Shopper A, because it types Shopper B's number into the
- *  change-number overlay — the number has to be somebody else's for that to be a
+ *  change-number screens — the number has to be somebody else's for that to be a
  *  change at all. Everything else alternates around that.
  *
  *  Order no longer carries any other meaning: each case signs in for itself and
@@ -326,16 +329,7 @@ test("SCRIPT-09 a refused picture upload is reported, and saves nothing", async 
     const fake = await mockBackend(page, scenarios.save.uploadRefused);
     const writes = recordProfileWrites(page);
 
-    // A tiny image the case makes itself, so nothing is read from the account
-    // or from the repository.
-    await choosePicture(page, {
-      name: "trydos-e2e-probe.png",
-      mimeType: "image/png",
-      buffer: Buffer.from(
-        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
-        "base64",
-      ),
-    });
+    await choosePicture(page, PROBE_PICTURE);
 
     const outcome = await attemptPictureSave(page, { timeoutMs: 15_000 });
 
@@ -467,7 +461,9 @@ test("SCRIPT-12 changing the number asks for a confirmation before it saves", as
   const { context, page } = await openCase(browser);
 
   try {
-    await gotoPersonalInfo(page);
+    // The number is changed on the client-information screen, not on the
+    // personal-info form.
+    await gotoClientInfo(page);
 
     const guard = await closeUnnamedCalls(context);
     const fake = await mockBackend(
@@ -481,21 +477,15 @@ test("SCRIPT-12 changing the number asks for a confirmation before it saves", as
     // The second configured identity, never an invented number: the code that
     // follows is a real send, and it must reach a number this project owns.
     const newNumber = envValue("TEST_ACCOUNT_PHONE_2");
-    const took = await typePhone(page, { phone: newNumber });
-    expect(
-      took,
-      "the phone field would not take the new number, so nothing was ever asked to change",
-    ).toBe(true);
-    const outcome = await attemptSave(page, { timeoutMs: 20_000 });
+    await openPhoneChange(page);
+    await enterPhone(page, { phone: newNumber });
 
-    // Asked first: the form refuses a save outright when the account has no
-    // gender, too short a name or an invalid number, and a refused save never
-    // reaches the confirmation step at all. Without this the case would blame a
-    // missing overlay on the app when the form had already said why.
-    expect(
-      outcome.refusedWith,
-      `the form refused the save before any confirmation could be asked for ("${outcome.refusedWith}")`,
-    ).toBeNull();
+    // Asserted on the method choice: it is the first thing the app asks once it
+    // has the new number, so "the shopper was asked" is read from here.
+    await expect(
+      auth.whatsappMethod(page).or(auth.smsMethod(page)).first(),
+      "the shopper was not asked to confirm the new number — the app never offered a way to receive the code",
+    ).toBeVisible({ timeout: 30_000 });
 
     // The save must not have happened yet — that is the whole criterion.
     for (const leg of PROFILE_LEGS) {
@@ -504,22 +494,6 @@ test("SCRIPT-12 changing the number asks for a confirmation before it saves", as
         `the ${leg} backend was sent the new number before the shopper confirmed it`,
       ).toBe(false);
     }
-
-    // Asserted on the method choice, and the reason is worth keeping.
-    //
-    // The confirmation overlay starts at the **method** step, because the number
-    // is already known and locked (`usePhoneVerifyFlow`: `phoneLocked &&
-    // initialPhone` starts at `select-method`). And a locked screen deliberately
-    // does **not** render the "edit phone number" control — which is the very
-    // marker `currentAuthScreen` uses to recognise that screen, so it reports
-    // "closed" for an overlay that is plainly open.
-    //
-    // The method buttons are always rendered, so they are what "the shopper was
-    // asked" is read from here.
-    await expect(
-      auth.whatsappMethod(page).or(auth.smsMethod(page)).first(),
-      "the shopper was not asked to confirm the new number — the confirmation overlay never offered a way to receive the code",
-    ).toBeVisible({ timeout: 30_000 });
 
     // Then finish it, because the criterion is not only that the shopper is
     // asked — it is that **the save which follows carries the confirmation**.

@@ -54,46 +54,57 @@ export const shell = {
    *  The bar caps it at "99+", so it is exact up to 99. */
   count: (page: Page, tab: "cart" | "chat"): Locator =>
     page.getByTestId(`demo-tab-${tab}-count`),
+  /** What opens the bag on this page: the Cart tab, or the bag mark in the
+   *  header of the product page, which draws no bottom bar. */
+  bag: (page: Page): Locator =>
+    page
+      .getByTestId("demo-tab-cart")
+      .or(page.getByTestId("demo-product-bag"))
+      .filter({ visible: true })
+      .first(),
+  /** The number on it. Not drawn while the bag is empty. */
+  bagCount: (page: Page): Locator =>
+    page
+      .getByTestId("demo-tab-cart-count")
+      .or(page.getByTestId("demo-product-bag-count")),
 };
 
-/** The "Select Your Region" popup (`utils/PopupCountry.tsx`).
+/** The country picker, the first screen of the start flow (`AppStartFlow.tsx`).
  *
- *  It appears whenever the app could not work out the country — which is always
- *  true here, because the server is reached over loopback and there is no geo
- *  header to read, so the app redirects to `?no-country=true`. It is a real
- *  modal: `fixed inset-0` with a backdrop, and it swallows every click until a
- *  country is chosen. Any journey that does not deal with it fails on its first
- *  click, whatever that click was. */
+ *  It appears whenever the app could not work out the country. Over loopback
+ *  there is no geo header, so the app redirects to `?no-country=true`. It
+ *  covers the whole page until a country is chosen. */
 export const region = {
-  /** The backdrop, which is up for the whole time the popup is.
-   *
-   *  Not the same thing as `popup` below, and the difference matters. This
-   *  component draws the backdrop first and spends a moment on a "Preparing your
-   *  experience" screen while it fetches the country list; `Change-Url-Container`
-   *  only exists once that list has arrived. A helper that waits for the list
-   *  alone and gives up therefore leaves a full-screen backdrop over the page,
-   *  and every later click in the case is swallowed by it with a confusing
-   *  "intercepts pointer events". */
-  backdrop: (page: Page): Locator => page.getByTestId("country-popup"),
-  popup: (page: Page): Locator => page.getByTestId("Change-Url-Container"),
-  /** One country row. `iso` is lower case: `iq`, `lb`, `sy`, `tr`.
-   *
-   *  Matched without regard to letter case. The hook carries the backend's own
-   *  `iso`, and the backend is not consistent: the settings screen was measured
-   *  drawing `LB` beside `sy` in the same list. */
+  /** The start flow's own layer. It is up before the country list arrives. */
+  backdrop: (page: Page): Locator => page.getByTestId("new-login-widget"),
+  popup: (page: Page): Locator => page.getByTestId("demo-country-picker"),
+  /** The picker's own words when the country list could not be read. */
+  loadFailed: (page: Page): Locator => page.getByTestId("country-load-failed"),
+  /** One country row. `iso` is lower case: `iq`, `lb`, `sy`, `tr`. */
   country: (page: Page, iso: string): Locator =>
-    page.locator(`[data-pw="personal-info-countries-${iso}" i]`),
+    page.getByTestId(`demo-picker-country-${iso}`),
+  /** Every real row. The grey rows of the loading state share the prefix. */
   anyCountry: (page: Page): Locator =>
-    page.locator('[data-pw^="personal-info-countries-"]'),
+    page.locator(
+      '[data-pw^="demo-picker-country-"]:not([data-pw$="-skeleton"])',
+    ),
 };
 
 /** The two settings screens that change the locale
  *  (`components/settings/LanguageSetting.tsx`,
  *  `components/settings/PersonalInfoCountries.tsx`). */
 export const localeSettings = {
-  /** The entries on the main settings page that open each screen. */
-  countryEntry: (page: Page): Locator => page.getByTestId("country-button"),
-  languageEntry: (page: Page): Locator => page.getByTestId("language-button"),
+  /** The entries on Settings (`/settings/preferences`, `SettingsScreen.tsx`)
+   *  that open each screen. It is the only settings page a guest may open:
+   *  `/settings` sends a guest to the login. */
+  countryEntry: (page: Page): Locator =>
+    page.getByTestId("app-settings-country"),
+  languageEntry: (page: Page): Locator =>
+    page.getByTestId("app-settings-language"),
+  /** One country row on that screen. The `i` ignores letter case: the backend
+   *  writes `LB` beside `sy` in the same list. */
+  country: (page: Page, iso: string): Locator =>
+    page.locator(`[data-pw="personal-info-countries-${iso}" i]`),
   /** One language row. `code` is `en`, `ar`, `tr` or `ku`. */
   language: (page: Page, code: string): Locator =>
     page.getByTestId(`language-${code}`),
@@ -116,23 +127,23 @@ export const meaningMark = (card: Locator): Locator =>
   card.getByTestId("found-by-meaning");
 
 export const search = {
-  /** Opens the search. The input exists in the DOM before this is clicked, but
-   *  renders `disabled` — so a spec that goes straight for the input waits
-   *  forever on "element is not enabled". */
-  icon: (page: Page): Locator => page.getByTestId("searchIcon_mainPage"),
-  // An id, not a `data-pw`: this input already had a stable one, and an id is
-  // just as language-independent.
-  input: (page: Page): Locator => page.locator("#search-element"),
+  /** The field of the search page (`/[lang]/search`, `AppSearch.tsx`). The
+   *  Search tab of the bottom bar opens that page. */
+  input: (page: Page): Locator => page.getByTestId("demo-search-input"),
   resultLink: (page: Page): Locator => page.getByTestId("product-result-link"),
   /** The result row of one product. The box draws rows for its own page only,
    *  so no hidden copy exists. */
   resultRow: (page: Page, slug: string): Locator =>
     search.resultLink(page).and(linkToProduct(page, slug)),
-  /** Everything under the input: history, results and buttons. It is drawn only
-   *  while the search is open. */
+  /** The product's name in its row, without the "AI" mark that a product found
+   *  by meaning has beside it. */
+  resultName: (page: Page, slug: string): Locator =>
+    search.resultRow(page, slug).locator(".result-product-text"),
+  /** Everything under the input: history, results and buttons. It is on screen
+   *  only while the search page is. */
   box: (page: Page): Locator => page.getByTestId("searchContainer"),
-  /** The X in the input: it empties the word, and closes an empty box. */
-  clearOrClose: (page: Page): Locator => page.getByTestId("SearchInputCloseIcon"),
+  /** The X in the input. Drawn only while the field holds a word. */
+  clear: (page: Page): Locator => page.getByTestId("demo-search-clear"),
   /** The "Search" button **as a link**. While a search is loading, the same
    *  hook is on a plain box that leads nowhere. */
   submit: (page: Page): Locator =>
@@ -167,69 +178,57 @@ export const search = {
 };
 
 export const listing = {
-  card: (page: Page): Locator => page.getByTestId("product-card"),
-  /** A real product card's link — an `<a>` that actually points at a product.
-   *
-   *  The `href` is part of the hook on purpose. A loading placeholder can carry
-   *  the same `data-pw` while the real row is still streaming, and the first
-   *  match on the page is then a grey box, not a card. Requiring a
-   *  `/products/` address means only a link that can open a product is ever
-   *  clicked, whatever a future skeleton copies. */
+  /** One product card, wherever a listing draws it: home rows, the store page,
+   *  the results page (`ProductCard` in `StorePage.tsx`). Only a card whose name
+   *  is a real link to a product counts. */
+  card: (page: Page): Locator =>
+    page
+      .locator('article[data-pw^="demo-listing-product-"]')
+      .filter({ has: page.locator('a[data-pw="product_link"]') }),
+  /** A card's link: the product's name. The `href` is part of the hook on
+   *  purpose, so only a link that can open a product is ever clicked. */
   cardLink: (page: Page): Locator =>
     page.locator('a[data-pw="product_link"][href*="/products/"]'),
-  cardName: (page: Page): Locator => page.getByTestId("product-name"),
   /** The visible card of one product. Visible only: after a move inside the app
    *  the previous page stays in the document, hidden. */
   cardOf: (page: Page, slug: string): Locator =>
-    listing
-      .cardLink(page)
-      .and(linkToProduct(page, slug))
+    page
+      .locator('article[data-pw^="demo-listing-product-"]')
+      .filter({ has: linkToProduct(page, slug) })
       .filter({ visible: true }),
-  /** The listing page's own search input. */
+  /** The Add button on a card. It opens the add-to-bag sheet over the page. */
+  addOnCard: (page: Page): Locator =>
+    page.getByTestId("demo-listing-add").filter({ visible: true }),
+  /** The listing page's own search input. It opens by itself when the address
+   *  holds a word. */
   searchInput: (page: Page): Locator =>
-    page.locator("#filter-search").filter({ visible: true }),
-  /** Every entry in the home page's category bar
-   *  (`components/Home/CategoryNavMobile.tsx`). Each carries its slug in
-   *  `data-id`.
+    page.getByTestId("demo-listing-search-input").filter({ visible: true }),
+  /** Every category in the home page's header (`HomeHeader.tsx`). The slug is
+   *  the end of the label.
    *
-   *  **Visible entries only.** After a move between the home page and a
-   *  category page the app keeps the previous page in the document, hidden, so
-   *  the same entry exists twice. Measured: the hidden copy of the home page's
-   *  bar was matched first and read as "not open" for a category that was open
-   *  on screen.
-   *
-   *  **Real entries only — `[data-id]`.** The loading skeleton
-   *  (`components/skeleton/MobileNavigation.tsx`) draws ten placeholder links
-   *  with the same `data-pw` and no `data-id`. Matching those let the wait
-   *  pass before the categories arrived, and the read then found no slug at
-   *  all: GUEST-47 failed that way on run 36395039292 in 5.6 seconds. */
+   *  **Visible entries only.** After a move between the home page and a category
+   *  page the app keeps the previous page in the document, hidden, so the same
+   *  entry exists twice. */
   categoryLinks: (page: Page): Locator =>
-    page.locator('[data-pw="category-Link"][data-id]:visible'),
+    page.locator('a[data-pw^="demo-category-"]:visible'),
   /** One entry in the category bar, by slug. Visible only — see above. */
   categoryLink: (page: Page, slug: string): Locator =>
-    page.locator(`[data-pw="category-Link"][data-id="${slug}"]:visible`),
-  /** The mark drawn inside the category entry that is open now. */
-  activeCategoryMark: (scope: Locator): Locator =>
-    scope.getByTestId("activeCategoryIcon"),
-  // There is deliberately no "any link containing /products/" locator here —
-  // the address above is an extra condition on the card hook, never a hook of
-  // its own.
-  // Category tiles use that same path shape (`/products/Bodysuits-253`), so such
-  // a locator clicks a category, the app answers `?message=product_not_found`,
-  // and the failure looks like a broken product page. Use the card hook.
+    page.locator(`a[data-pw="demo-category-${slug}"]:visible`),
 };
 
 export const product = {
   name: (page: Page): Locator => page.getByTestId("productName_productPage"),
-  price: (page: Page): Locator => page.getByTestId("product-price"),
-  addToCart: (page: Page): Locator => page.getByTestId("addToCartButton"),
-  /** The arrow in the product's own top bar (`ProductBackButton`).
+  addToCart: (page: Page): Locator => page
+      .locator('[data-pw="demo-buy-plus"], [data-pw="demo-buy-pill"]')
+      .filter({ visible: true })
+      .first(),
+  /** The arrow in the product's own top bar (`ProductPage.tsx`).
    *
    *  Not the browser's Back. The two are the same thing only when the product
    *  was opened as an overlay; opened as a full page this control pushes the
    *  page it came from instead. A journey about coming back has to use the one
    *  a shopper actually presses. */
-  backButton: (page: Page): Locator => page.getByTestId("backIcon_productPage"),
+  backButton: (page: Page): Locator => page.getByTestId("demo-product-back"),
 };
 
 /** The home page's own rows.
@@ -237,16 +236,15 @@ export const product = {
  *  Its boutique list is the only long scroll in the app that a guest reaches
  *  without typing anything, which is why the scroll journeys use it. */
 export const home = {
-  /** One boutique card. `BoutiqueWrapper` gives each an `id` of
-   *  `boutique-<slug>`, which is language-independent and already there. */
-  boutiqueCard: (page: Page): Locator => page.locator('[id^="boutique-"]'),
+  /** One boutique card (`OfferCard` in `HomeRows.tsx`). */
+  boutiqueCard: (page: Page): Locator =>
+    page.locator('article[data-pw^="boutique-"]'),
   /** The banner, which opens that boutique's own listing as an overlay. */
   boutiqueLink: (page: Page): Locator => page.getByTestId("boutique_link"),
   /** A product tile in a boutique's strip.
    *
    *  Its sibling `boutique_category_link` opens a listing, and both are drawn by
-   *  the same loop from the same `/products/…`-shaped address — see the note in
-   *  `BoutiqueWrapper`. Only this one reaches a product page. */
+   *  the same loop. Only this one reaches a product page. */
   boutiqueProductLink: (page: Page): Locator =>
     page.getByTestId("boutique_product_link"),
 };
@@ -327,33 +325,10 @@ export const auth = {
     page.getByTestId("not registered"),
   Terms: (page: Page): Locator => page.getByTestId("agree-continue"),
   AlreadyRegistered:(page:Page):Locator =>page.getByTestId("registered"),
-  /** The nav control that opened the account menu.
-   *
-   *  **Gone since Stage 3, Task 9:** it lived in the old top nav
-   *  (`UserAvatar.tsx`, `UserNavTopSection.tsx`, both deleted). Sign-out comes
-   *  back as the new profile screen's logout row in Stage 4, which replaces
-   *  this selector. Until then `openAccountMenu` fails on it and names the gap. */
-  accountMenuTrigger: (page: Page): Locator =>
-    page.getByTestId("avatar-options"),
-  /** The sign-out item inside the account menu (`components/Home/Menu.tsx`).
-   *
-   *  Only offered to an account that has a usable phone on it, so it is absent
-   *  for a plain guest — which is why a case that clicks it has proved it was
-   *  signed in first. */
-  signOutItem: (page: Page): Locator => page.getByTestId("logout"),
-  /** Any item that is in the account menu whoever is looking.
-   *
-   *  "Is the menu open?" and "is this visitor signed in?" are two questions, and
-   *  `signOutItem` above can only answer the second. Settings is rendered
-   *  unconditionally (`components/Home/Menu.tsx`), so it answers the first
-   *  without claiming anything about the account.
-   *
-   *  Needed because an open menu lays a full-screen click-catcher over the page
-   *  — the `setMenuOpen(false)` div in the same file — so a helper that cannot
-   *  tell "open" from "shut" will press the trigger again into that catcher and
-   *  fail as a click timeout naming nothing. */
-  accountMenuAnyItem: (page: Page): Locator =>
-    page.getByTestId("Settings-Icon"),
+  /** The row that signs out, the last one on the shopper's profile page
+   *  (`ProfileScreen.tsx`). The page is served to a signed-in shopper only, so
+   *  a case that presses this row has proved it was signed in first. */
+  signOutItem: (page: Page): Locator => page.getByTestId("demo-menu-7"),
 };
 
 /** The QR login (`components/Login/Qr*.tsx`, and the login widget's QR screen).
@@ -364,8 +339,10 @@ export const auth = {
 export const qrLogin = {
   /** On the login widget's first screen: "show a QR code". */
   showCode: (page: Page): Locator => page.getByTestId("scan-qr-code"),
-  /** In Settings, on a signed-in shopper's card. */
-  openSheet: (page: Page): Locator => page.getByTestId("settings-qr"),
+  /** The "Web" switch on the signed-in shopper's profile page
+   *  (`ProfileScreen.tsx`). On a computer it shows a code; on a phone it opens
+   *  the camera at once. */
+  openSheet: (page: Page): Locator => page.getByTestId("demo-profile-web"),
   /** The box the code is drawn in. It is there while the code still loads. */
   code: (page: Page): Locator => page.getByTestId("qr-code-card"),
   /** The picture in that box. **Only for `count()`** — see the note above. */
@@ -398,516 +375,399 @@ export const qrLogin = {
       .filter({ hasText: "Login was declined on your phone" }),
 };
 
-/** The shopper's own details: the card on the settings page, and the form
- *  behind it (`components/setting/profile/`).
+/** The shopper's own details: the profile page (`/settings`), and the screens
+ *  behind it (`components/DemoApp1/screens/`).
  *
- *  Two of these are not `data-pw`, and both on purpose:
- *
- *  * **`card`** is found by its `aria-label`, which is a plain English literal
- *    in the app rather than a translated string, so it does not move with the
- *    language. It is also the signal itself: the whole link is only rendered
- *    for a visitor the app considers signed in, so finding it *is* the proof,
- *    and a `data-pw` would have to be added to the app to say the same thing.
- *  * **`verifiedMark`** is found by the icon's `src`. The label beside it
- *    ("Verified" / "Verify Now") goes through `translateFunction`, so matching
- *    the text would pass in English and fail in Arabic — and the two states are
- *    two different files, so the icon path is the language-independent fact.
- */
+ *  `/settings` is served to a signed-in shopper only: a guest is sent to the
+ *  login. So `page` being on screen is the app saying somebody is signed in. */
 export const profile = {
-  /** The card on the settings page. Present only when signed in.
-   *
-   *  By its address, not by its accessible name, and that is a workaround for a
-   *  real defect rather than a preference: the card's link is written with
-   *  `aria-label="View Profile"`, but `components/global/NextLink.tsx` renders
-   *  no `aria-label` at all, so the attribute never reaches the page. The link
-   *  wraps no text either, which leaves it with no accessible name whatsoever.
-   *  Matching the name therefore finds nothing — and "no card" is exactly what
-   *  a signed-out visitor looks like, so the miss reads as a real failure.
-   *
-   *  Its `href` is the next most stable thing about it and needs no language.
-   *  `$=` and not `*=`: the same card also links to `/settings/profile/picture`
-   *  and `/settings/profile/size`, which a looser match would pick up.
-   *
-   *  **Point this back at the accessible name once `NextLink` renders one.** */
-  card: (page: Page): Locator =>
-    page.locator('a[href$="/settings/profile"]'),
-  /** Shown when the account has a usable phone on record. */
-  verifiedMark: (page: Page): Locator =>
-    page.locator('img[src="/icons/settings/VerifiedUserIcon.svg"]'),
-  /** Shown when it does not — the shopper is invited to verify. */
+  /** The profile page itself. */
+  page: (page: Page): Locator => page.getByTestId("demo-profile"),
+  /** The shopper's card on it. */
+  card: (page: Page): Locator => page.getByTestId("demo-profile-card"),
+  /** The "Unverified account" card. Drawn for an account with no usable phone,
+   *  and also when the chat or the stories sign-in is missing. */
   unverifiedMark: (page: Page): Locator =>
-    page.locator('img[src="/icons/settings/verifyUserIcon.svg"]'),
+    page.getByTestId("demo-profile-promo-verifiedDark"),
+  /** The photo on the card. It opens the picture screen. */
+  photoOnCard: (page: Page): Locator => page.getByTestId("demo-profile-photo"),
 
-  /** The personal-info form. */
-  nameField: (page: Page): Locator =>
-    page.getByTestId("personal-info-recipient-name-input"),
-  phoneField: (page: Page): Locator =>
-    page.getByTestId("personal-info-phone-number-input"),
-  alternativePhoneField: (page: Page): Locator =>
-    page.getByTestId("personal-info-alternative-phone-number-input"),
-  emailField: (page: Page): Locator =>
-    page.getByTestId("personal-info-Contact-email-input"),
-  saveButton: (page: Page): Locator =>
-    page.getByTestId("personal-info-save-button"),
-  /** The gender the account already has. Absent when none is set — and the
-   *  form refuses to save at all until one is, so this is worth asking about
-   *  before blaming a backend for a save that never went out. */
+  /** The client-information screen: the account's phone, and whether it is
+   *  verified. The personal-info form has no phone field any more. */
+  clientInfoScreen: (page: Page): Locator =>
+    page.getByTestId("demo-client-info"),
+  /** The word "Verified". Empty for an account with no usable phone. */
+  verifiedMark: (page: Page): Locator =>
+    page.getByTestId("demo-client-info-verified"),
+  accountPhone: (page: Page): Locator =>
+    page.getByTestId("demo-client-info-phone"),
+  changePhoneButton: (page: Page): Locator =>
+    page.getByTestId("demo-client-info-change-phone"),
+
+  /** "Edit" in the head of a form screen, and "Cancel" while it is edited. */
+  editButton: (screen: Locator): Locator =>
+    screen.getByTestId("demo-header-action"),
+  /** What a screen's own small message says (the size and picture screens). */
+  toast: (page: Page): Locator => page.getByTestId("demo-toast"),
+
+  /** The personal-info form. Its fields are read-only until Edit is pressed. */
+  infoScreen: (page: Page): Locator => page.getByTestId("demo-personal-info"),
+  nameField: (page: Page): Locator => page.getByTestId("demo-personal-name"),
+  emailField: (page: Page): Locator => page.getByTestId("demo-personal-email"),
+  /** Drawn only while something is changed and not yet sent. */
+  saveButton: (page: Page): Locator => page.getByTestId("demo-personal-save"),
+  /** The red line under each field the form refused. */
+  fieldErrors: (page: Page): Locator =>
+    page.locator(
+      '[data-pw="demo-personal-name-error"], [data-pw="demo-personal-email-error"], [data-pw="demo-personal-gender-error"]',
+    ),
+  /** The boxes of the sheet that asks for the code sent to a new e-mail. */
+  emailCodeBoxes: (page: Page): Locator =>
+    page.getByTestId("demo-email-code-boxes"),
+  /** The gender the account already has. Absent when none is set, and the form
+   *  refuses to save at all until one is. */
   chosenGender: (page: Page): Locator =>
-    page.getByTestId("active-gender-input"),
-  /** All three gender choices, in the order they are drawn: Man, Woman, Other.
-   *
-   *  Two markers rather than one because the app swaps the marker on the chosen
-   *  one — `active-gender-input` when picked, `gender-input` when not — so
-   *  neither on its own finds all three, and their position is the only
-   *  language-independent way to say which is which. */
+    page.locator('[data-pw^="demo-gender-"][aria-pressed="true"]'),
+  /** All three gender choices, in the order they are drawn: Man, Women, Other. */
   genderChoices: (page: Page): Locator =>
-    page.locator('[data-pw="gender-input"], [data-pw="active-gender-input"]'),
+    page.locator('[data-pw^="demo-gender-"]'),
 
-  /** The size screen (`components/settings/ProfileSizeInfo.tsx`). */
-  heightField: (page: Page): Locator =>
-    page.getByTestId("personal-size-tall-input"),
-  weightField: (page: Page): Locator =>
-    page.getByTestId("personal-size-weight-input"),
-  sizeSaveButton: (page: Page): Locator =>
-    page.getByTestId("personal-size-save-button"),
+  /** The size screen (`BodyScreen.tsx`). */
+  sizeScreen: (page: Page): Locator => page.getByTestId("demo-body"),
+  heightField: (page: Page): Locator => page.getByTestId("demo-body-height"),
+  weightField: (page: Page): Locator => page.getByTestId("demo-body-weight"),
+  sizeSaveButton: (page: Page): Locator => page.getByTestId("demo-body-save"),
 
-  /** The picture screen (`components/settings/UploadProfilePhoto.tsx`).
+  /** The picture screen (`PhotoScreen.tsx`).
    *
-   *  The file input is hidden and carries an `id` rather than a marker, so it is
-   *  reached by that id — a hidden input is set with `setInputFiles`, which does
-   *  not need it to be visible or clicked. */
+   *  It has two hidden file inputs: "Choose", and "Take Photo", which carries
+   *  `capture`. A hidden input is set with `setInputFiles`. */
   pictureFilePicker: (page: Page): Locator =>
-    page.locator("#profile-file-picker"),
-  /** Always on the screen, so this is what "the screen rendered" is read from —
-   *  unlike Save, which the back bar only fills when there is a change. */
+    page.locator('[data-pw="demo-photo"] input[type="file"]:not([capture])'),
+  /** "Choose". Always on the screen, so "the screen rendered" is read from it. */
   changePhotoMenu: (page: Page): Locator =>
-    page.getByTestId("change-photo-menu"),
-  /** Save on this screen is the back bar's own control, which takes its marker
-   *  straight from `DataCy` — hence no `-save-button` suffix here. */
-  pictureSaveButton: (page: Page): Locator => page.getByTestId("save-image"),
-  /** Remove the picture.
-   *
-   *  **Also the answer to "does this account have a picture".** The screen
-   *  initialises its state from the account's stored image and renders this
-   *  control only when there is one, so on a freshly loaded screen its presence
-   *  *is* the account having a picture. That is why nothing here needs a new
-   *  marker in application markup to read the picture back. */
+    page.getByTestId("demo-photo-choose"),
+  /** Drawn while a chosen picture waits to be saved. `aria-disabled` until the
+   *  picture is ready to be cut. */
+  pictureSaveButton: (page: Page): Locator =>
+    page.getByTestId("demo-photo-save"),
+  /** Remove the picture. Drawn only while the account has one, so it is also
+   *  the answer to "does this account have a picture". It saves at once. */
   removePictureButton: (page: Page): Locator =>
-    page.getByTestId("remove-photo-button"),
+    page.getByTestId("demo-photo-remove"),
 
-  /** The address screen (`components/settings/PersonalInfoAddress.tsx`, whose
-   *  form is the cart's `AddAddressForm`).
-   *
-   *  Three of these markers are misspelled in the markup — `AddAddres`,
-   *  `Edit-Addres-Icon`. They are matched as they are: renaming them is an
-   *  application change with no test value, and this comment is cheaper than
-   *  the confusion of a silent mismatch. */
-  addressCards: (page: Page): Locator => page.getByTestId("Address"),
-  addAddressButton: (page: Page): Locator => page.getByTestId("AddAddres"),
-  deleteAddressIcon: (page: Page): Locator =>
-    page.getByTestId("Delete-Address-Icon"),
-  addressTitleField: (page: Page): Locator =>
-    page.getByTestId("add-address-input"),
-  addressDetailField: (page: Page): Locator =>
-    page.getByTestId("Detailed-Address-field").locator("textarea, input"),
-  addressForm: (page: Page): Locator => page.getByTestId("add-address-form"),
+  /** The address list (`AddressListScreen.tsx`). The cards are numbered. */
+  addressCards: (page: Page): Locator => page.getByTestId(/^demo-address-\d+$/),
+  /** Drawn once the account's list has answered and holds nothing. */
+  noAddresses: (page: Page): Locator => page.getByTestId("demo-address-empty"),
+  addAddressButton: (page: Page): Locator =>
+    page.getByTestId("demo-address-add"),
+  deleteAddressIcon: (card: Locator): Locator =>
+    card.getByTestId(/^demo-address-delete-\d+$/),
   /** The confirmation the delete icon opens. Deleting is two steps, and missing
    *  the second leaves the address on a shared account. */
   confirmDeleteAddress: (page: Page): Locator =>
-    page.getByTestId("Yes-Delete-Address"),
-  /** Save on the address form. The bar around it is
-   *  `add-address-buttons-container`. */
+    page.getByTestId("demo-address-delete-confirm"),
+
+  /** The address form. The settings and the checkout draw the same fields
+   *  (`useAddressForm`), each in its own frame with its own Save. */
+  addressForm: (page: Page): Locator => page.getByTestId("demo-address-form"),
   saveAddressButton: (page: Page): Locator =>
-    page.getByTestId("AddSaveButton"),
+    page.getByTestId("demo-address-save"),
+  checkoutAddressForm: (page: Page): Locator =>
+    page.getByTestId("demo-cart-address-form"),
+  checkoutSaveAddressButton: (page: Page): Locator =>
+    page.getByTestId("demo-cart-address-save"),
+  /** The checkout's way to its address sheet: the empty box, or "Change" on
+   *  the address card. */
+  checkoutOpenAddresses: (page: Page): Locator =>
+    page
+      .getByTestId("demo-checkout-choose-address")
+      .or(
+        page
+          .getByTestId("demo-checkout-address")
+          .getByTestId("demo-checkout-change"),
+      ),
+  checkoutAddressSheet: (page: Page): Locator =>
+    page.getByTestId("demo-cart-address-sheet"),
+  checkoutAddAddress: (page: Page): Locator =>
+    page.getByTestId("demo-cart-address-add"),
+  addressTitleField: (page: Page): Locator =>
+    page.getByTestId("demo-address-title"),
+  addressDetailField: (page: Page): Locator =>
+    page.getByTestId("demo-address-detail"),
+  addressRecipientField: (page: Page): Locator =>
+    page.getByTestId("demo-address-recipient"),
+  addressPhoneField: (page: Page): Locator =>
+    page.getByTestId("demo-address-phone"),
   /** Opens the region picker. The form will not save without a region. */
   selectRegionButton: (page: Page): Locator =>
-    page.getByTestId("Change-From-List"),
-  /** A province row: clicking it drills one level deeper and leaves the picker
-   *  open. It never finishes the choice. */
+    page.getByTestId("demo-address-place"),
+  /** The picker itself. While it is open it covers the form's Save. */
+  regionPicker: (page: Page): Locator => page.getByTestId("demo-place-sheet"),
+  /** A province row: pressing it searches for the places in it and leaves the
+   *  picker open. It never finishes the choice. */
   provinceChoices: (page: Page): Locator =>
-    page.getByTestId("province-search-result"),
-  /** A leaf row: clicking it sets the region and closes the picker.
-   *
-   *  The two rows used to share one marker, so a caller could not tell "this
-   *  click goes deeper" from "this click finishes" and had to keep clicking
-   *  until the panel happened to close. They are separate markers now. */
+    page.locator('[data-pw^="demo-place-"][data-kind="province"]'),
+  /** A place row: pressing it sets the region and closes the picker. */
   regionChoices: (page: Page): Locator =>
-    page.getByTestId("region-search-result"),
-  /** The picker panel itself. While it is open it covers the form's Save. */
-  regionPicker: (page: Page): Locator =>
-    page.getByTestId("Extended-Choose-Area"),
-  addressRecipientField: (page: Page): Locator =>
-    page.getByTestId("recipient-name-input"),
-  addressPhoneField: (page: Page): Locator =>
-    page.getByTestId("Contact-Phone-input"),
+    page.locator('[data-pw^="demo-place-"][data-kind="place"]'),
 };
 
-/** The sheet the product page's "Buy" control opens
- *  (`components/cart/AddToCart/`).
+/** The add-to-bag sheet on the product page (`ProductBuy.tsx`).
  *
- *  **"Buy" on the product page adds nothing.** It only calls
- *  `setSelectedProductForCart`, which mounts this sheet. The call that reaches
- *  the cart backend is the sheet's own "Add To Bag" button, so a journey that
- *  clicks the product page control and stops has added nothing at all.
- *
- *  `addToBag` is found by its `id` rather than a `data-pw`, and that id is
- *  already on the element carrying the click handler
- *  (`components/cart/AddToCart/Button.tsx`). An id is as language-independent as
- *  a marker, so a second hook beside it would buy nothing. The sheet has no
- *  container marker of its own, so this control being visible is also how "the
- *  sheet is open" is read. */
+ *  The size list is in the sheet. The buttons are on the buy bar, which stays
+ *  over the sheet's lower end. */
 export const addToCartSheet = {
-  /** The product card at the top of the sheet.
-   *
-   *  **This, not `addToBag`, is how "the sheet is open" is read.** The sheet
-   *  swaps its button for "Notify Me When Variant Is Available" whenever the
-   *  chosen variant is sold out (`shouldShowNotifyButton` in
-   *  `AddToCartComponent`), so on a sold-out product `addToBag` does not exist
-   *  and a wait on it times out on a sheet that is plainly open. The card is
-   *  drawn either way. */
-  card: (page: Page): Locator => page.getByTestId("product-name-label"),
-  /** The sheet itself, and the only place its loading state is readable.
-   *
-   *  `data-loading` is the sheet's own `loading` flag. It goes true while the
-   *  sheet re-reads the product (`getAllProductData`), and while it is true the
-   *  button's click handler returns without calling anything —
-   *  `if (!loading && !initialLoading)` in `AddToCart/Button.tsx`. A press in
-   *  that window is swallowed in silence: no request, no message, no change. The
-   *  same read also resets the chosen colour and size when it lands, so a choice
-   *  made too early is thrown away. Wait for `"false"` before touching the
-   *  sheet. */
-  sheet: (page: Page): Locator => page.getByTestId("add-to-cart-sheet"),
-  /** The real "Add To Bag" button, and only it.
-   *
-   *  **Never `#add-to-cart-button-container`.** Two different components put
-   *  that same id on their button — `AddToCart/Button.tsx` and
-   *  `AddToCart/NotifyButton.tsx` — and only one of them is on screen at a time.
-   *  So a wait on the id is answered by the sold-out "Notify Me When Variant Is
-   *  Available" button as happily as by the buy one. A live run pressed it, the
-   *  press was accepted, nothing went in the bag, and the failure blamed the cart
-   *  backend. `data-pw="add-to-bag"` is on the buy button alone. */
-  addToBag: (page: Page): Locator => page.getByTestId("add-to-bag"),
-  /** The sold-out button that takes the buy button's place.
-   *
-   *  Its presence is the app's own answer to "this variant cannot be bought"
-   *  (`shouldShowNotifyButton` in `AddToCartComponent`). */
-  notifyMe: (page: Page): Locator => page.getByTestId("notify_container_2"),
-  /** One size choice. Absent for a product that has no sizes — which is not an
-   *  error, and is why the action asks rather than waits. */
-  size: (page: Page): Locator => page.getByTestId("add-to-cart-size"),
-  /** One colour choice. Same rule as `size`. */
-  colour: (page: Page): Locator => page.getByTestId("add-to-cart-color"),
+  /** The size list. Drawn on every state of the sheet, sold out or not, so it
+   *  is how "the sheet is open" is read. */
+  card: (page: Page): Locator => page.getByTestId("demo-buy-sizes"),
+  /** The dimmed page behind the sheet; a tap on it closes the sheet. */
+  backdrop: (page: Page): Locator =>
+    page.getByTestId("demo-buy-sheet").getByTestId("demo-sheet-backdrop"),
+  /** "Price Changed": it opens after an add when the bag line has another price
+   *  than the page showed. This is its "Continue". */
+  keepNewPrice: (page: Page): Locator =>
+    page.getByTestId("price-changed-modal-continue"),
+  /** The button that puts one piece in the bag, and only while it takes a
+   *  press. "Add to bag" is off until a size is picked. "Add More" takes its
+   *  place when the picked size is in the bag already. A sold-out size draws
+   *  "Notify me" instead, which this never matches. */
+  addToBag: (page: Page): Locator =>
+    page.locator('[data-pw="demo-buy-add"]:enabled, [data-pw="demo-buy-more"]:enabled'),
+  size: (page: Page): Locator =>
+    addToCartSheet.card(page).locator('[data-pw^="demo-buy-size-"]:is(button)'),
+  /** The one colour control; the arrow keys move it by one colour. */
+  colours: (page: Page): Locator =>
+    page.getByTestId("demo-buy-card").getByTestId("demo-listing-colors"),
+  colourDots: (page: Page): Locator =>
+    page.getByTestId("demo-buy-card").getByTestId("demo-listing-swatch"),
 };
 
+/** The bag on the cart page (`BagPage.tsx`). */
 export const cart = {
-  /** The cart itself, on the cart page the Cart tab opens. Not `bag-viewer` — that one
-   *  lives in `ShippingAddressContainer` and only exists once you are far enough
-   *  into checkout to be choosing an address. */
-  drawer: (page: Page): Locator => page.getByTestId("cartPage-container"),
-  /** The cart page's own box (`CartSteps` in `components/Cart/CartPage.tsx`).
-   *
-   *  The cart is the page `/[lang]/cart` now, not a drawer. `drawer` above is
-   *  still the cart inside that page, and the loading skeleton carries the same
-   *  marker. This one is drawn only by the page, so it says "this is the cart
-   *  page" and nothing else. */
-  page: (page: Page): Locator => page.getByTestId("cart-page"),
-  header: (page: Page): Locator =>
-    page.getByTestId("cartPage-header-container"),
-  /** One line in the cart drawer (`components/cart/index.tsx`).
-   *
-   *  Not `bag-product-viewer`: that is the summary strip on the **checkout**
-   *  screen, so counting it while the drawer is open finds nothing and reads as
-   *  an empty cart. */
-  lines: (page: Page): Locator => page.getByTestId("one-product"),
-  /** The drawer header's own count. Drawn only when the cart is not empty. */
-  lineCount: (page: Page): Locator => page.getByTestId("length-ofItems"),
-  /** The summary strip on the checkout screen. */
-  items: (page: Page): Locator => page.getByTestId("bag-product-viewer"),
-  /** The payable total — what the shop will charge
-   *  (`components/Cart/OrderButton.tsx:572`). It sits **outside** the collapsed
-   *  block, so reading it needs no click.
-   *
-   *  Replaces the old `total`, which pointed at `cart-total-price`. That name
-   *  was a trap: the element it matched is the figure *before* discount and
-   *  shipping, so anything reading "the total" from it read the wrong number.
-   *  It had no caller, so deleting it broke nothing. */
-  payableTotal: (page: Page): Locator => page.getByTestId("offer-total-price"),
-  /** The "Normal Price" — the figure before discount and shipping
-   *  (`components/Cart/OrderButton.tsx:377`). Inside the collapsed block, so
-   *  `totalsToggle` must be pressed once before it can be read. */
-  normalPrice: (page: Page): Locator => page.getByTestId("cart-total-price"),
-  /** Opens the totals breakdown (`components/Cart/OrderButton.tsx:520`).
-   *
-   *  A **toggle**: `expanded` starts `false` (`:41`), so press it once. Press it
-   *  twice and the breakdown is hidden again. */
-  totalsToggle: (page: Page): Locator => page.getByTestId("total-expanded"),
-  /** The shipping figure (`components/Cart/OrderButton.tsx:501`). Inside the
-   *  collapsed block, same rule as `normalPrice`. */
-  shipping: (page: Page): Locator => page.getByTestId("Shipping-RoundPrice"),
-  /** One cart line, found by the product name it shows.
-   *
-   *  Every line carries the same `one-product` marker, so the three controls
-   *  below must be read **inside** one of these, never on the page. */
+  /** The bag, full or empty. The loading skeleton does not carry this label,
+   *  so seeing it means the page's own read has finished or the bag was already
+   *  known. */
+  drawer: (page: Page): Locator => page.getByTestId("demo-cart"),
+  page: (page: Page): Locator => page.getByTestId("demo-cart"),
+  orderBar: (page: Page): Locator => page.getByTestId("demo-cart"),
+  lines: (page: Page): Locator => page.locator('li[data-pw^="demo-bag-item-"]'),
+  /** One line, found by the name the bag shows for it (`lineName`). */
   lineNamed: (page: Page, name: string): Locator =>
-    page.getByTestId("one-product").filter({ hasText: name }),
-  /** The product name as the **bag** draws it
-   *  (`components/Cart/CartItem.tsx:77`).
-   *
-   *  Not the same string as `product.name`, which is the product page's own
-   *  heading. The bag draws the cart row's `name` field and cuts it at 50
-   *  characters (`:79-80`), so a line can never be found by the title the
-   *  product page showed. Read this, then match on it. */
-  lineName: (line: Locator): Locator => line.getByTestId("productNameInCart"),
-  /** Asks for one more of this line (`components/Cart/index.tsx:710`). */
-  plus: (line: Locator): Locator => line.getByTestId("PlusIcon_CartPage"),
-  /** Asks for one fewer (`components/Cart/index.tsx:736`).
-   *
-   *  **Absent at quantity 1** — the delete control takes its place there, which
-   *  is the behaviour `AC-13` covers. */
-  minus: (line: Locator): Locator => line.getByTestId("MinusIcon_CartPage"),
-  /** Removes the line (`components/Cart/index.tsx:758`). */
-  deleteLine: (line: Locator): Locator =>
-    line.getByTestId("DeleteIcon_CartPage"),
-  /** The line's confirmed quantity (`components/Cart/index.tsx:804`).
-   *
-   *  Read it only **after** the bag has been re-read, or the optimistic value
-   *  the app draws before the backend answers will satisfy the check. */
-  quantity: (line: Locator): Locator => line.getByTestId("QuantityInCart"),
-  /** The order bar at the foot of the drawer
-   *  (`components/Cart/OrderButton.tsx:258`).
-   *
-   *  The drawer draws it only once `cart_loading` is false
-   *  (`components/Cart/index.tsx:448`), and `cart_loading` starts true on every
-   *  page load (`store/Cart/reducer.ts:109`) — so on screen means **the drawer's
-   *  own read has finished**, on an empty bag too.
-   *
-   *  It does **not** mean the read succeeded. A failed read ends in
-   *  `initCart({ cart: [] })`, which clears the error again
-   *  (`store/Cart/reducer.ts:391-394`), so the drawer shows an empty bag with
-   *  this bar and no error panel. Pair it with the read's own answer. */
-  orderBar: (page: Page): Locator => page.getByTestId("order-bottom-button"),
-  /** Leaves the drawer for the checkout screen — it does **not** place
-   *  anything. For a visitor with no verified phone it opens the verify panel
-   *  in place instead, which is why a journey that presses it has to check
-   *  where it landed. */
-  confirmOrder: (page: Page): Locator =>
-    page.getByTestId("Confirm-Order-Button"),
-  /** The verify that opens **full screen over the cart** for a visitor with no
-   *  verified phone (A-27 in UI-MIGRATION-PLAN.md: `VerifyPhoneFlow withIntro`
-   *  in `components/Cart/OrderButton.tsx`).
-   *
-   *  Any screen of the new login stage, because which one is up depends on the
-   *  visitor: Get Started for a visitor with no number, the method step for an
-   *  account that owns one. Finding it is how "the phone gate held" is told
-   *  apart from "the button did nothing", which look identical from the outside.
-   *
-   *  Showing it costs no one-time code: a code is only sent once a method is
-   *  chosen. */
+    cart.lines(page).filter({ hasText: name }),
+  /** The name as the **bag** draws it: the cart row's name and its category.
+   *  Not the same words as the product page's heading. */
+  lineName: (line: Locator): Locator => line.locator("h2"),
+  plus: (line: Locator): Locator => line.getByTestId("demo-bag-add"),
+  /** One fewer. At quantity 1 it takes the line out of the bag. */
+  minus: (line: Locator): Locator => line.getByTestId("demo-bag-take"),
+  /** The confirmed quantity. The bag draws a new one only after it was read
+   *  again from the backend. */
+  quantity: (line: Locator): Locator => line.getByTestId("demo-bag-count"),
+  lineOptions: (line: Locator): Locator => line.getByTestId("demo-bag-more"),
+  removeOption: (page: Page): Locator => page.getByTestId("bag-item-remove"),
+  /** What the shop will charge. The old price beside it is struck through and
+   *  is not bold. */
+  payableTotal: (page: Page): Locator =>
+    page
+      .getByTestId("demo-bag-panel")
+      .getByTestId("demo-bag-sum")
+      .locator("span.font-bold"),
+  /** Opens and closes the price details. A toggle; read `aria-expanded`. */
+  totalsToggle: (page: Page): Locator =>
+    page.getByTestId("demo-bag-panel").getByTestId("demo-bag-details"),
+  /** The shipping line of the price details. A cost of 0 reads "Free Shipping". */
+  shipping: (page: Page): Locator =>
+    page
+      .getByTestId("demo-bag-panel")
+      .locator('[data-pw^="demo-bag-detail-"]')
+      .filter({ hasText: "Shipping" }),
+  /** Leaves the bag for the checkout; it does **not** place anything. For a
+   *  visitor with no verified phone it opens the verify panel instead. */
+  confirmOrder: (page: Page): Locator => page.getByTestId("demo-bag-confirm"),
+  /** The verify that opens full screen over the cart for a visitor with no
+   *  verified phone (`CheckoutVerify.tsx`). Any screen of the login stage,
+   *  because which one is up depends on the visitor. Finding it tells "the
+   *  phone gate held" from "the button did nothing". Showing it costs no
+   *  one-time code. */
   verifyPanel: (page: Page): Locator => page.locator("[data-auth-step]").first(),
 };
 
-/** The checkout screen: address, payment method, terms, and placing the order.
- *
- *  One screen in the code (`components/cart/OrdersPage.tsx`) but two steps on
- *  screen, and the order of the two controls matters.
- *  `confirmShippingAndPayment` re-reads the cart and moves to the review step;
- *  `placeOrder` is the one that posts the checkout. Pressing the second without
- *  the first finds nothing. */
+/** The checkout page (`CheckoutPage.tsx`): address, delivery method, payment
+ *  method, coupon, terms, and placing the order. Each part is drawn only after
+ *  the one before it is chosen. */
 export const checkout = {
-  /** The cash-on-delivery choice (`components/cart/PaymentMethod.tsx`).
-   *
-   *  Drawn only when the shop offers it for this country — the list comes from
-   *  the cart answer's `available_payment_method`. Absent is a real answer, not
-   *  a slow render, so an action asks rather than waits. Not
-   *  `cachondelivry-cartpage`, which is the read-only line on the review step. */
-  cashOnDelivery: (page: Page): Locator => page.getByTestId("Cash-on-delivery"),
-  /** The same choice on the review step, which shows what was chosen and takes
-   *  no click. */
+  screen: (page: Page): Locator => page.getByTestId("demo-checkout"),
+  chooseDelivery: (page: Page): Locator =>
+    page.getByTestId("demo-checkout-choose-method"),
+  deliverySheet: (page: Page): Locator => page.getByTestId("demo-delivery-sheet"),
+  deliveryToAddress: (page: Page): Locator =>
+    page.getByTestId("demo-delivery-address"),
+  deliveryDone: (page: Page): Locator => page.getByTestId("demo-delivery-done"),
+  choosePayment: (page: Page): Locator =>
+    page.getByTestId("demo-checkout-choose-payment"),
+  paymentSheet: (page: Page): Locator => page.getByTestId("demo-payment-sheet"),
+  /** The cash-on-delivery choice. Drawn only when the cart answer's
+   *  `available_payment_method` holds it, so absent is a real answer. */
+  cashOnDelivery: (page: Page): Locator => page.getByTestId("demo-payment-cod"),
+  paymentDone: (page: Page): Locator => page.getByTestId("demo-payment-done"),
+  /** Cash on delivery as the checkout shows it once it is the chosen one. */
   chosenCashOnDelivery: (page: Page): Locator =>
-    page.getByTestId("cachondelivry-cartpage"),
-  confirmShippingAndPayment: (page: Page): Locator =>
-    page.getByTestId("Confirm-shipping-and-payment"),
-  /** The line inside that button: how many items, and **the price the checkout
-   *  is about to charge** (`components/Cart/OrdersPage.tsx:925-931`).
-   *
-   *  Worth reading, because that price is one side of the gate the button
-   *  applies. `isValid()` refuses unless the chosen payment's stored balance is
-   *  at least `getTotalPrice()` (`:790-806`, `:832-838`), and this label draws
-   *  `getTotalPrice()` itself. A `0` here with a bag that has lines means the
-   *  cart money never arrived. */
+    page.getByTestId("demo-checkout-cod"),
+  /** The price the checkout is about to charge. */
   confirmTotal: (page: Page): Locator =>
-    page.getByTestId("Number-Of-Products-Required"),
-  /** The coupon box on the checkout screen (`components/Cart/couponElement.tsx`).
-   *  Pressing the box (not its Apply) opens the field. */
-  couponBox: (page: Page): Locator => page.getByTestId("coupon-box"),
-  couponInput: (page: Page): Locator => page.getByTestId("coupon-input"),
-  /** Apply. Once a coupon is accepted it turns into the discount itself, and
-   *  carries `data-applied="true"`. */
-  couponApply: (page: Page): Locator => page.getByTestId("coupon-apply"),
+    page.getByTestId("demo-checkout-panel").getByTestId("demo-bag-sum"),
+  couponBox: (page: Page): Locator => page.getByTestId("demo-checkout-coupon"),
+  couponInput: (page: Page): Locator =>
+    page.getByTestId("demo-checkout-coupon-code"),
+  couponApply: (page: Page): Locator =>
+    page.getByTestId("demo-checkout-coupon-apply"),
+  /** The line that takes the field's place once a coupon is accepted. */
+  couponApplied: (page: Page): Locator =>
+    page.getByTestId("demo-checkout-coupon-applied"),
+  couponDiscount: (page: Page): Locator =>
+    page.getByTestId("demo-checkout-coupon-amount"),
   /** The refusal, drawn under the field. Absent while nothing was refused. */
-  couponError: (page: Page): Locator => page.getByTestId("coupon-error"),
-  /** The address already on the order. Absent when the account has none saved,
-   *  and the checkout refuses to go on until one is. */
-  chosenAddress: (page: Page): Locator => page.getByTestId("Address-Added-Last"),
-  /** Opens the add-address form from inside checkout. The form itself is the
-   *  same one the settings screen uses, so its fields are in `profile`. */
-  addAddress: (page: Page): Locator => page.getByTestId("AddAddres"),
-  /** Opens the saved-address list on the checkout
-   *  (`components/Cart/ShippingAddressContainer.tsx:469`). */
+  couponError: (page: Page): Locator =>
+    page.getByTestId("demo-checkout-coupon-error"),
+  /** The address on the order. Absent when the account has no default. */
+  chosenAddress: (page: Page): Locator => page.getByTestId("demo-checkout-address"),
+  addressTitle: (page: Page): Locator =>
+    page.getByTestId("demo-checkout-address-title"),
+  /** Opens the saved-address sheet, with or without an address on the order. */
   addressesViewer: (page: Page): Locator =>
-    page.getByTestId("addresses-viewer"),
-  /** The chosen address's **title** as the checkout draws it
-   *  (`components/Cart/ShippingAddressContainer.tsx:688`).
-   *
-   *  The title, not `chosenAddress` — that one is the region string, which two
-   *  addresses in the same city share, so it cannot tell them apart. */
-  addressTitle: (page: Page): Locator => page.getByTestId("regular-addresses"),
-  /** The address sheet itself (`components/Cart/AddressListContainer.tsx:63`).
-   *
-   *  Every locator below is scoped **inside** it on purpose. The rows carry the
-   *  marker `Address`, and the settings address screen uses that same marker
-   *  (`profile.addressCards`). Without the scope the two collide. */
+    checkout
+      .chosenAddress(page)
+      .getByTestId("demo-checkout-change")
+      .or(page.getByTestId("demo-checkout-choose-address")),
   addressSheet: (page: Page): Locator =>
-    page.getByTestId("AddressListContainer"),
-  /** One row in that sheet, found by the address title it shows.
-   *
-   *  The title sits in an unmarked span (`AddressListContainer.tsx:125`), so it
-   *  is matched with `hasText` rather than by a marker of its own. */
+    page.getByTestId("demo-cart-address-sheet"),
+  addressSheetRows: (page: Page): Locator =>
+    checkout
+      .addressSheet(page)
+      .locator('div:has(> [data-pw^="demo-cart-address-edit-"])'),
   addressSheetRow: (page: Page, title: string): Locator =>
-    page
-      .getByTestId("AddressListContainer")
-      .getByTestId("Address")
-      .filter({ hasText: title }),
-  /** The edit control on one sheet row (`AddressListContainer.tsx:275`).
-   *
-   *  The marker is misspelled in the markup (`Addres`, one `s`). It is matched
-   *  as it is — renaming it is an application change with no test value. */
+    checkout.addressSheetRows(page).filter({ hasText: title }),
+  addressSheetTitles: (page: Page): Locator =>
+    checkout.addressSheetRows(page).getByTestId("demo-address-row-title"),
   editAddressOnRow: (row: Locator): Locator =>
-    row.getByTestId("Edit-Addres-Icon"),
-  /** Returns from the checkout to the bag
-   *  (`components/Cart/OrdersPage.tsx:242`).
-   *
-   *  `AC-8`, `AC-9` and `AC-10` all read their figures in the **bag**, because
-   *  `OrderButton` is mounted only in the drawer
-   *  (`components/Cart/index.tsx:447`). Without this control there is no way
-   *  back, so those three cannot be carried out at all. */
-  backToBag: (page: Page): Locator => page.getByTestId("swiperSlide-backIcon"),
-  /** The terms row on the review step. Placing the order is refused until it is
-   *  ticked. */
-  agreeToTerms: (page: Page): Locator => page.getByTestId("read-and-agree"),
-  placeOrder: (page: Page): Locator => page.getByTestId("Place-Order-Buttons"),
-  /** The success panel, and the order number on it.
+    row.locator('[data-pw^="demo-cart-address-edit-"]'),
+  addressSheetForm: (page: Page): Locator =>
+    page.getByTestId("demo-cart-address-form"),
+  addressSheetSave: (page: Page): Locator =>
+    page.getByTestId("demo-cart-address-save"),
+  /** The terms row. It opens the policies sheet; `aria-pressed` is the answer. */
+  agreeToTerms: (page: Page): Locator => page.getByTestId("demo-checkout-agree"),
+  agreeInSheet: (page: Page): Locator =>
+    page.getByTestId("demo-checkout-policies-agree"),
+  placeOrder: (page: Page): Locator => page.getByTestId("demo-checkout-complete"),
+  /** The page shown after an order was placed, and the number on it.
    *
    *  `orderNumber` carries the **group** id — the one the orders list and the
-   *  order's own address use. It is not the `order_id` the cancel call takes;
-   *  that one is a pack id this screen never shows. */
-  successPanel: (page: Page): Locator => page.getByTestId("The-Purchas"),
-  orderNumber: (page: Page): Locator => page.getByTestId("order-group-id"),
-  /** Leaves the success panel for the home page. */
-  done: (page: Page): Locator => page.getByTestId("back-to-home-page"),
+   *  order's own address use. It is not the `order_id` the cancel call takes. */
+  successPanel: (page: Page): Locator => page.getByTestId("demo-order-done"),
+  orderNumber: (page: Page): Locator =>
+    page.getByTestId("demo-order-number-value"),
+  /** Leaves the success page for the home page. */
+  done: (page: Page): Locator => page.getByTestId("demo-order-done-button"),
 };
 
-/** The shopper's own orders: the list, one order, and cancelling it.
+/** The shopper's own orders: the list, one order, and cancelling it
+ *  (`AppOrders.tsx`, `AppOrderDetail.tsx` and the sheets they open).
  *
- *  **`status` is read from `data-status`, never from what it says.** The label
- *  beside it comes from the backend already translated, so matching the words
- *  would tie a case to one language and to the backend's current wording. The
- *  attribute carries the machine value (`pending`, `cancelled`, …), which is
- *  what the app itself branches on. */
+ *  **`status` is read from `data-status`, never from what it says.** The words
+ *  beside it are translated, so matching them would tie a case to one language.
+ *  The attribute carries the machine value (`pending`, `canceled`, …). */
 export const orders = {
-  /** The Orders card on the settings page. */
-  settingsCard: (page: Page): Locator => page.getByTestId("orders-page-button"),
-  /** One order's group id, on a list row. The same marker names the number on
-   *  the checkout success panel, so read it on the screen you are on. */
-  groupId: (page: Page): Locator => page.getByTestId("order-group-id"),
-  status: (page: Page): Locator => page.getByTestId("order-status"),
+  /** The Orders card on the profile page. */
+  settingsCard: (page: Page): Locator => page.getByTestId("demo-profile-orders"),
+  list: (page: Page): Locator => page.getByTestId("app-orders"),
+  /** Every card in the list, and the card of one order group. Both carry the
+   *  group's state in `data-status`. */
+  listCards: (page: Page): Locator =>
+    page.locator('[data-pw^="demo-order-card-"]'),
+  listCard: (page: Page, groupId: string): Locator =>
+    page.getByTestId(`demo-order-card-${groupId}`),
+  /** The end of the list. Coming into view, it loads the next page. */
+  nextPage: (page: Page): Locator => page.getByTestId("app-orders-next-page"),
+  /** One order's own page, and its state (on the products card). */
+  detail: (page: Page): Locator => page.getByTestId("app-order-detail"),
+  status: (page: Page): Locator => page.getByTestId("demo-order-items-card"),
   /** The empty state a group id nobody owns lands on. */
   notFound: (page: Page): Locator => page.getByTestId("order-not-found"),
-  /** The three-dot control in the screen's own top bar (`setting/BackBar`).
-   *
-   *  Shared by every settings screen that offers a menu, so it means "this
-   *  screen's options" rather than "the order options" — which screen it belongs
-   *  to is decided by the page it is pressed on. */
-  optionsButton: (page: Page): Locator =>
-    page.getByTestId("screen-options-button"),
+  /** The three dots in the head of the list or of one order. Which one is
+   *  decided by the screen it is asked in. */
+  optionsButton: (screen: Locator): Locator =>
+    screen.getByTestId("demo-orders-more"),
+  /** One order's menu. An order of several packs asks which pack first. */
+  packMenu: (page: Page): Locator => page.getByTestId("app-order-pack-menu"),
+  packChoices: (page: Page): Locator =>
+    page.getByTestId(/^app-order-pack-\d+$/),
+
   /** "Cancel This Pack" in that menu.
    *
-   *  Rendered only when the order answers `can_cancele_order`, so its absence is
-   *  the backend saying this order may not be cancelled — a real answer, and one
-   *  an action has to report rather than wait out. */
+   *  Drawn only when the order answers `can_cancele_order`, so its absence is
+   *  the backend saying this order may not be cancelled. */
   cancelOption: (page: Page): Locator => page.getByTestId("cancel-order-option"),
   /** One "why" chip. At least one has to be picked or the submit refuses. */
   cancelReason: (page: Page): Locator => page.getByTestId("cancel-order-reason"),
   cancelSubmit: (page: Page): Locator => page.getByTestId("cancel-order-submit"),
-  /** The terms row on the confirmation, and the button it unlocks. Cancelling is
-   *  two screens, and stopping after the first cancels nothing. */
-  cancelAgree: (page: Page): Locator => page.getByTestId("cancel-order-agree"),
+  /** The confirmation's own button, for a pack and for one line. Off until the
+   *  terms are ticked. */
   cancelConfirm: (page: Page): Locator =>
     page.getByTestId("cancel-order-confirm"),
+  /** The terms row on every confirmation, and the tick box inside it. The row
+   *  also holds the terms link, so a press on its middle can open that link and
+   *  tick nothing. */
+  termsAgree: (page: Page): Locator => page.getByTestId("order-terms-agree"),
+  agreeTick: (row: Locator): Locator =>
+    row.locator('> span[aria-hidden="true"]'),
 
-  /** "Change Delivery Address & Note" in the order's menu.
-   *
-   *  Drawn only when the order answers `can_update_address`, so its absence is
-   *  the core backend saying this order's address may not change. */
+  /** "Change Delivery Address & Note" in the order's menu. Drawn only when the
+   *  order answers `can_update_address`. */
   changeAddressOption: (page: Page): Locator =>
     page.getByTestId("change-address-option"),
-  /** One saved address in the change-address sheet. Every row of the account is
-   *  here, so a case picks its own by content and never quotes a row. */
-  changeAddressRow: (page: Page): Locator => page.getByTestId("Address"),
-  /** "Change Request" under the address list. Does nothing until another
-   *  address is picked. */
+  /** The address on that form. Pressing it opens the account's address list. */
+  changeAddressPick: (page: Page): Locator =>
+    page.getByTestId("app-order-address-pick"),
+  /** One saved address in that list. Every address of the account is here, so
+   *  a case picks its own by content and never quotes a row. */
+  changeAddressRow: (page: Page): Locator =>
+    page.getByTestId(/^demo-cart-address-\d+$/),
+  /** "Change Request". Off until another address is picked. */
   changeAddressSubmit: (page: Page): Locator =>
     page.getByTestId("change-address-submit"),
-  /** The terms tick on the change confirmation, and the button it unlocks. */
-  changeAddressAgree: (page: Page): Locator =>
-    page.getByTestId("change-address-agree"),
   changeAddressConfirm: (page: Page): Locator =>
     page.getByTestId("change-address-confirm"),
-  /** The tick box inside a terms row (`cancelAgree`, `changeAddressAgree`).
-   *  The row also holds the terms link, which stops the click, so a click on
-   *  the row's middle can land on the link and tick nothing. */
-  agreeTick: (row: Locator): Locator => row.locator("svg").first(),
-  /** The delivery address card on the order page, and the recipient on it. */
-  addressCard: (page: Page): Locator => page.getByTestId("order-address-card"),
+  /** The recipient on the order page's delivery card. */
   addressRecipient: (page: Page): Locator =>
-    page.getByTestId("order-address-recipient"),
+    page.getByTestId("demo-order-recipient"),
 
   /** "Hide This Pack" in the order's menu. Always drawn. */
   hideOption: (page: Page): Locator => page.getByTestId("hide-order-option"),
-  /** The confirm button of the "hide this pack" question. */
   hideConfirm: (page: Page): Locator => page.getByTestId("confirm-hide-order"),
 
-  /** "Hidden Orders" in the order list's own menu. */
+  /** "Hidden Orders" in the order list's own menu, and the sheet it opens. */
   openHidden: (page: Page): Locator => page.getByTestId("open-hidden-orders"),
-  /** The hidden-orders screen's back arrow, which is how a case knows it
-   *  arrived and how it leaves again (`BackBar` spends `DataCy` on it). */
-  hiddenScreenBack: (page: Page): Locator =>
-    page.getByTestId("hidden-orders-screen-back-button"),
-  /** One card on the hidden-orders screen. It carries the same `order-group-id`
-   *  hook a list row does, so read it on the screen you are on. */
-  hiddenCard: (page: Page): Locator => page.getByTestId("hidden-order-card"),
-  /** The eye that restores a whole hidden order. A **sibling** of its card, in
-   *  the card's own wrapper — never inside the card. */
-  restoreOrder: (page: Page): Locator =>
-    page.getByTestId("restore-hidden-order"),
-  /** The confirm button of the "restore" question. */
+  hiddenSheet: (page: Page): Locator => page.getByTestId("app-hidden-orders"),
+  /** The hidden card of one order group, by the number written on it. */
+  hiddenCard: (page: Page, groupId: string): Locator =>
+    page
+      .getByTestId("hidden-order-card")
+      .filter({ has: page.getByText(`# ${groupId}`, { exact: true }) }),
+  /** The eye that restores a whole hidden order, drawn over its card. */
+  restoreOrder: (card: Locator): Locator =>
+    card.getByTestId("restore-hidden-order"),
   restoreConfirm: (page: Page): Locator => page.getByTestId("confirm-restore"),
 
-  /** The item count on the "Order Details · N Items" card.
-   *
-   *  **The order page draws no product line until this card is tapped.** The
-   *  lines live in `OrderExpandedDetails`, which shows only while the card is
-   *  expanded (`components/setting/orders/OrderDetailsWrapper.tsx`); the count
-   *  sits inside the card's click target, so tapping it toggles the card. */
-  productsCount: (page: Page): Locator =>
-    page.getByTestId("order-products-count"),
-  /** The three dots on one product line of the order page. Drawn only once
-   *  the "Order Details" card is expanded — see `productsCount`. */
-  lineOptions: (page: Page): Locator => page.getByTestId("order-item-options"),
-  /** "Cancel This Product" in a line's menu.
-   *
-   *  Drawn only when the order answers `can_cancele_order` and the line still
-   *  has a quantity, so its absence is an answer, not a slow render. */
+  /** The product lines of the order page. Pressing one opens its menu. */
+  lines: (page: Page): Locator => page.locator("[data-order-item]"),
+  /** "Open product" in a line's menu. */
+  openProductOption: (page: Page): Locator =>
+    page.getByTestId("open-product-option"),
+  /** "Cancel This Product" in a line's menu. Drawn only when the order answers
+   *  `can_cancele_order` and the line still has a quantity. */
   cancelLineOption: (page: Page): Locator =>
     page.getByTestId("cancel-line-option"),
   /** One "why" chip. With none picked the button closes instead of posting. */
@@ -915,11 +775,20 @@ export const orders = {
     page.getByTestId("cancel-line-reason"),
   cancelLineSubmit: (page: Page): Locator =>
     page.getByTestId("cancel-line-submit"),
-  /** The terms tick on the line confirmation, and the button it unlocks. */
-  cancelLineAgree: (page: Page): Locator =>
-    page.getByTestId("cancel-line-agree"),
-  cancelLineConfirm: (page: Page): Locator =>
-    page.getByTestId("cancel-line-confirm"),
+
+  /** Rating one delivered line: its row (drawn only for a delivered line that
+   *  was not returned), the filled stars on it, and its "Add Comment…". */
+  rateRow: (page: Page): Locator =>
+    page.locator('[data-pw^="demo-order-rate-row-"]'),
+  filledStars: (row: Locator): Locator => row.locator("[data-filled]"),
+  addComment: (row: Locator): Locator =>
+    row.locator('[data-pw^="demo-order-comment-"]'),
+  /** The review form that opens from it. */
+  reviewStar: (page: Page, which: number): Locator =>
+    page.getByTestId(`app-order-comment-star-${which}`),
+  reviewText: (page: Page): Locator => page.getByTestId("app-order-comment-text"),
+  reviewSubmit: (page: Page): Locator =>
+    page.getByTestId("app-order-comment-submit"),
 };
 
 /** The shopper's saved products — the "checklist" screen under settings.
@@ -981,30 +850,24 @@ export const checklist = {
   loadMore: (page: Page): Locator => page.getByTestId("checklist-load-more"),
 };
 
-/** The three-dot "More Options" panel on a product page.
+/** The three-dot "More Options" sheet on a product page (`MoreSheet`).
  *
  *  One panel, two features: it is where a product is saved to the checklist and
  *  where it is added to compare. So it is one group rather than two — a case
  *  about either has to open the same panel first.
  *
- *  **The two toggles report their state differently, and that is the app's
- *  doing, not an inconsistency here.** The checklist toggle asks the backend
- *  (`isInWishlist`) and paints itself green from the answer. The compare toggle
+ *  Both rows say "on" with `aria-current`. **What decides it differs.** The
+ *  checklist row asks the backend (`isInWishlist`). The compare row
  *  reads the `f_p` / `s_p` cookies and never asks anybody. A case must judge
  *  each by what actually decides it. */
 export const moreOptions = {
-  /** The three dots in the product page's footer, which opens the panel. */
-  trigger: (page: Page): Locator => page.getByTestId("ThreePointsIcon"),
-  /** The panel itself. Mounted only while it is open. */
-  panel: (page: Page): Locator =>
-    page.getByTestId("ExtendThreePointsSection"),
+  /** The three dots in the product page's header, which open the sheet. The
+   *  sheet carries the same label, so the button is asked for. */
+  trigger: (page: Page): Locator =>
+    page.locator('button[data-pw="demo-product-more"]'),
   /** "Add To My Checklist" — a toggle, not an add. Pressing it on a saved
    *  product removes it. */
   checklistToggle: (page: Page): Locator => page.getByTestId("add-checkList"),
-  /** The spinner that replaces the icon while the toggle is waiting. Its
-   *  absence is how a case knows the backend has answered. */
-  checklistBusy: (page: Page): Locator =>
-    page.getByTestId("add-checkList-spinner"),
   /** "Add To Compare" / "Added To Compare" — also a toggle. */
   compareToggle: (page: Page): Locator => page.getByTestId("add-compare"),
 };
@@ -1095,11 +958,19 @@ export const stories = {
    *  link-only story. */
   shareButton: (page: Page): Locator => page.getByTestId("share-story-button"),
 
-  /** One author's tile in the bar. `data-id` is the author's stories id. */
+  /** The row of story cards on the home page. It scrolls sideways. */
+  bar: (page: Page): Locator => page.getByTestId("demo-home-stories"),
+  /** One author's card, on the home page or in a product's "Product Story"
+   *  row. `data-id` is the author's stories id. */
   tile: (page: Page, groupId: string | number): Locator =>
-    page.locator(`[data-pw="story-element"][data-id="${groupId}"]`),
-  /** Every tile currently rendered, for counting as the bar loads more. */
-  anyTile: (page: Page): Locator => page.locator('[data-pw="story-element"]'),
+    page.locator(`button[data-pw^="demo-story-"][data-id="${groupId}"]`),
+  /** Every card currently rendered, for counting as the row loads more. */
+  anyTile: (page: Page): Locator =>
+    page.locator('button[data-pw^="demo-story-"][data-id]'),
+  /** A product page's "Product Story" row. Drawn only when a story holds the
+   *  product. */
+  productSection: (page: Page): Locator =>
+    page.getByTestId("demo-product-stories"),
 
   /** The **active** holder, and the id of the item the app would act on.
    *
@@ -1166,6 +1037,9 @@ export const sellerDashboard = {
    *  (`GoToSellerDashBoard.tsx`). An account with none is shown
    *  `become-seller-btn` instead, so the absence of this card is a real finding
    *  about the account, not a slow render. */
+  /** The profile menu's first row, "Settings" (`ProfileScreen.tsx` MENU). The
+   *  Sales card is on the page it opens. */
+  settingsRow: (page: Page): Locator => page.getByTestId("demo-menu-0"),
   salesCard: (page: Page): Locator => page.getByTestId("seller-sales"),
   /** The same component's failure box, drawn when the permissions call did not
    *  answer. Present means the shop list never loaded — a different fault from
@@ -1317,119 +1191,95 @@ export const shopInfo = {
 // Product questions, shop answers, and the hearts on both
 //
 // **Every lookup here is scoped to a container, and that is not tidiness.** The
-// same question is drawn by up to three widgets — the in-page FAQ strip, the
-// bottom sheet, and the extended area the footer opens — and the strip and the
-// extended area are **both in the DOM** while the extended area is open. A
+// same question is drawn twice: in the row on the product page, and in the "all
+// questions" sheet over it. **Both are in the DOM** while the sheet is open. A
 // page-wide comment-id lookup therefore matches twice and Playwright stops with
 // a strict-mode violation. So every function below takes the container it is
 // reading, and the caller's message names which widget it looked in.
 // ---------------------------------------------------------------------------
 
+/** The buyers' reviews on the product page. Their menu, edit sheet and delete
+ *  question are the ones the questions use (`productComments` below). */
+export const productReviews = {
+  /** One review in the row on the page, by its words or by its id. */
+  withText: (page: Page, text: string): Locator =>
+    page.getByTestId("demo-product-review-card").filter({ hasText: text }),
+  card: (page: Page, commentId: string): Locator =>
+    page.locator(
+      `[data-pw="demo-product-review-card"][data-comment-id="${commentId}"]`,
+    ),
+  text: (card: Locator): Locator => card.getByTestId("demo-product-review-text"),
+  /** One star in the edit sheet, counted from 1. */
+  editStar: (page: Page, which: number): Locator =>
+    page.getByTestId(`demo-product-card-star-${which}`),
+};
+
 /** The storefront side: asking, editing, reacting, deleting. */
 export const productComments = {
-  /** The in-page FAQ strip. Its `id` is shared with the buyers-review strip on
-   *  the same page, which is why it carries a hook of its own. */
-  faqSection: (page: Page): Locator => page.getByTestId("faq-section"),
-  /** The footer control that opens the extended comment area. */
-  openExtendedArea: (page: Page): Locator => page.getByTestId("CommentIcon"),
-  /** The extended area, and the scrolling list inside it. */
+  /** The row of questions on the product page (`ProductPage.tsx`). */
+  faqSection: (page: Page): Locator =>
+    page.getByTestId("demo-product-questions"),
+  /** "See all", which opens the sheet with every question. */
+  openExtendedArea: (page: Page): Locator =>
+    page.getByTestId("demo-product-questions-all"),
+  /** The sheet with every question, and the scrolling list inside it. */
   extendedArea: (page: Page): Locator =>
-    page.getByTestId("ExtendCoomentSection"),
-  extendedList: (page: Page): Locator => page.getByTestId("CommentArea"),
-  /** The backdrop that shuts the extended area — what a shopper taps.
-   *
-   *  **Leaving the area open breaks the page underneath.** The footer it belongs
-   *  to is `z-999999999` and fixed to the bottom, so a heart in the in-page
-   *  strip scrolls underneath it and every click is intercepted. */
+    page.getByTestId("demo-product-all-questions"),
+  extendedList: (page: Page): Locator =>
+    page.getByTestId("demo-product-all-questions-list"),
+  /** The dimmed page behind the sheet; a tap on it closes the sheet. */
   closeExtendedArea: (page: Page): Locator =>
-    page.getByTestId("close_extended_area"),
+    productComments.extendedArea(page).getByTestId("demo-sheet-backdrop"),
 
-  /** The product's own heart, in the footer. Read `productHeartFilled` to learn
-   *  whether it is on: the filled icon is only drawn when it is. */
-  productHeart: (page: Page): Locator => page.getByTestId("LoveSymbol"),
-  productHeartFilled: (page: Page): Locator =>
-    page.getByTestId("LoveClickOnLast"),
-  productHeartCount: (page: Page): Locator => page.getByTestId("CountOfLoves"),
+  /** The product's own heart, beside its name. `aria-pressed` says if it is on.
+   *  The buy bar has the same heart, but not while the product is in the bag. */
+  productHeart: (page: Page): Locator => page.getByTestId("demo-product-like"),
 
-  /** Asking, from the in-page FAQ section.
-   *
-   *  **Page-level, and that is not laziness.** `FaqQuestionsList` renders the
-   *  scrolling strip and this box as **siblings** in one fragment, so the box is
-   *  not inside `faq-section` and a lookup scoped to that container can never
-   *  match it. The page carries exactly one of these — the FAQ bottom sheet
-   *  lists and edits but cannot ask, and the extended area uses `CommentBar`
-   *  instead — so a page-level lookup is unambiguous. */
-  askInput: (page: Page): Locator => page.getByTestId("faq-ask-input"),
-  askSend: (page: Page): Locator => page.getByTestId("faq-ask-send"),
-  /** Asking, from the extended area. A different component with a different
-   *  control, which is the whole reason both places are covered. */
-  barInput: (container: Locator): Locator =>
-    container.locator('[data-pw="CommentField"]'),
-  barSend: (container: Locator): Locator =>
-    container.locator('[data-pw="SubmitComment"]'),
+  /** The blue button that turns into the ask field, the field, and the send
+   *  button. It is the only place on the page to ask from. */
+  askOpen: (page: Page): Locator => page.getByTestId("demo-product-ask-open"),
+  askInput: (page: Page): Locator => page.getByTestId("demo-product-ask-input"),
+  askSend: (page: Page): Locator => page.getByTestId("demo-product-ask-send"),
 
-  /** One question, inside one widget. `data-has-reply` says whether the shop
-   *  has answered it — which is also what decides if Edit is offered at all. */
+  /** One question, inside the row or the sheet. `data-has-reply` says whether
+   *  the shop has answered it, which also decides if Edit is offered. */
   item: (container: Locator, commentId: string | number): Locator =>
-    container.locator(
-      '[data-pw="faq-item"][data-comment-id="' + commentId + '"]',
-    ),
+    container.locator(`li[data-comment-id="${commentId}"]`),
   anyItem: (container: Locator): Locator =>
-    container.locator('[data-pw="faq-item"]'),
+    container.locator("li[data-comment-id]"),
   itemText: (item: Locator): Locator =>
-    item.locator('[data-pw="faq-item-text"]'),
+    item.getByTestId("demo-product-question-text"),
+  /** The shop's answer, on the question's own card. */
+  replyText: (item: Locator): Locator =>
+    item.getByTestId("demo-product-answer-text"),
 
-  /** The shop's answer under one question, and its text. */
-  reply: (container: Locator, commentId: string | number): Locator =>
-    container.locator(
-      '[data-pw="faq-reply"][data-comment-id="' + commentId + '"]',
-    ),
-  replyText: (reply: Locator): Locator =>
-    reply.locator('[data-pw="faq-reply-text"]'),
-
-  /** The three-dot control on a question. Its hook differs by widget: the
-   *  extended area says `comment-options`, the strip and the bottom sheet both
-   *  say `success-comment-options`. Both are matched, because the caller has
-   *  already scoped the container and the distinction carries no meaning. */
+  /** The three dots on a question. They open one menu sheet over the page. */
   menuButton: (item: Locator): Locator =>
-    item.locator(
-      '[data-pw="comment-options"], [data-pw="success-comment-options"]',
-    ),
-  /** The menu items, scoped to the card that owns them so a failure names the
-   *  right question. */
-  translateItem: (item: Locator): Locator =>
-    item.locator('[data-pw="comment-translate"]'),
-  editItem: (item: Locator): Locator =>
-    item.locator('[data-pw="comment-edit"]'),
-  deleteItem: (item: Locator): Locator =>
-    item.locator('[data-pw="comment-delete"]'),
+    item.getByTestId("demo-product-card-menu"),
+  translateItem: (page: Page): Locator =>
+    page.getByTestId("demo-product-card-translate"),
+  editItem: (page: Page): Locator =>
+    page.getByTestId("demo-product-card-edit"),
+  deleteItem: (page: Page): Locator =>
+    page.getByTestId("demo-product-card-delete"),
 
-  /** The edit dialog and the delete confirmation. Both are page-level: the app
-   *  renders one at a time, from the in-page list, whichever widget opened it. */
-  editInput: (page: Page): Locator => page.getByTestId("faq-edit-input"),
-  editSubmit: (page: Page): Locator => page.getByTestId("faq-edit-submit"),
+  editInput: (page: Page): Locator => page.getByTestId("demo-product-card-text"),
+  editSubmit: (page: Page): Locator =>
+    page.getByTestId("demo-product-card-save"),
   deleteConfirm: (page: Page): Locator =>
-    page.getByTestId("faq-delete-confirm"),
+    page.getByTestId("demo-product-card-delete-confirm"),
 
   /** The heart on a question (`comment`) or on the shop's answer
-   *  (`seller_reply`).
-   *
-   *  **`data-comment-id` carries the question's own id for both.** The app
-   *  hands the answer's heart `<id>-seller_reply` and the component strips that
-   *  suffix back off, so the two are told apart by `data-target-type`, never by
-   *  the id. Read `data-liked` for the state and `data-likes` for the number —
-   *  the visible count is locale-formatted and would have to be parsed back. */
+   *  (`seller_reply`). Both carry the question's own id, so they are told apart
+   *  by `data-target-type`. `aria-pressed` is the state and `data-likes` the
+   *  number: the count on screen is written for the language. */
   heart: (
     container: Locator,
     commentId: string | number,
     targetType: "comment" | "seller_reply",
   ): Locator =>
     container.locator(
-      '[data-pw="comment-like"][data-comment-id="' +
-        commentId +
-        '"][data-target-type="' +
-        targetType +
-        '"]',
+      `button[data-comment-id="${commentId}"][data-target-type="${targetType}"]`,
     ),
 };
 
@@ -1638,155 +1488,216 @@ export const storyActions = {
 //   has a chat with a real person on staging, and nothing may touch it.
 // ---------------------------------------------------------------------------
 
+/** The chat, on its own pages: `/chat` is the list, `/chat/conversation?id=`
+ *  one conversation, and `/chat/contact?id=` the other person's details.
+ *
+ *  **Only what is on screen counts.** The app keeps the page a shopper came
+ *  from alive and hidden, so Back is instant. A hidden conversation still has
+ *  its rows and its input in the DOM. `shown` leaves those out. */
+const shown = (locator: Locator): Locator => locator.filter({ visible: true });
+
 export const chat = {
   /** The popup that asks the shopper to allow notifications. */
   notificationPermissionWidget: (page: Page): Locator =>
     page.getByTestId("notification-permission-widget"),
-  window: (page: Page): Locator => page.getByTestId("chat-window"),
-  /** "Please Enable Notification to use Chat", drawn inside the window. */
+  /** The page with the chat list. */
+  window: (page: Page): Locator => shown(page.getByTestId("demo-chat")),
+  /** "Please Enable Notification to use Chat", drawn in place of a chat page. */
   notificationGate: (page: Page): Locator =>
-    page.getByTestId("chat-notification-gate"),
-  closeButton: (page: Page): Locator => page.getByTestId("chat-close"),
-  listSearch: (page: Page): Locator => page.getByTestId("SearchInputChat"),
-  /** Every chat row, in every list (main, archived, search results). */
-  rows: (page: Page): Locator => page.getByTestId("ChatItem"),
+    page.getByTestId("demo-chat-gate-notifications"),
+  listSearch: (page: Page): Locator =>
+    shown(page.getByTestId("demo-chat-search")),
+  /** The grey rows drawn while the first chats load. */
+  listLoading: (page: Page): Locator =>
+    page.getByTestId("demo-chat-rows-skeleton"),
+  /** Every chat row of the main list, or of its search. `data-chat-id` names
+   *  the chat. */
+  rows: (page: Page): Locator =>
+    shown(page.locator('[data-pw^="demo-chat-row-face-"]')),
   row: (page: Page, chatId: string | number): Locator =>
-    page.locator(`[data-pw="ChatItem"][data-chat-id="${chatId}"]`),
+    shown(page.getByTestId(`demo-chat-row-face-${chatId}`)),
   /** The row and the options behind it. The options are its siblings, so
-   *  they are found from here, not from the row. */
+   *  they are found from here, not from the row. `data-open` is the side the
+   *  row was slid to ("left" or "right"), and is absent while it is closed. */
   rowContainer: (page: Page, chatId: string | number): Locator =>
-    page
-      .locator(".chat-conversation-item-container")
-      .filter({ has: chat.row(page, chatId) }),
-  rowUnread: (row: Locator): Locator => row.getByTestId("chat-row-unread"),
-  rowPinned: (row: Locator): Locator => row.getByTestId("chat-row-pinned"),
-  rowMuted: (row: Locator): Locator => row.getByTestId("chat-row-muted"),
+    shown(page.getByTestId(`demo-chat-row-${chatId}`)),
+  rowUnread: (row: Locator): Locator =>
+    row.getByTestId("demo-chat-row-unread-count"),
+  rowPinned: (row: Locator): Locator => row.getByTestId("demo-chat-row-pinned"),
   optionUnread: (container: Locator): Locator =>
-    container.getByTestId("CHAT-UNREAD-OPTION"),
+    container.getByTestId("demo-chat-action-unread"),
   optionPin: (container: Locator): Locator =>
-    container.getByTestId("CHAT-PIN-OPTION"),
+    container.getByTestId("demo-chat-action-pin"),
   optionMute: (container: Locator): Locator =>
-    container.getByTestId("CHAT-MUTE-OPTION"),
+    container.getByTestId("demo-chat-action-mute"),
   optionDelete: (container: Locator): Locator =>
-    container.getByTestId("CHAT-DELETE-OPTION"),
+    container.getByTestId("demo-chat-action-delete"),
   optionArchive: (container: Locator): Locator =>
-    container.getByTestId("CHAT-ARCHIVE-OPTION"),
-  /** The confirm button of "delete chat" (`ConfirmModal` takes `dataCy`). */
+    container.getByTestId("demo-chat-action-archive"),
+  /** The red button of the "delete chat" question. */
   confirmDeleteChat: (page: Page): Locator =>
-    page.getByTestId("confirm-delete-chat"),
-  /** A person the search found who has no chat with the shopper yet. */
-  contact: (page: Page, chatUserId: string | number): Locator =>
-    page.locator(`[data-pw="ContactItem"][data-user-id="${chatUserId}"]`),
+    shown(page.getByTestId("demo-chat-delete-confirm")),
+  /** The people the search found who have no chat with the shopper yet. */
+  contacts: (page: Page): Locator =>
+    shown(page.locator('[data-pw^="demo-chat-found-contact-"]')),
+  /** The two folder rows over the list. Each is drawn only while its folder
+   *  holds something. */
   remindersFolder: (page: Page): Locator =>
-    page.getByTestId("CHAT-REMINDERS-FOLDER"),
+    shown(page.getByTestId("demo-chat-reminders-row")),
   archivedFolder: (page: Page): Locator =>
-    page.getByTestId("CHAT-ARCHIVED-FOLDER"),
-  remindersList: (page: Page): Locator => page.getByTestId("REMINDERS-LIST"),
+    shown(page.getByTestId("demo-chat-archived-row")),
+  remindersList: (page: Page): Locator =>
+    page.getByTestId("demo-reminders-sheet"),
+  /** A reminder's row, found by the message the reminder is on. The row is
+   *  the button that opens the chat at that message. */
   reminderRow: (page: Page, messageId: string | number): Locator =>
-    page.locator(`[data-pw="REMINDER-ROW"][data-message-id="${messageId}"]`),
-  archivedList: (page: Page): Locator => page.getByTestId("ARCHIVED-CHATS"),
+    page.locator('[data-pw^="demo-reminder-row-"]').filter({
+      has: page.locator(`[data-message-id="${messageId}"]`),
+    }),
+  archivedList: (page: Page): Locator =>
+    page.getByTestId("demo-archived-sheet"),
+  archivedRow: (page: Page, chatId: string | number): Locator =>
+    page.getByTestId(`demo-archived-row-${chatId}`),
+  /** The button at the end of an archived chat's row. */
+  unarchive: (page: Page, chatId: string | number): Locator =>
+    page.getByTestId(`demo-archived-unarchive-${chatId}`),
 
-  /** The conversation screen. It is always mounted and slides in:
-   *  `data-open` is "true" while it is on screen, and `data-chat-id` names
-   *  the channel (`ch-<user id>` before the first message of a new chat). */
-  conversation: (page: Page): Locator => page.getByTestId("chat-conversation"),
-  headerUser: (page: Page): Locator => page.getByTestId("chat-header-user"),
-  input: (page: Page): Locator => page.getByTestId("chat-message-input"),
-  sendButton: (page: Page): Locator => page.getByTestId("chat-send-button"),
-  fileInput: (page: Page): Locator => page.getByTestId("chat-file-input"),
+  /** The conversation. `data-chat-id` names the channel (`ch-<user id>`
+   *  before the first message of a new chat). */
+  conversation: (page: Page): Locator =>
+    shown(page.getByTestId("demo-conversation-body")),
+  headerUser: (page: Page): Locator =>
+    shown(page.getByTestId("demo-chat-open-contact")),
+  input: (page: Page): Locator => shown(page.getByTestId("demo-chat-input")),
+  /** Drawn only while the box holds words; the microphone has its place
+   *  otherwise. */
+  sendButton: (page: Page): Locator =>
+    shown(page.getByTestId("demo-chat-send")),
+  fileInput: (page: Page): Locator => page.getByTestId("demo-chat-file-input"),
   blockedBanner: (page: Page): Locator =>
-    page.getByTestId("chat-blocked-banner"),
+    shown(page.getByTestId("demo-chat-blocked")),
   replyPreview: (page: Page): Locator =>
-    page.getByTestId("chat-reply-preview"),
+    shown(page.getByTestId("demo-chat-context-reply")),
   /** Every message row; `data-from` is "me" or "them". */
-  messages: (page: Page): Locator => page.getByTestId("chat-message"),
+  messages: (page: Page): Locator =>
+    shown(page.locator('[data-pw^="demo-chat-message-"]')),
   message: (page: Page, id: string | number): Locator =>
-    page.locator(`[data-pw="chat-message"][id="main-container-${id}"]`),
-  /** The loader at the top of a conversation. When it comes into view the
-   *  app asks for older messages. It is drawn 2 seconds after the chat opens
-   *  (`ChatHistoryElement.js`). */
+    shown(page.getByTestId(`demo-chat-message-${id}`)),
+  /** The line at the top of a conversation. When it comes near the screen the
+   *  app asks for older messages. It is there while there may be some. */
   olderMessagesLoader: (page: Page): Locator =>
-    page.getByTestId("chat-older-loader"),
-  /** Messages still on their local "sending" id (`m…`), not a saved one. */
+    page.getByTestId("demo-chat-older"),
+  /** Messages still on their local "sending" id (`mâ€¦`), not a saved one. */
   pendingMessages: (page: Page): Locator =>
-    page.locator('[data-pw="chat-message"][id^="main-container-m"]'),
+    shown(page.locator('[data-pw^="demo-chat-message-m"]')),
   /** A message row by the exact text it shows. */
   messageWithText: (page: Page, text: string): Locator =>
-    page.getByTestId("chat-message").filter({
-      has: page.getByTestId("chat-message-text").getByText(text, {
-        exact: true,
-      }),
+    chat.messages(page).filter({
+      has: page.getByTestId("demo-chat-text").getByText(text, { exact: true }),
     }),
-  messageBubble: (row: Locator): Locator =>
-    row.getByTestId("chat-message-bubble"),
-  messageText: (row: Locator): Locator => row.getByTestId("chat-message-text"),
-  /** "This message was deleted", drawn in place of the content. */
+  messageText: (row: Locator): Locator => row.getByTestId("demo-chat-text"),
+  /** "this message was deleted", drawn in place of the content. */
   messageDeleted: (row: Locator): Locator =>
-    row.getByTestId("chat-message-deleted"),
-  /** `data-status`: pending | sent | received | watched. */
-  messageStatus: (row: Locator): Locator =>
-    row.getByTestId("chat-message-status"),
-  markEdited: (row: Locator): Locator => row.getByTestId("MESSAGE-MARK-EDITED"),
+    row.locator('[data-pw^="demo-chat-deleted-"]'),
+  /** `data-status`: sending | sent | delivered | read. */
+  messageStatus: (row: Locator): Locator => row.getByTestId("demo-chat-mark"),
+  markEdited: (row: Locator): Locator => row.getByTestId("demo-chat-edited"),
   markForwarded: (row: Locator): Locator =>
-    row.getByTestId("MESSAGE-MARK-FORWARDED"),
+    row.getByTestId("demo-chat-forwarded"),
   markReminder: (row: Locator): Locator =>
-    row.getByTestId("MESSAGE-MARK-REMINDER"),
-  markTags: (row: Locator): Locator => row.getByTestId("MESSAGE-MARK-TAGS"),
-  /** The quote of an earlier message, drawn above a reply. */
-  quote: (row: Locator): Locator => row.getByTestId("chat-replied-quote"),
+    row.getByTestId("demo-chat-flag-reminder"),
+  markTags: (row: Locator): Locator =>
+    row.getByTestId("demo-chat-flag-category"),
+  /** The quote of an earlier message, drawn above a reply. It is a row of its
+   *  own, right before the reply's row. */
+  quote: (row: Locator): Locator =>
+    row
+      .locator("xpath=preceding-sibling::*[1]")
+      .getByTestId("demo-chat-quote"),
 
-  // The menu a click on a bubble opens (`OptionsMenu.tsx`), scoped to its row.
-  menuReply: (row: Locator): Locator => row.getByTestId("REPLY-OPTION"),
-  menuForward: (row: Locator): Locator => row.getByTestId("FORWARD-OPTION"),
-  menuTag: (row: Locator): Locator => row.getByTestId("TAG-OPTION"),
+  // The menu that holding a message opens (`MessageMenu.tsx`), inside its row.
+  menu: (row: Locator): Locator => row.getByTestId("demo-chat-menu"),
+  menuReply: (row: Locator): Locator => row.getByTestId("demo-chat-menu-reply"),
+  menuForward: (row: Locator): Locator =>
+    row.getByTestId("demo-chat-menu-forward"),
+  menuTag: (row: Locator): Locator =>
+    row.getByTestId("demo-chat-menu-category"),
+  menuEdit: (row: Locator): Locator => row.getByTestId("demo-chat-menu-edit"),
+  menuReminder: (row: Locator): Locator =>
+    row.getByTestId("demo-chat-menu-remind me"),
+  /** Deletes the message for the shopper only. */
   menuDelete: (row: Locator): Locator =>
-    row.locator(".abs-menu").getByTestId("DELETE-OPTION"),
-  menuEdit: (row: Locator): Locator => row.getByTestId("EDIT-OPTION"),
-  menuReminder: (row: Locator): Locator => row.getByTestId("REMINDER-OPTION"),
+    row.getByTestId("demo-chat-menu-delete"),
+  /** Offered only on a message the shopper wrote. */
+  menuDeleteForAll: (row: Locator): Locator =>
+    row.getByTestId("demo-chat-menu-delete for everyone"),
+  /** The dimmed page behind an open menu. A press on it closes the menu. */
+  menuBackdrop: (page: Page): Locator =>
+    page.getByTestId("demo-chat-menu-backdrop"),
 
-  // Windows the menu opens. Each is sent to `document.body`, so page-wide.
-  /** The delete question. Its `DELETE-OPTION` is "For All" when the shopper
-   *  wrote the message, and "Cancel" otherwise. */
+  // The sheets the menu opens.
+  /** The question before a message, or a chat, is deleted. */
   deleteDialog: (page: Page): Locator =>
-    page.locator('[role="dialog"]').filter({
-      has: page.getByTestId("DELETE-FOR-ME"),
-    }),
-  deleteForMe: (page: Page): Locator => page.getByTestId("DELETE-FOR-ME"),
-  /** The dialog's second button: "for-all" on the shopper's own message,
-   *  "cancel" on someone else's. */
-  deleteChoice: (page: Page, choice: "for-all" | "cancel"): Locator =>
-    page.locator(`[data-pw="DELETE-OPTION"][data-choice="${choice}"]`),
-  editDialog: (page: Page): Locator => page.getByTestId("MESSAGE-EDIT-DIALOG"),
-  editInput: (page: Page): Locator => page.locator("#message-edit-input"),
-  editSave: (page: Page): Locator => page.getByTestId("MESSAGE-EDIT-SAVE"),
-  tagPicker: (page: Page): Locator => page.getByTestId("MESSAGE-TAG-PICKER"),
-  /** One tag's row. The picker has no fixed list: a row is drawn only for a
-   *  tag that a loaded message of the chat already uses. */
+    page.getByTestId("demo-chat-delete-ask"),
+  deleteConfirm: (page: Page): Locator =>
+    page.getByTestId("demo-chat-delete-confirm"),
+  deleteCancel: (page: Page): Locator =>
+    page.getByTestId("demo-chat-delete-cancel"),
+  /** The strip over the input while a message is being edited. The words are
+   *  edited in `input`, and saved with `sendButton`. */
+  editPreview: (page: Page): Locator =>
+    shown(page.getByTestId("demo-chat-context-edit")),
+  tagPicker: (page: Page): Locator => page.getByTestId("demo-category-sheet"),
   tag: (page: Page, tag: "urgent" | "important" | "todo" | "done"): Locator =>
-    page.getByTestId(`MESSAGE-TAG-${tag}`),
+    chat.tagPicker(page).getByTestId(`demo-category-${tag}`),
   /** The text box and Add button that put any tag on the message. */
-  tagInput: (page: Page): Locator => page.getByTestId("MESSAGE-TAG-INPUT"),
-  tagAdd: (page: Page): Locator => page.getByTestId("MESSAGE-TAG-ADD"),
+  tagInput: (page: Page): Locator =>
+    page.getByTestId("demo-category-own-field"),
+  tagAdd: (page: Page): Locator => page.getByTestId("demo-category-own-add"),
   reminderPicker: (page: Page): Locator =>
-    page.getByTestId("MESSAGE-REMINDER-PICKER"),
+    page.getByTestId("demo-reminder-sheet"),
   reminderPreset: (
     page: Page,
     preset: "20m" | "1h" | "3h" | "tomorrow",
-  ): Locator => page.getByTestId(`MESSAGE-REMINDER-PRESET-${preset}`),
+  ): Locator =>
+    page.getByTestId(
+      {
+        "20m": "demo-reminder-in-20-minutes",
+        "1h": "demo-reminder-in-1-hour",
+        "3h": "demo-reminder-in-3-hours",
+        tomorrow: "demo-reminder-tomorrow",
+      }[preset],
+    ),
+  /** Drawn only for a message that has a reminder. */
   reminderCancel: (page: Page): Locator =>
-    page.getByTestId("MESSAGE-REMINDER-CANCEL"),
+    page.getByTestId("demo-reminder-remove"),
+  forwardList: (page: Page): Locator => page.getByTestId("demo-forward-sheet"),
+  forwardRow: (page: Page, chatId: string | number): Locator =>
+    page.getByTestId(`demo-forward-row-${chatId}`),
+  /** The dimmed page behind an open sheet. A press on it closes the sheet. */
+  sheetBackdrop: (sheet: Locator): Locator =>
+    sheet.getByTestId("demo-sheet-backdrop"),
 
-  // The details drawer the header opens (`ChatInfo.tsx`).
-  infoSearch: (page: Page): Locator => page.getByTestId("chat-info-search"),
-  /** `data-blocked` says which way the next press goes. */
-  infoBlock: (page: Page): Locator => page.getByTestId("chat-info-block"),
-  infoDelete: (page: Page): Locator => page.getByTestId("chat-info-delete"),
+  // The contact page the header opens (`ContactScreen.tsx`).
+  infoSearch: (page: Page): Locator =>
+    shown(page.getByTestId("demo-contact-search")),
+  /** The page offers one of the two: the way the next press goes. */
+  infoBlock: (page: Page): Locator =>
+    shown(page.getByTestId("demo-contact-block")),
+  infoUnblock: (page: Page): Locator =>
+    shown(page.getByTestId("demo-contact-unblock")),
 
-  // The search inside a conversation (`ChatSearch.tsx`).
-  searchInput: (page: Page): Locator => page.getByTestId("chat-search-input"),
-  searchNewer: (page: Page): Locator => page.getByTestId("chat-search-newer"),
-  searchOlder: (page: Page): Locator => page.getByTestId("chat-search-older"),
-  /** The row the search is on now: `ChatSearch.tsx` adds this class to it. */
+  // The search inside a conversation.
+  searchInput: (page: Page): Locator =>
+    shown(page.getByTestId("demo-chat-search-input")),
+  /** Up the conversation is older, down is newer. */
+  searchOlder: (page: Page): Locator =>
+    shown(page.getByTestId("demo-chat-search-up")),
+  searchNewer: (page: Page): Locator =>
+    shown(page.getByTestId("demo-chat-search-down")),
+  /** The row the search is on now: it carries a blue bar on its edge. */
   searchHit: (page: Page): Locator =>
-    page.locator('[data-pw="chat-message"].chat-search-hit'),
+    chat
+      .messages(page)
+      .filter({ has: page.getByTestId("demo-chat-search-mark") }),
 };

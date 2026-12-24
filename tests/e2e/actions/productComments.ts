@@ -36,6 +36,7 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 
 import { signedInSession } from "./auth";
+import { pressClearOfBuyBar } from "./nav";
 import { redact } from "../harness/redact";
 import { waitForRenewalSettled } from "../harness/renewalGate";
 import { productComments } from "../selectors";
@@ -231,28 +232,7 @@ export const askInPageFaq = async (
   page: Page,
   options: { text: string },
 ): Promise<{ commentId: string }> => {
-  // **Waits for the ask box, never for the strip.** The strip holds the
-  // questions and renders with no children on a product that has none — and an
-  // element with no content has zero size, which Playwright reports as hidden.
-  // Waiting on it here made a product with no questions yet look like a product
-  // page that never drew its FAQ section. The box is the thing this function
-  // needs, and it is a sibling of the strip rather than inside it.
-  const input = productComments.askInput(page);
-  await expect(
-    input,
-    "the product page offers no box to ask a question in. Either the FAQ section never rendered, or the app does not consider this shopper signed in — it draws the box read-only for a guest and for an unverified phone",
-  ).toBeVisible({ timeout: 45_000 });
-
-  await input.fill(options.text);
-
-  const answered = watchCommentCall(page, {
-    endpoint: COMMENT_ENDPOINT.create,
-  });
-  await productComments.askSend(page).click();
-  await requireAccepted(page, await answered,
-    "asking a question from the FAQ section inside the page",
-  );
-
+  await sendQuestion(page, options);
   return {
     commentId: await idOfQuestionShowing(
       productComments.faqSection(page),
@@ -261,42 +241,56 @@ export const askInPageFaq = async (
   };
 };
 
-/** Ask a question from the **extended comment area the footer opens**.
- *
- *  A different component and a different control from the one above, which is
- *  the whole reason both are covered. */
-export const askInExtendedArea = async (
+/** Write a question in the page's ask field and send it. */
+const sendQuestion = async (
   page: Page,
   options: { text: string },
-): Promise<{ commentId: string }> => {
-  await openExtendedArea(page);
-
-  const area = productComments.extendedArea(page);
-  const input = productComments.barInput(area);
+): Promise<void> => {
+  const open = productComments.askOpen(page);
   await expect(
-    input,
-    "the extended comment area opened but offers no box to type a question in — the app hides it from a shopper it does not consider signed in",
-  ).toBeVisible({ timeout: 30_000 });
-
-  await input.fill(options.text);
+    open,
+    "the product page offers no button to ask a question with",
+  ).toBeVisible({ timeout: 45_000 });
+  await pressClearOfBuyBar(open, "the ask button");
+  const send = productComments.askSend(page);
+  await expect(
+    send,
+    "the ask button was pressed and no field to write in opened. The app keeps it shut for a shopper it does not consider signed in",
+  ).toBeVisible();
+  await productComments.askInput(page).fill(options.text);
 
   const answered = watchCommentCall(page, {
     endpoint: COMMENT_ENDPOINT.create,
   });
-  await productComments.barSend(area).click();
-  await requireAccepted(page, await answered,
-    "asking a question from the extended comment area",
-  );
-
-  return {
-    commentId: await idOfQuestionShowing(
-      productComments.extendedList(page),
-      options.text,
-    ),
-  };
+  await send.click();
+  await requireAccepted(page, await answered, "asking a question on the product page");
+  // The button is back once the question went out, so the next ask can start.
+  await expect(
+    open,
+    "the comments backend took the question and the ask field did not close",
+  ).toBeVisible();
 };
 
-/** Open the extended comment area from the footer, if it is not open already. */
+/** Ask a second question, and find it in the **sheet with every question**.
+ *
+ *  The page has one place to ask from. What differs from `askInPageFaq` is where
+ *  the new question must show: the sheet reads its own list, and puts the
+ *  questions of this visit first. */
+export const askInExtendedArea = async (
+  page: Page,
+  options: { text: string },
+): Promise<{ commentId: string }> => {
+  await sendQuestion(page, options);
+  await openExtendedArea(page);
+  const commentId = await idOfQuestionShowing(
+    productComments.extendedList(page),
+    options.text,
+  );
+  await closeExtendedArea(page);
+  return { commentId };
+};
+
+/** Open the sheet with every question, if it is not open already. */
 export const openExtendedArea = async (page: Page): Promise<void> => {
   const area = productComments.extendedArea(page);
   if (await area.isVisible().catch(() => false)) return;
@@ -304,29 +298,23 @@ export const openExtendedArea = async (page: Page): Promise<void> => {
   const control = productComments.openExtendedArea(page);
   await expect(
     control,
-    "the product footer drew no comment control, so the extended area cannot be opened",
+    "the question row drew no \"See all\", so the sheet with every question cannot be opened",
   ).toBeVisible({ timeout: 45_000 });
-  await control.click();
+  await pressClearOfBuyBar(control, "the \"See all\" of the questions");
 
   await expect(
     area,
-    "the footer's comment control was pressed but the extended comment area never opened",
+    "\"See all\" was pressed but the sheet with every question never opened",
   ).toBeVisible({ timeout: 30_000 });
 };
 
-/** Shut the extended comment area again, the way a shopper does.
- *
- *  **Anything that opens it must close it.** The area belongs to the product
- *  footer, which is fixed to the bottom of the page at `z-999999999`. Left
- *  open, it covers the in-page FAQ strip: a heart there scrolls underneath it
- *  and Playwright reports the footer "intercepts pointer events" instead of
- *  clicking the heart. Measured on `CMT-02`, which edited in the extended area
- *  and then tried to like in the strip. */
+/** Shut the sheet with a tap on the dimmed page over it. Left open, it covers
+ *  the row of questions on the page. */
 export const closeExtendedArea = async (page: Page): Promise<void> => {
   const backdrop = productComments.closeExtendedArea(page);
   if ((await backdrop.count()) === 0) return;
 
-  await backdrop.click({ force: true }).catch(() => undefined);
+  await backdrop.click({ position: { x: 20, y: 20 } }).catch(() => undefined);
   await expect(
     productComments.extendedArea(page),
     "the extended comment area was asked to close and stayed open, so it still covers the page underneath it",
@@ -377,7 +365,10 @@ const openMenu = async (
     `${where} does not show the question ${commentId}, so its menu cannot be opened`,
   ).toBeVisible({ timeout: 30_000 });
 
-  await productComments.menuButton(card).click();
+  await pressClearOfBuyBar(
+    productComments.menuButton(card),
+    `the menu of question ${commentId}`,
+  );
   return card;
 };
 
@@ -397,13 +388,13 @@ export const editQuestion = async (
     where: string;
   },
 ): Promise<void> => {
-  const card = await openMenu(
+  await openMenu(
     options.container,
     options.commentId,
     options.where,
   );
 
-  const edit = productComments.editItem(card);
+  const edit = productComments.editItem(page);
   await expect(
     edit,
     `${options.where} offers no Edit on question ${options.commentId}. The app removes it once the shop has answered, so this question already has a reply`,
@@ -438,7 +429,7 @@ export const readHeart = async (
   targetType: "comment" | "seller_reply",
 ): Promise<{ liked: boolean; likes: number }> => {
   const heart = productComments.heart(container, commentId, targetType);
-  const liked = (await heart.getAttribute("data-liked")) === "true";
+  const liked = (await heart.getAttribute("aria-pressed")) === "true";
   const likes = Number((await heart.getAttribute("data-likes")) ?? "0");
   return { liked, likes };
 };
@@ -486,7 +477,7 @@ export const setHeart = async (
   const answered = watchCommentCall(page, {
     endpoint: options.on ? COMMENT_ENDPOINT.like : COMMENT_ENDPOINT.unlike,
   });
-  await heart.click();
+  await pressClearOfBuyBar(heart, `the heart on ${what} ${options.commentId}`);
 
   // `LikeButton` turns the heart at once, before it sends anything. If the
   // heart did not move, the click never reached that point, and the call
@@ -496,7 +487,7 @@ export const setHeart = async (
   // press's animation is still running. CMT-07 / CMT-08 (run 50610856384)
   // showed exactly this shape: no unlike in the app's or the comments log.
   const turned = await expect(heart)
-    .toHaveAttribute("data-liked", options.on ? "true" : "false", { timeout: 3_000 })
+    .toHaveAttribute("aria-pressed", options.on ? "true" : "false", { timeout: 3_000 })
     .then(() => true)
     .catch(() => false);
   if (!turned) {
@@ -527,7 +518,7 @@ export const setHeart = async (
     } but ${options.where} still draws the heart on ${what} ${
       options.commentId
     } as ${options.on ? "off" : "on"}`,
-  ).toHaveAttribute("data-liked", options.on ? "true" : "false", {
+  ).toHaveAttribute("aria-pressed", options.on ? "true" : "false", {
     timeout: 20_000,
   });
 
@@ -555,13 +546,13 @@ export const translateQuestion = async (
   page: Page,
   options: { container: Locator; commentId: string; where: string },
 ): Promise<CallOutcome> => {
-  const card = await openMenu(
+  await openMenu(
     options.container,
     options.commentId,
     options.where,
   );
 
-  const translate = productComments.translateItem(card);
+  const translate = productComments.translateItem(page);
   await expect(
     translate,
     `${options.where} offers no Translate on question ${options.commentId}`,
@@ -570,7 +561,10 @@ export const translateQuestion = async (
   const answered = watchCommentCall(page, {
     endpoint: COMMENT_ENDPOINT.translate,
   });
-  await translate.click();
+  await pressClearOfBuyBar(
+    translate,
+    `the Translate of question ${options.commentId}`,
+  );
   return answered;
 };
 
@@ -579,13 +573,13 @@ export const deleteQuestion = async (
   page: Page,
   options: { container: Locator; commentId: string; where: string },
 ): Promise<void> => {
-  const card = await openMenu(
+  await openMenu(
     options.container,
     options.commentId,
     options.where,
   );
 
-  const remove = productComments.deleteItem(card);
+  const remove = productComments.deleteItem(page);
   await expect(
     remove,
     `${options.where} offers no Delete on question ${options.commentId}, so this shopper is not its author`,
@@ -627,15 +621,9 @@ export const deleteQuestion = async (
  *  The two icons are drawn by one component in one render, so once the heart
  *  control is on screen the state is settled. */
 export const productLiked = async (page: Page): Promise<boolean> => {
-  await productComments
-    .productHeart(page)
-    .waitFor({ state: "visible", timeout: 45_000 })
-    .catch(() => undefined);
-
-  return productComments
-    .productHeartFilled(page)
-    .isVisible()
-    .catch(() => false);
+  const heart = productComments.productHeart(page);
+  await heart.waitFor({ state: "visible", timeout: 45_000 }).catch(() => undefined);
+  return (await heart.getAttribute("aria-pressed").catch(() => null)) === "true";
 };
 
 /** Turn the product heart on or off. */
@@ -646,7 +634,7 @@ export const setProductHeart = async (
   const heart = productComments.productHeart(page);
   await expect(
     heart,
-    "the product page drew no heart in its footer, so the product cannot be liked",
+    "the product page drew no heart beside its name, so the product cannot be liked",
   ).toBeVisible({ timeout: 45_000 });
 
   expect(
@@ -670,7 +658,7 @@ export const setProductHeart = async (
     .poll(() => productLiked(page), {
       message: `the comments backend accepted the ${
         options.on ? "like" : "unlike"
-      } but the footer still draws the product heart as ${
+      } but the page still draws the product heart as ${
         options.on ? "off" : "on"
       }`,
       timeout: 20_000,
@@ -709,14 +697,14 @@ export const readPageState = async (
   page: Page,
   options: { commentIds: string[] },
 ): Promise<PageState> => {
-  // Waits for the **footer**, not for the FAQ strip. The strip is empty — and
+  // Waits for the **product's heart**, not for the FAQ strip. The strip is empty — and
   // therefore zero-sized, and therefore "hidden" — whenever the product has no
   // questions, which is exactly the state the last checkpoint of the journey
-  // reads after both have been deleted. The footer is on every product page
+  // reads after both have been deleted. The heart is on every product page
   // whatever the questions are doing.
   await expect(
     productComments.productHeart(page),
-    "the product page came back from a reload without its footer, so it did not finish loading and nothing on it can be read",
+    "the product page came back from a reload without its heart, so it did not finish loading and nothing on it can be read",
   ).toBeVisible({ timeout: 45_000 });
 
   const section = productComments.faqSection(page);
@@ -743,7 +731,6 @@ export const readPageState = async (
       continue;
     }
 
-    const reply = productComments.reply(container, commentId);
     const hasReply = (await card.getAttribute("data-has-reply")) === "true";
     const heart = await readHeart(container, commentId, "comment");
 
@@ -753,7 +740,7 @@ export const readPageState = async (
       likes: heart.likes,
       hasReply,
       replyText: hasReply
-        ? ((await productComments.replyText(reply).textContent()) ?? "").trim()
+        ? ((await productComments.replyText(card).textContent()) ?? "").trim()
         : "",
       replyLiked: hasReply
         ? (await readHeart(container, commentId, "seller_reply")).liked

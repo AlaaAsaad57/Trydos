@@ -24,7 +24,6 @@ export default function ForwardSheet({
   open,
   chats,
   contacts,
-  except,
   onPick,
   onPickContact,
   more,
@@ -35,8 +34,6 @@ export default function ForwardSheet({
   open: boolean;
   chats: ChatThread[];
   contacts: Contact[];
-  /** The chat the message is in: it is not offered. */
-  except: string;
   onPick: (chat: string) => void;
   /** A contact with no chat yet was picked; without it only chats are offered. */
   onPickContact?: (contact: string) => void;
@@ -55,7 +52,7 @@ export default function ForwardSheet({
     contacts.find((c) => c.id === chat.contact) ?? { id: chat.contact, name: "", phone: "", initials: "" };
   // The delivery worker's chat of an order takes no forwarded message.
   const rows = orderedChats(chats).filter(
-    (c) => c.id !== except && !c.orderChat && matchesPerson(who(c), query),
+    (c) => !c.orderChat && matchesPerson(who(c), query),
   );
   const people = onPickContact ? freeContacts(contacts, chats).filter((c) => matchesPerson(c, query)) : [];
   return (

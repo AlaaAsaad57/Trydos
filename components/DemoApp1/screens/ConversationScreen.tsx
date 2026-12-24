@@ -1235,7 +1235,7 @@ function Conversation() {
       bodyRef={body}
       bottom={bottom}
     >
-      <div className="relative flex flex-col w-full">
+      <div data-pw="demo-conversation-body" data-chat-id={chat.id} className="relative flex flex-col w-full">
         <ReactionWarmup />
         {/* Older messages, near the top of the chat (the real chat only). */}
         {paging?.moreOlder(chat.id) && (
@@ -1288,7 +1288,6 @@ function Conversation() {
         open={forwarding !== null}
         chats={state.chats}
         contacts={state.contacts}
-        except={chat.id}
         more={paging?.moreChats}
         onMore={paging?.loadMoreChats}
         onPickContact={

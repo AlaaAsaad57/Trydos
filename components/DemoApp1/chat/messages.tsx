@@ -231,6 +231,7 @@ export function Bubble({
     >
       {forwarded && (
         <Txt
+          data-pw="demo-chat-forwarded"
           size={9}
           color={C.white}
           className="italic"
@@ -245,6 +246,7 @@ export function Bubble({
           replied one, whose bubble is 141 wide), 30 before and 9 after
           the ones I sent. */}
       <p
+        data-pw="demo-chat-text"
         className="font-normal"
         style={{
           fontSize: 13,

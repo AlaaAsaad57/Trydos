@@ -937,7 +937,7 @@ export function AddressCard({
       className="flex flex-col"
       data-pw="demo-checkout-address"
     >
-      <Txt size={13} weight="medium" ml={12} mt={textTop(305, 13) - 284} className="truncate" style={{ width: change ? fill(12, 80) : fill(12) }}>
+      <Txt size={13} weight="medium" ml={12} mt={textTop(305, 13) - 284} className="truncate" style={{ width: change ? fill(12, 80) : fill(12) }} data-pw="demo-checkout-address-title">
         {address.title}
       </Txt>
       {change && <ChangeWord label={change.label} onPress={change.onPress} />}

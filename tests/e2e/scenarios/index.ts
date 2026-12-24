@@ -367,6 +367,9 @@ export const credentialRefusedMidSave = [
 // per case against limits that are not ours, and would prove nothing these cases
 // are about. Nothing here is ever written to a real account.
 
+/** Who the checkout cases shop as. Invented. */
+export const FAKE_SHOPPER = { name: "Trydos E2E Probe", phone: "963900000001" };
+
 /** A shopper the app will let into checkout. Obviously fake values only. */
 const verifiedShopper = (overrides: Record<string, unknown> = {}) => ({
   isSuccessful: true,
@@ -374,8 +377,7 @@ const verifiedShopper = (overrides: Record<string, unknown> = {}) => ({
   data: {
     customer_info: {
       id: 999_001,
-      name: "Trydos E2E Probe",
-      phone: "963900000001",
+      ...FAKE_SHOPPER,
       email: "trydos.e2e.probe@example.com",
       is_phone_verified: 1,
       is_approve_policies: 0,
@@ -513,6 +515,10 @@ const checkoutWorks = {
     body: { isSuccessful: true, success: true, data: { oldCart: [] } },
   },
   [ENDPOINTS.addressList]: { status: 200, body: defaultAddress },
+  [ENDPOINTS.orderList]: {
+    status: 200,
+    body: { isSuccessful: true, success: true, data: { total_order_group: 0 } },
+  },
   [ENDPOINTS.approvePolicies]: {
     status: 200,
     body: { isSuccessful: true, success: true, data: {} },
@@ -605,6 +611,30 @@ export const checkout = {
 export const bagEmptiedSince = {
   [ENDPOINTS.cart]: { status: 200, body: emptyBag },
 } satisfies MockMap;
+
+/** The bag as the shop sends it once a coupon is on it.
+ *
+ *  Installed over `checkout.couponAccepted` just before the coupon goes out. The
+ *  checkout shows a discount from the **bag's** answer, not from the coupon's
+ *  own, so the re-read after the coupon has to carry it. */
+export const bagWithCoupon = (code: string) =>
+  ({
+    [ENDPOINTS.cart]: {
+      status: 200,
+      body: {
+        isSuccessful: true,
+        success: true,
+        data: buildCart({
+          available_payment_method: ["cash_on_delivery"],
+          has_cod: true,
+          cod_cost: 0,
+          coupon_code: code,
+          coupon_discount: FAKE_COUPON_DISCOUNT,
+          cart: [buildCartItem()],
+        }),
+      },
+    },
+  }) satisfies MockMap;
 
 /** The credential is refused once while the order is being placed, then
  *  accepted.

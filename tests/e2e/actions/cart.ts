@@ -16,7 +16,7 @@
 // **Nothing here waits on a fixed time.** The cart is refetched after every
 // change, so each action waits for the number the app itself is showing.
 
-import { expect, type Page, type Response } from "@playwright/test";
+import { expect, test, type Locator, type Page, type Response } from "@playwright/test";
 
 import {
   addToCartSheet,
@@ -47,14 +47,15 @@ const CART_ANSWER_MS = 45_000;
  *  cart, re-reads the customer, and only then posts the checkout. */
 const CHECKOUT_MS = 60_000;
 
-/** How many lines the bag holds right now, read from the navigation badge.
+/** How many lines the bag holds right now, read from the badge on the Cart tab,
+ *  or on the bag mark of the product page.
  *
  *  The badge is drawn only when the bag is not empty, so "no badge" is zero
  *  rather than a missing element. It counts **lines**, not pieces — adding a
  *  variant that is already in the bag raises its quantity and leaves this
  *  number alone, which is why the journeys below start from an empty bag. */
 export const bagLineCount = async (page: Page): Promise<number> => {
-  const badge = shell.count(page, "cart");
+  const badge = shell.bagCount(page);
   if ((await badge.count()) === 0) return 0;
   const text = (await badge.first().textContent())?.trim() ?? "";
   const number = Number.parseInt(text, 10);
@@ -64,9 +65,32 @@ export const bagLineCount = async (page: Page): Promise<number> => {
 /** The cart page's path: the part after the locale is `cart`. */
 const CART_PATH = /^\/[a-z]{2}-[a-z]{2}\/cart\/?$/;
 
+/** The checkout's own address, one level under the cart. */
+const CHECKOUT_PAGE_PATH = /^\/[a-z]{2}-[a-z]{2}\/cart\/checkout\/?$/;
+
 /** Is the page on the cart page right now? */
 const onCartPage = (page: Page): boolean =>
   CART_PATH.test(new URL(page.url()).pathname);
+
+/** Press Continue on the "Price Changed" window, when it is up.
+ *
+ *  It covers the whole page. For a guest it opens on the QA product every time:
+ *  the gateway answers `offer_price: 0` for a line with no offer, and the app
+ *  reads that as "the price is 0 now". The note keeps that fault in the report. */
+const keepChangedPrice = async (page: Page): Promise<void> => {
+  const keep = addToCartSheet.keepNewPrice(page);
+  if (!(await keep.isVisible())) return;
+  test.info().annotations.push({
+    type: "price changed",
+    description:
+      "the app said the price changed right after the add; the bag line's price came from the market backend",
+  });
+  await keep.click();
+  await expect(
+    keep,
+    "Continue was pressed on the price window and the window stayed open",
+  ).toBeHidden();
+};
 
 /** Open the cart and wait until it has finished reading the bag.
  *
@@ -78,60 +102,30 @@ const onCartPage = (page: Page): boolean =>
  *  Returns how many lines are in it. Zero is a real answer — an empty bag — so
  *  the caller decides whether that is a failure. */
 export const openCart = async (page: Page): Promise<{ lines: number }> => {
-  const tab = shell.tab(page, "cart");
-  await expect(
-    tab,
-    "the bottom bar has no Cart tab, so the cart cannot be opened the way a shopper opens it",
-  ).toBeVisible();
-
-  // Pressed more than once, on purpose, and this is not covering up flakiness.
-  //
-  // **Hydration is no longer the reason.** The old top-nav control was drawn on
-  // the server and could be pressed before React attached its handler. The
-  // bar is drawn only after the shell has mounted in the browser, so its tab
-  // always has a handler.
-  //
-  // **A toast still is.** Adding to the bag pops a success toast, and the toast
-  // can be drawn over the bar — Playwright then refuses the click with "subtree
-  // intercepts pointer events" and waits out the full action timeout. A live
-  // run once failed exactly that way, on a toast that had already gone by the
-  // time the message was written. So each press has its own short budget, and
-  // a press that cannot land is one wasted attempt: the next one lands after
-  // the toast has cleared.
-  //
-  // Pressing again costs nothing: the tab only asks for the cart
-  // (`enableCart(true)`), and asking twice opens one cart page. The loop still
-  // ends in a real assertion, so a cart that never opens is still a failure.
-  // **Already on the cart page, but not on the cart.** The cart and the
-  // checkout are slides of one page, and only one is mounted at a time. A case
-  // that ends at the checkout, or in the address form inside it, leaves the
-  // page there, and the Cart tab does not move the slide: it only asks for the
-  // cart, which is already open. Seen in BUY-03's teardown on the first live
-  // run on the cart page: "the address is the cart page, but the page drew no
-  // cart".
-  //
-  // From the checkout, the shopper goes back with the checkout's own back
-  // control. From anywhere deeper (the address form), the page is loaded
-  // again, which starts it on its first slide.
-  //
-  // **Not "Home, then Cart".** That was tried first, and in BUY-03's teardown
-  // the cart page then went back to the home page on its own (seen in the
-  // run's video). The cause was BUG-shell-2, fixed in CartPage.tsx.
-  if (onCartPage(page) && !(await cart.drawer(page).isVisible())) {
-    if (await checkout.backToBag(page).isVisible()) {
-      const back = await returnToBag(page);
-      expect(
-        back.reached,
-        "the cart page was on its checkout, and the checkout's back control did not return to the bag",
-      ).toBe(true);
-    } else {
-      await waitForRenewalSettled(page);
-      await page.reload({ waitUntil: "domcontentloaded" });
-    }
+  // The checkout draws no bottom bar, so a case that ends there goes back to
+  // the bag first, the way a shopper does.
+  if (CHECKOUT_PAGE_PATH.test(new URL(page.url()).pathname)) {
+    const back = await returnToBag(page);
+    expect(
+      back.reached,
+      "the page was on the checkout, and going back did not return to the bag",
+    ).toBe(true);
   }
 
+  const tab = shell.bag(page);
+  await expect(
+    tab,
+    "the page has no Cart tab and no bag mark, so the cart cannot be opened the way a shopper opens it",
+  ).toBeVisible();
+
+  // Pressed more than once, on purpose. Adding to the bag shows a success
+  // toast, and the toast can be drawn over the bar. Playwright then refuses the
+  // click and waits out its whole timeout. So each press has its own short
+  // budget, and the next one lands after the toast is gone. A second press on
+  // an open cart changes nothing, and the loop still ends in a real assertion.
   for (let press = 0; press < 3; press += 1) {
     if (onCartPage(page)) break;
+    await keepChangedPrice(page);
     const landed = await tab
       .click({ timeout: 10_000 })
       .then(() => true)
@@ -147,7 +141,7 @@ export const openCart = async (page: Page): Promise<{ lines: number }> => {
 
   await expect(
     page,
-    "pressing the Cart tab did not open the cart page /[lang]/cart",
+    "pressing the bag control did not open the cart page /[lang]/cart",
   ).toHaveURL((url) => CART_PATH.test(url.pathname), {
     timeout: CART_ANSWER_MS,
   });
@@ -169,23 +163,17 @@ export const openCart = async (page: Page): Promise<{ lines: number }> => {
   return { lines: await cart.lines(page).count() };
 };
 
-/** Close the cart with the control a shopper presses.
+/** Leave the cart page the way a shopper does: with the Home tab.
  *
- *  The cart is a page now, so closing it means leaving `/[lang]/cart`: the
- *  page goes back to the page before it, or home when this tab has none
- *  (`CartPage` in `components/Cart/CartPage.tsx`).
- *
- *  **No popup history wait any more.** The old drawer pushed a `?cart=true`
- *  history entry and gave it back a moment after it closed, and a `page.goto`
- *  in that gap was cancelled. The cart page pushes no such entry. What a later
- *  navigation must not cut is the move off the cart page itself, so this waits
- *  until the address has left it. */
+ *  The cart page has no back arrow of its own; the bottom bar is the way out.
+ *  Waits until the address has left the cart, because a later navigation must
+ *  not cut that move. */
 export const closeCart = async (page: Page): Promise<void> => {
-  await page.getByTestId("CartBackIcon").click();
+  await shell.tab(page, "home").click();
 
   await expect(
     page,
-    "the cart's own back arrow did not leave the cart page /[lang]/cart",
+    "the Home tab did not leave the cart page /[lang]/cart",
   ).not.toHaveURL((url) => CART_PATH.test(url.pathname), {
     timeout: CART_ANSWER_MS,
   });
@@ -196,6 +184,17 @@ export const closeCart = async (page: Page): Promise<void> => {
   ).toBeHidden({ timeout: CART_ANSWER_MS });
 };
 
+/** Take one line out of the bag: its options button, then "Remove from bag". */
+const pressRemove = async (page: Page, line: Locator): Promise<void> => {
+  await cart.lineOptions(line).click();
+  const remove = cart.removeOption(page);
+  await expect(
+    remove,
+    "the bag line's options opened with no Remove from bag choice",
+  ).toBeVisible({ timeout: CART_ANSWER_MS });
+  await remove.click();
+};
+
 /** Take every line out of the bag, and prove it is empty.
  *
  *  The account is shared, so a run inherits whatever the last one left. A
@@ -203,9 +202,8 @@ export const closeCart = async (page: Page): Promise<void> => {
  *  afterwards which product it ordered, and cannot read the bag count as a
  *  signal that its own add worked.
  *
- *  Deleting takes no confirmation (`components/cart/index.tsx`), so this is one
- *  click per line — but each is followed by a cart refetch, so it waits for the
- *  count to fall rather than clicking straight through. */
+ *  Each removal is followed by a cart refetch, so this waits for the count to
+ *  fall rather than clicking straight through. */
 export const emptyTheBag = async (page: Page): Promise<void> => {
   const opened = await openCart(page);
 
@@ -226,7 +224,7 @@ export const emptyTheBag = async (page: Page): Promise<void> => {
     let remaining = opened.lines;
     for (let line = remaining; line > 0; line -= 1) {
       const seenBefore = money.seen("overview");
-      await page.getByTestId("DeleteIcon_CartPage").first().click();
+      await pressRemove(page, cart.lines(page).first());
 
       // The re-price is what says the removal was really taken. Waited for
       // before the count is read, so the reading is taken after the moment an
@@ -269,16 +267,15 @@ export const emptyTheBag = async (page: Page): Promise<void> => {
   }
 };
 
-/** Close the add-to-bag sheet.
+/** Close the add-to-bag sheet with a tap on the dimmed page above it.
  *
- *  It is a bottom sheet and closes on Escape (`components/global/BottomSheet.tsx`).
  *  Left open it covers the navigation, so the next click in the journey lands on
  *  it instead of where it was aimed. */
 const closeAddToBagSheet = async (page: Page): Promise<void> => {
-  await page.keyboard.press("Escape");
+  await addToCartSheet.backdrop(page).click({ position: { x: 8, y: 8 } });
   await expect(
     addToCartSheet.card(page),
-    "the add-to-bag sheet stayed open after Escape, so it covers everything below it",
+    "the add-to-bag sheet stayed open after a tap outside it, so it covers everything below it",
   ).toBeHidden({ timeout: CART_ANSWER_MS });
 };
 
@@ -414,23 +411,12 @@ export const openAddToBagSheet = async (page: Page): Promise<void> => {
   }
   await buy.click();
 
-  // The card is drawn on every state of the sheet — sold out or not — so it is
-  // what "the sheet opened" is read from. The Add To Bag button is not: on a
-  // sold-out variant it does not exist at all.
+  // The size list is drawn on every state of the sheet, sold out or not, so it
+  // is what "the sheet opened" is read from.
   await expect(
     addToCartSheet.card(page),
     "pressing Buy did not open the add-to-bag sheet",
   ).toBeVisible({ timeout: CART_ANSWER_MS });
-
-  // Nothing after this may happen while the sheet is still reading the
-  // product. The button ignores a press in that window without a word, and the
-  // read overwrites the chosen colour and size when it lands. Waiting here is
-  // what makes the caller's next step mean what it says.
-  await expect(
-    addToCartSheet.sheet(page),
-    "the add-to-bag sheet never finished reading the product, so every press on " +
-      "it is ignored — the product read did not come back from the core backend",
-  ).toHaveAttribute("data-loading", "false", { timeout: CART_ANSWER_MS });
 };
 
 /** Try to put the product this page is showing into the bag.
@@ -440,11 +426,10 @@ export const openAddToBagSheet = async (page: Page): Promise<void> => {
  *  and the sheet drew "Notify Me When Variant Is Available" where the button
  *  should be. So this walks the choices instead of taking the first of each.
  *
- *  **"Add To Bag" being on screen is the app's own answer to "can this be
- *  bought".** `shouldShowNotifyButton()` in `AddToCartComponent` swaps the two
- *  controls on exactly that question — the chosen variant's quantity, whether
- *  the product is active, whether this country may receive it. So the loop below
- *  asks the app rather than reading stock numbers itself.
+ *  **An Add To Bag button that takes a press is the app's own answer to "can
+ *  this be bought".** A sold-out size turns the button into "Notify me"
+ *  (`mode` in `ProductBuy.tsx`). So the loop below asks the app rather than
+ *  reading stock numbers itself.
  *
  *  Returns `addable: false` rather than failing. A sold-out product is a fact
  *  about the shop, not a fault, and the caller decides — the buy journey moves
@@ -472,18 +457,19 @@ export const addOpenProductToBag = async (
   await openAddToBagSheet(page);
 
   const addToBag = addToCartSheet.addToBag(page);
-  const colours = addToCartSheet.colour(page);
+  const colours = addToCartSheet.colours(page);
   const sizes = addToCartSheet.size(page);
 
-  // A product may offer neither, either or both. `?? 1` is "there is nothing to
-  // choose here", which is a normal product, not a missing element.
-  const colourCount = Math.max(await colours.count(), 1);
+  // One dot is drawn per colour. The colour control moves one colour at a time
+  // with the arrow keys, which is its keyboard way in.
+  const colourCount = Math.max(await addToCartSheet.colourDots(page).count(), 1);
+  for (let step = 1; step < colourCount; step += 1) {
+    await colours.press("ArrowLeft");
+  }
 
   for (let colour = 0; colour < colourCount; colour += 1) {
-    if ((await colours.count()) > colour) await colours.nth(colour).click();
+    if (colour > 0) await colours.press("ArrowRight");
 
-    // Re-counted inside the loop: the sizes a product offers depend on the
-    // colour, so a count taken once would go stale on the second colour.
     const sizeCount = Math.max(await sizes.count(), 1);
 
     for (let size = 0; size < sizeCount; size += 1) {
@@ -585,7 +571,7 @@ export const goToCheckout = async (
   await confirm.click();
 
   const reached = await checkout
-    .confirmShippingAndPayment(page)
+    .screen(page)
     .waitFor({ state: "visible", timeout: CHECKOUT_MS })
     .then(() => true)
     .catch(() => false);
@@ -622,6 +608,27 @@ export const goToCheckout = async (
   return { reached: false, who };
 };
 
+/** Choose delivery to the address, when the checkout still asks for a method.
+ *
+ *  The payment choice is drawn only after this one, so it comes first. */
+const chooseDeliveryToAddress = async (page: Page): Promise<void> => {
+  const choose = checkout.chooseDelivery(page);
+  await expect(
+    choose.or(checkout.choosePayment(page)).or(checkout.chosenCashOnDelivery(page)).first(),
+    "the checkout offers neither a delivery method nor a payment method, so " +
+      "it has no delivery address to send this order to",
+  ).toBeVisible({ timeout: CART_ANSWER_MS });
+  if (!(await choose.isVisible())) return;
+
+  await choose.click();
+  await checkout.deliveryToAddress(page).click();
+  await checkout.deliveryDone(page).click();
+  await expect(
+    checkout.deliverySheet(page),
+    "the delivery method was chosen and its sheet stayed open over the checkout",
+  ).toBeHidden({ timeout: CART_ANSWER_MS });
+};
+
 /** Choose cash on delivery.
  *
  *  Answers whether the shop offered it at all. The list of methods comes from
@@ -631,13 +638,28 @@ export const goToCheckout = async (
 export const chooseCashOnDelivery = async (
   page: Page,
 ): Promise<{ offered: boolean; chosen: boolean; note: string }> => {
-  const cod = checkout.cashOnDelivery(page).first();
+  await chooseDeliveryToAddress(page);
 
+  const chosenCard = checkout.chosenCashOnDelivery(page);
+  if (await chosenCard.isVisible()) {
+    return {
+      offered: true,
+      chosen: true,
+      note: "cash on delivery was already the chosen method, so it was left alone",
+    };
+  }
+
+  await checkout.choosePayment(page).click();
+  await expect(
+    checkout.paymentSheet(page),
+    "pressing Choose Payment Method did not open the payment sheet",
+  ).toBeVisible({ timeout: CART_ANSWER_MS });
+
+  const cod = checkout.cashOnDelivery(page);
   const offered = await cod
     .waitFor({ state: "visible", timeout: CART_ANSWER_MS })
     .then(() => true)
     .catch(() => false);
-
   if (!offered) {
     return {
       offered: false,
@@ -646,80 +668,20 @@ export const chooseCashOnDelivery = async (
     };
   }
 
-  // **The row is a switch, exactly like the terms row is.**
-  // `handleCODPayment` clears the payment when cash is already the chosen one
-  // (`components/Cart/PaymentMethod.tsx:73-76`), so an unchecked press turns
-  // the choice **off** — and the checkout then refuses to go on, silently,
-  // saying nothing about why. A live run failed that way: the case pressed a
-  // row that was already selected, and the next step reported "no payment
-  // method is chosen".
-  //
-  // `active` is `orderData.payment` holding the cash entry (`:300-302`), and
-  // the row draws its border only while `active && !disabled` (`:416-418`), so
-  // the border is the app's own answer to "is cash chosen".
-  const isChosen = async (): Promise<boolean> =>
-    ((await cod.getAttribute("style").catch(() => null)) ?? "").includes(
-      "border",
-    );
-
-  if (await isChosen()) {
-    return {
-      offered: true,
-      chosen: true,
-      note: "cash on delivery was already the chosen method, so it was left alone",
-    };
-  }
-
-  // **A press is dropped in silence while the checkout is still loading.**
-  // The row's handler is `if (!orderLoading) handleCODPayment()`
-  // (`components/Cart/PaymentMethod.tsx:304-308`), and `orderLoading` is true
-  // while the screen reads the customer and the address list on mount. The
-  // click lands, Playwright reports success, and the app does nothing — a live
-  // run pressed once inside that window and the checkout then refused to go on.
-  //
-  // So it is pressed again until it takes. **The state is read before every
-  // press**, never after a fixed wait, because the row is a switch: pressing a
-  // row that is already chosen would clear it.
-  let presses = 0;
-  const deadline = Date.now() + 30_000;
-
-  while (Date.now() < deadline && presses < 5) {
-    if (await isChosen()) {
-      return {
-        offered: true,
-        chosen: true,
-        note: `cash on delivery was chosen after ${presses} press(es)`,
-      };
-    }
-
-    await cod.click({ timeout: 10_000 }).catch(() => undefined);
-    presses += 1;
-
-    // Long enough for the state to land — `handleCODPayment` sets the store
-    // directly and calls no backend, so this is a render, not a request.
-    const settleBy = Date.now() + 4_000;
-    while (Date.now() < settleBy && !(await isChosen())) {
-      await page.waitForTimeout(200).catch(() => undefined);
-    }
-  }
-
-  if (await isChosen()) {
-    return {
-      offered: true,
-      chosen: true,
-      note: `cash on delivery was chosen after ${presses} press(es)`,
-    };
-  }
+  await cod.click();
+  await checkout.paymentDone(page).click();
+  const chosen = await chosenCard
+    .waitFor({ state: "visible", timeout: CART_ANSWER_MS })
+    .then(() => true)
+    .catch(() => false);
 
   return {
     offered: true,
-    chosen: false,
-    note:
-      `the cash-on-delivery row was pressed ${presses} times and never became ` +
-      "the chosen method. It is not the disabled case — a disabled row carries " +
-      "`pointer-events-none` and the press would have failed instead of being " +
-      "accepted. The remaining reading is that the screen stayed busy: the row " +
-      "ignores every press while `orderLoading` is true",
+    chosen,
+    note: chosen
+      ? "cash on delivery was chosen in the payment sheet"
+      : "cash on delivery was pressed and Done was pressed, and the checkout " +
+        "still does not show it as the payment method",
   };
 };
 
@@ -735,114 +697,40 @@ export const hasDeliveryAddress = async (page: Page): Promise<boolean> =>
     .isVisible()
     .catch(() => false);
 
-/** Why the checkout refused to move on, read from the screen.
+/** Which choice the checkout is still waiting for, read from the screen.
  *
- *  **The button refuses in silence.** `Validate()` shakes a row and may show a
- *  notice, then `isValid()` decides, and a `false` simply leaves the screen
- *  where it is (`components/Cart/OrdersPage.tsx:895-905`). Nothing on screen
- *  says which condition failed, so a case that only reports "it did not move"
- *  turns a five-second answer into an afternoon of guessing.
- *
- *  `isValid()` (`:793-806`) has exactly **three** conditions. Not four — an
- *  unverified phone is not one of them; that gate is in the bag, on
- *  `Confirm & Continue`, one screen earlier. The three are:
- *
- *  1. an address with `is_default === 1`;
- *  2. `orderData.payment.length > 0` — a payment method chosen;
- *  3. `totalBalance() >= getTotalPrice()`.
- *
- *  Each is read from what the app itself drew:
- *
- *  1. `regular-addresses` prints `defaultAddress?.address`, where
- *     `defaultAddress` is that same `is_default === 1` filter
- *     (`ShippingAddressContainer.tsx:688`). No default, no text.
- *  2. The cash-on-delivery row carries an inline border **only** while it is the
- *     chosen one (`PaymentMethod.tsx:416-418`).
- *  3. The button's own label draws `getTotalPrice()`
- *     (`OrdersPage.tsx:925-931`). `RoundPrice` turns a value that is not a
- *     number into `0` (`utils/functions.tsx:184-186`), so a `0` here beside a
- *     bag that has lines is the cart money never having arrived.
- *
- *  When all three look satisfied the answer names the fourth possibility, which
- *  no single element can show: condition 3 compares a **stored** number with a
- *  **current** one. The payment row saves `total_cash` at the moment it is
- *  pressed (`PaymentMethod.tsx:93-99`), and the bag can be re-priced after
- *  that. A price that has gone up since the press fails the check while every
- *  part of the screen still looks right. */
+ *  The checkout asks in one order: address, delivery method, payment method,
+ *  terms (`needs` in `AppCheckout.tsx`). Each part is drawn only after the one
+ *  before it is done, so the first missing part is the reason. */
 const whyCheckoutRefused = async (page: Page): Promise<string> => {
-  const refusals: string[] = [];
-
-  const title =
-    (await checkout
-      .addressTitle(page)
-      .first()
-      .textContent()
-      .catch(() => ""))?.trim() ?? "";
-  if (title === "") {
-    refusals.push(
-      "the account has no address marked as the default, so the checkout has " +
-        "nowhere to deliver to",
-    );
-  }
-
-  const codStyle =
-    (await checkout
-      .cashOnDelivery(page)
-      .first()
-      .getAttribute("style")
-      .catch(() => null)) ?? "";
-  if (!codStyle.includes("border")) {
-    refusals.push(
-      "no payment method is chosen — the cash-on-delivery row is not drawn as " +
-        "the selected one",
-    );
-  }
-
-  const label =
-    (await checkout
-      .confirmTotal(page)
-      .first()
-      .textContent()
-      .catch(() => ""))?.trim() ?? "";
-  const price = /(\d[\d,]*(\.\d+)?)\s*\D*$/.exec(label);
-  const amount = price === null ? null : Number(price[1].replace(/,/g, ""));
-  if (amount === 0) {
-    refusals.push(
-      `the checkout is about to charge 0 ("${label}"), so the balance check ` +
-        "cannot pass — the cart money never came back from the core backend",
-    );
-  }
-
-  if (refusals.length === 0) {
+  if (!(await hasDeliveryAddress(page))) {
     return (
-      "all three conditions the checkout applies look satisfied on screen, so " +
-      "the refusal is the balance comparison itself: the payment row saved the " +
-      "total at the moment it was pressed, and the bag has been re-priced " +
-      `since. The button is showing "${label}"`
+      "the account has no address marked as the default, so the checkout has " +
+      "nowhere to deliver to"
     );
   }
-
-  return refusals.join("; ");
+  if (await checkout.chooseDelivery(page).isVisible()) {
+    return "no delivery method is chosen";
+  }
+  if (await checkout.choosePayment(page).isVisible()) {
+    return "no payment method is chosen";
+  }
+  return (
+    "an address, a delivery method and a payment method are all on screen, and " +
+    `the terms are still not drawn. The checkout total reads "${await readCheckoutTotal(page)}"`
+  );
 };
 
-/** Move from the address and payment step to the review step.
+/** Prove the address, delivery and payment choices are complete.
  *
- *  The button re-reads the bag and the customer first, and refuses in silence
- *  when any of the three conditions in `whyCheckoutRefused` is unmet. So this
- *  reports whether the screen moved **and**, when it did not, which condition
- *  is the reason — the caller puts that in its failure message. */
+ *  The checkout is one page. Its last part, the terms and Checkout / Complete,
+ *  is the review step: the terms are drawn only once every choice above them is
+ *  made. When they are not drawn, this says which choice is missing. */
 export const confirmShippingAndPayment = async (
   page: Page,
 ): Promise<{ reached: boolean; refusal: string }> => {
-  const confirm = checkout.confirmShippingAndPayment(page);
-  await expect(
-    confirm,
-    "the checkout screen drew no Confirm Shipping & Payment control",
-  ).toBeVisible();
-  await confirm.click();
-
   const reached = await checkout
-    .placeOrder(page)
+    .agreeToTerms(page)
     .waitFor({ state: "visible", timeout: CHECKOUT_MS })
     .then(() => true)
     .catch(() => false);
@@ -852,87 +740,33 @@ export const confirmShippingAndPayment = async (
   return { reached: false, refusal: await whyCheckoutRefused(page) };
 };
 
-/** Agree to the terms and place the order.
+/** Tick the terms row: press it, then press I Agree in the policies sheet.
  *
- *  Placing is refused until the terms row is ticked, and the refusal is silent —
- *  the button shakes and nothing is posted. So the row is ticked here rather
- *  than left to the case.
- *
- *  **Ticking is not instant, and pressing too early looks exactly like a bug in
- *  the app.** The row posts `/customer/approve-policies` and only sets the flag
- *  when that answer comes back. Press Place Order in that window and the app
- *  shakes the row and posts nothing — so the case fails with "no order came
- *  back" while the app behaved correctly. The row carries `data-agreed`, which
- *  is the flag itself, so this waits for the app's own state rather than for a
- *  moment that looked long enough.
- *
- *  Returns both facts separately, because they need different next moves:
- *  `panelShown: false` is a checkout that was refused or never posted, while a
- *  panel with no number is a partial success — the order exists and there is
- *  nothing to find it by. */
-/** Tick the terms row — and **only** if it is not ticked already.
- *
- *  **The row is a switch, and the shop remembers the answer.** Its handler is
- *  `setAgree(!orderData.agree)` (`components/Cart/PlaceOrderButtons.tsx:187`),
- *  so one press turns it on and the next turns it off. And `orderData.agree`
- *  does not start empty for a returning shopper: the customer read sets it from
- *  the account's stored `is_approve_policies` (`services/home.ts:149`). A
- *  shopper approves the policies once, and every later order arrives with the
- *  box already ticked.
- *
- *  So a press that is not checked first **unticks** it. That is a real failure
- *  this suite had: the case pressed an already-ticked row, waited for
- *  `data-agreed="true"`, watched it read `"false"` 123 times, and then blamed
- *  the shop for "not answering the policy call". The shop had answered. The test
- *  had turned the box off.
- *
- *  Two more details this has to survive:
- *
- *  - **The state arrives late.** `agree` starts `false` in the store
- *    (`store/Cart/reducer.ts:90`) and only becomes `true` when the customer read
- *    lands. So a short wait comes first — pressing during that window is the
- *    same mistake one moment earlier.
- *  - **Turning it on is not instant.** `setAgree(true)` posts
- *    `/customer/approve-policies` and sets the flag when that answers
- *    (`PlaceOrderButtons.tsx:56-78`). Press Place Order in that gap and the app
- *    shakes the row and posts nothing. */
+ *  Ticking is not instant. I Agree calls `/customer/approve-policies` and the
+ *  row turns on only when that answers (`agreeToTerms` in `bagActions.ts`).
+ *  `aria-pressed` on the row is that same flag, so this waits for it.
+ *  Checkout / Complete posts nothing before that. */
 const agreeToTermsIfNeeded = async (
   page: Page,
 ): Promise<{ agreed: boolean; pressed: number }> => {
   const row = checkout.agreeToTerms(page);
   await expect(
     row,
-    "the review step drew no terms row, so the order can never be placed",
+    "the checkout drew no terms row, so the order can never be placed",
   ).toBeVisible({ timeout: CHECKOUT_MS });
 
   const isTicked = async (): Promise<boolean> =>
-    (await row.getAttribute("data-agreed").catch(() => null)) === "true";
+    (await row.getAttribute("aria-pressed").catch(() => null)) === "true";
+  if (await isTicked()) return { agreed: true, pressed: 0 };
 
-  // Give the customer read its moment to land. An account that approved before
-  // arrives ticked, and this is where that becomes visible.
-  const settleBy = Date.now() + 5_000;
-  while (Date.now() < settleBy) {
-    if (await isTicked()) return { agreed: true, pressed: 0 };
+  await row.click();
+  await checkout.agreeInSheet(page).click();
+
+  const answerBy = Date.now() + 45_000;
+  while (Date.now() < answerBy && !(await isTicked())) {
     await page.waitForTimeout(250).catch(() => undefined);
   }
-
-  // Still not ticked, so this account really has not approved yet. Press it —
-  // and press it only while it reads `false`, never blindly.
-  let pressed = 0;
-  while (pressed < 3) {
-    if (await isTicked()) return { agreed: true, pressed };
-
-    await row.click();
-    pressed += 1;
-
-    const answerBy = Date.now() + 20_000;
-    while (Date.now() < answerBy) {
-      if (await isTicked()) return { agreed: true, pressed };
-      await page.waitForTimeout(250).catch(() => undefined);
-    }
-  }
-
-  return { agreed: await isTicked(), pressed };
+  return { agreed: await isTicked(), pressed: 1 };
 };
 
 /** The path the app posts an order to. `services/order.ts:77-79` builds either
@@ -1051,8 +885,10 @@ export const placeOrder = async (
     return { panelShown: false, orderGroupId: null, attempt: watcher.report() };
   }
 
-  const text =
-    (await checkout.orderNumber(page).first().textContent())?.trim() ?? "";
+  // The screen writes the number as "# 123".
+  const text = ((await checkout.orderNumber(page).first().textContent()) ?? "")
+    .replace(/^\s*#/, "")
+    .trim();
 
   return {
     panelShown: true,
@@ -1443,79 +1279,42 @@ export const matchesSentAmount = (
 
 /** Read the money the bag is showing.
  *
- *  The payable total sits **outside** the collapsed block
- *  (`components/Cart/OrderButton.tsx:572`) and needs no click. The "Normal
- *  Price" and the shipping sit inside it (`:325`), and `expanded` starts
- *  `false` (`:41`) — so they are read only when `expand` is asked for.
- *
- *  `total-expanded` is a **toggle**, so it is pressed only when the breakdown is
- *  not already open. Pressing it twice hides what the caller asked for. */
+ *  The payable total is always on the panel. The shipping is one of the price
+ *  details, so it is read only when `expand` is asked for. The details button
+ *  is a toggle, so it is pressed only while they are closed. */
 export const readCartMoney = async (
   page: Page,
   options: { expand?: boolean } = {},
-): Promise<{
-  payableTotal: number | null;
-  payableText: string;
-  normalPrice: number | null;
-  shipping: number | null;
-  shippingText: string;
-}> => {
+): Promise<{ payableTotal: number | null; shipping: number | null }> => {
   const payable = await readMoneyFigure(
     cart.payableTotal(page),
     "the payable total in the bag",
   );
-
   if (options.expand !== true) {
-    return {
-      payableTotal: payable.amount,
-      payableText: payable.text,
-      normalPrice: null,
-      shipping: null,
-      shippingText: "",
-    };
+    return { payableTotal: payable.amount, shipping: null };
   }
 
-  const alreadyOpen = await cart
-    .normalPrice(page)
-    .first()
-    .isVisible()
-    .catch(() => false);
-
-  if (!alreadyOpen) {
-    const toggle = cart.totalsToggle(page);
-    await expect(
-      toggle,
-      "the bag drew no totals row, so the breakdown cannot be opened",
-    ).toBeVisible({ timeout: CART_ANSWER_MS });
+  const toggle = cart.totalsToggle(page);
+  await expect(
+    toggle,
+    "the bag drew no price details button, so the shipping cannot be read",
+  ).toBeVisible({ timeout: CART_ANSWER_MS });
+  if ((await toggle.getAttribute("aria-expanded")) !== "true") {
     await toggle.click();
   }
 
-  const normal = await readMoneyFigure(
-    cart.normalPrice(page),
-    "the Normal Price figure in the bag",
-  );
   const shipping = await readMoneyFigure(
     cart.shipping(page),
     "the shipping figure in the bag",
   );
+  // The bag writes a shipping cost of 0 as the words "Free Shipping".
+  const free = /free/i.test(shipping.text);
 
-  return {
-    payableTotal: payable.amount,
-    payableText: payable.text,
-    normalPrice: normal.amount,
-    shipping: shipping.amount,
-    shippingText: shipping.text,
-  };
+  return { payableTotal: payable.amount, shipping: free ? 0 : shipping.amount };
 };
 
-/** Open the saved-address list on the checkout screen.
- *
- *  The opener opens only for an account that already has an address saved —
- *  `addresses-viewer` calls `openAddressList(true)` inside
- *  `if (addressLists?.length > 0)`
- *  (`components/Cart/ShippingAddressContainer.tsx:469-476`). So "the sheet did
- *  not open" is the account holding nothing as often as it is a fault, and this
- *  reports which rather than failing on a wait. */
+/** Open the saved-address list on the checkout screen: the Change word on the
+ *  address card, or Choose delivery Address when there is no address yet. */
 export const openAddressList = async (
   page: Page,
 ): Promise<{ opened: boolean; rows: number }> => {
@@ -1523,37 +1322,23 @@ export const openAddressList = async (
   await expect(opener, "the checkout drew no address block at all").toBeVisible({
     timeout: CART_ANSWER_MS,
   });
+  await opener.click();
 
-  // Pressed more than once, for the same reason `openCart` is: the checkout is
-  // server-rendered, so this block is on screen and clickable before React has
-  // attached `onClick` (`ShippingAddressContainer.tsx:468-475`). A single press
-  // is a race against hydration, and losing it is silent — the click lands,
-  // nothing opens, and the failure 45 seconds later says the list never opened.
-  // A live run lost it exactly that way.
-  //
-  // Opening is idempotent — the handler only ever calls `openAddressList(true)`
-  // — so a second press costs nothing, and the answer below is still real.
-  const sheet = checkout.addressSheet(page);
-  let opened = false;
-  for (let press = 0; press < 3 && !opened; press += 1) {
-    const landed = await opener
-      .click({ timeout: 10_000 })
-      .then(() => true)
-      .catch(() => false);
-    if (!landed) continue;
-
-    opened = await sheet
-      .waitFor({ state: "visible", timeout: 15_000 })
-      .then(() => true)
-      .catch(() => false);
-  }
-
+  const opened = await checkout
+    .addressSheet(page)
+    .waitFor({ state: "visible", timeout: 15_000 })
+    .then(() => true)
+    .catch(() => false);
   if (!opened) return { opened: false, rows: 0 };
 
-  return {
-    opened: true,
-    rows: await checkout.addressSheet(page).getByTestId("Address").count(),
-  };
+  // The sheet opens before the address list has come back. An account with no
+  // saved address never draws a row, so running out of time is an answer too.
+  const rows = checkout.addressSheetRows(page);
+  await rows
+    .first()
+    .waitFor({ state: "visible", timeout: 15_000 })
+    .catch(() => undefined);
+  return { opened: true, rows: await rows.count() };
 };
 
 /** Which address the checkout is showing right now, by its title.
@@ -1568,24 +1353,10 @@ export const chosenAddressTitle = async (page: Page): Promise<string> => {
 };
 
 /** The titles the open address sheet lists, top to bottom, as a shopper reads
- *  them.
- *
- *  The title is the first `regular` span in a row
- *  (`components/Cart/AddressListContainer.tsx:125`). The edit and delete icons
- *  in the same row are spans too, but they carry no `regular` class, so they
- *  are never read as a title. Call `openAddressList` first. */
+ *  them. Call `openAddressList` first. */
 export const savedAddressTitles = async (page: Page): Promise<string[]> => {
-  const titles = await checkout
-    .addressSheet(page)
-    .getByTestId("Address")
-    .locator("span.regular")
-    .evaluateAll((spans) =>
-      spans.map((span) => (span.textContent ?? "").trim()),
-    )
-    .catch(() => [] as string[]);
-  // Each row has one `regular` span; an empty one would be a row with no
-  // title, which cannot be tapped by name.
-  return titles.filter((title) => title !== "");
+  const titles = await checkout.addressSheetTitles(page).allTextContents();
+  return titles.map((title) => title.trim()).filter((title) => title !== "");
 };
 
 /** Tap one saved address in the sheet, found by the title it shows.
@@ -1666,206 +1437,30 @@ export const chooseAddressNamed = async (
   }
 };
 
-/** Start recording which field the address form shakes.
+/** Which wanted fields the address form is holding empty.
  *
- *  **The form refuses in silence, but it does point at the problem.**
- *  `validate()` (`components/Cart/AddAddressForm.tsx`) adds the class
- *  `shake-anim` to the first field that is not filled — and **takes it off
- *  again after 1300 ms**.
- *
- *  That 1300 ms is why this exists. The version before it went looking for the
- *  class *after* waiting up to 45 seconds for the form to close, by which time
- *  the class had been gone for more than forty of them. So it never once found
- *  a shake, always fell through to reading the fields, and always ended on the
- *  same sentence about the address list — for a form that had said plainly
- *  which field it wanted. The reading was not wrong; it was taken far too late.
- *
- *  A watcher in the page instead of polling from the test: one call to install,
- *  one to read, and nothing can slip between two polls. It is installed
- *  **before** the press. */
-const recordFieldShakes = async (page: Page): Promise<void> => {
-  await page
-    .evaluate(() => {
-      const holder = window as unknown as { __trydosShakes?: string[] };
-      if (holder.__trydosShakes) return;
-      holder.__trydosShakes = [];
-
-      new MutationObserver((records) => {
-        for (const record of records) {
-          const element = record.target as HTMLElement;
-          if (!element.classList?.contains("shake-anim")) continue;
-          for (const name of Array.from(element.classList)) {
-            // The app's own marker classes all end this way — `title-border`,
-            // `phone-border`, and so on. Taking the name the app chose means
-            // this never needs a list of its own to fall out of step.
-            if (name.endsWith("-border")) holder.__trydosShakes!.push(name);
-          }
-        }
-      }).observe(document.body, {
-        subtree: true,
-        attributes: true,
-        attributeFilter: ["class"],
-      });
-    })
-    .catch(() => undefined);
-};
-
-/** Every field the form shook since the watcher was installed. */
-const fieldShakes = async (page: Page): Promise<string[]> =>
-  await page
-    .evaluate(
-      () => (window as unknown as { __trydosShakes?: string[] }).__trydosShakes ?? [],
-    )
-    .catch(() => []);
-
-const readInput = async (page: Page, marker: string): Promise<string> =>
-  (
-    (await page
-      .getByTestId(marker)
-      .first()
-      .inputValue()
-      .catch(() => "")) ?? ""
-  ).trim();
-
-/** Is this the **edit** form or a blank **add** form?
- *
- *  The one control that answers it is the save button's own label. The form
- *  draws `Edit & Save` when the app is holding an address and `Add & Save` when
- *  it is not (`components/Cart/AddAddressForm.tsx`, the `addressDetails?.id`
- *  branch) — so the label *is* the reading of `addressDetails.id`, which is not
- *  reachable from a test any other way.
- *
- *  That distinction is the whole difference between two findings that look the
- *  same on screen. An edit form standing empty means the address the app holds
- *  arrived without its fields. An **add** form standing empty means the edit
- *  control set nothing, the form was never opened on that address at all, and
- *  reading the address list would have told you nothing.
- *
- *  The label is read as text, which is the one place in this suite that is
- *  allowed: it goes into a failure message as evidence, and nothing is located
- *  by it. */
-const whichFormThisIs = async (page: Page): Promise<string> => {
-  const label = (
-    (await page
-      .getByTestId("AddSaveButton")
-      .first()
-      .textContent()
-      .catch(() => "")) ?? ""
-  ).trim();
-
-  if (label === "") {
-    return (
-      "and its save button drew no label at all, so the form is not the one " +
-      "AddAddressForm draws — look at what the edit control opened"
-    );
-  }
-
-  return (
-    `Its save button reads "${label}". The form draws "Edit & Save" only while ` +
-    `the app is holding an address to edit and "Add & Save" when it is not, so ` +
-    `that word says whether the edit control handed the address over ` +
-    `(startUpdateAddress, store/Cart/reducer.ts) or opened a blank form. A ` +
-    `blank form is this app; a filled-in form that lost its fields is the ` +
-    `address list read`
-  );
-};
-
+ *  Save stays off until every one of them is filled (`complete` in
+ *  `AddressFormScreen.tsx`), so an empty one is the whole reason. */
 const whyTheFormRefused = async (page: Page): Promise<string> => {
-  const fields: Record<string, string> = {
-    "username-border": "the account holder's name",
-    "details-border": "the detail line",
-    "title-border": "the address title",
-    "region-border": "the region — it comes from the picker, not a text field",
-    "name-border": "the contact person's name",
-    "phone-border": "the contact phone",
-  };
-
-  // What the form shook while the save was being waited for. Recorded as it
-  // happened by `recordFieldShakes`, because the class is gone 1300 ms later
-  // and this runs long after that.
-  const shaken = await fieldShakes(page);
-  const named = shaken
-    .map((marker) => fields[marker])
-    .filter((what): what is string => Boolean(what));
-
-  if (named.length > 0) {
-    return (
-      `the form refused the save itself and pointed at ${named.join(", then ")}. ` +
-      `No backend was asked. That is the form's own rule (isValid, ` +
-      `components/Cart/AddAddressForm.tsx), so the finding is whatever left ` +
-      `that field empty`
-    );
-  }
-
-  // Nothing shook. Read the fields the form insists on and say which of them
-  // it is holding as empty.
-  //
-  // **Emptiness only, never the value.** These fields carry a person's name and
-  // phone number, and neither may reach a message or a kept artifact.
-  const required: Array<[string, () => Promise<string>]> = [
-    ["the address title", async () => await readInput(page, "add-address-input")],
-    [
-      "the detail line",
-      async () =>
-        (
-          await page
-            .getByTestId("Detailed-Address-field")
-            .locator("textarea, input")
-            .first()
-            .inputValue()
-            .catch(() => "")
-        ).trim(),
-    ],
-    ["the contact name", async () => await readInput(page, "recipient-name-input")],
-    ["the contact phone", async () => await readInput(page, "Contact-Phone-input")],
-    [
-      // The region is not a text field. The form prints it, and prints nothing
-      // at all when it is missing (`AddAddressForm.tsx:309-311`) — so an empty
-      // reading here is language-independent, unlike matching its placeholder.
-      "the region, which comes from the picker and cannot be typed",
-      async () =>
-        (
-          (await profile
-            .selectRegionButton(page)
-            .locator("div")
-            .last()
-            .textContent()
-            .catch(() => "")) ?? ""
-        ).trim(),
-    ],
-  ];
-
+  const wanted = [
+    ["the place", profile.selectRegionButton(page)],
+    ["the detail line", profile.addressDetailField(page)],
+    ["the address title", profile.addressTitleField(page)],
+    ["the contact name", profile.addressRecipientField(page)],
+    ["the contact phone", profile.addressPhoneField(page)],
+  ] as const;
   const empty: string[] = [];
-  for (const [what, read] of required) {
-    if ((await read()) === "") empty.push(what);
+  for (const [what, field] of wanted) {
+    const value = await field
+      .evaluate((el) =>
+        "value" in el ? String((el as HTMLInputElement).value) : (el.textContent ?? ""),
+      )
+      .catch(() => "");
+    if (value.trim() === "") empty.push(what);
   }
-
-  if (empty.length > 0) {
-    return (
-      `the form refused the save and is holding these empty: ${empty.join(", ")}. ` +
-      `${await whichFormThisIs(page)}`
-    );
-  }
-
-  // **Silence here does not mean the shop is at fault**, and saying so would
-  // repeat the mistake this whole helper exists to stop.
-  //
-  // This branch used to explain itself with a bug in `validate()`: it tested
-  // each field with `?.length === 0`, and a value that was **missing** rather
-  // than empty gave `undefined`, so nothing was shaken while `isValid()` still
-  // refused. That is fixed — `validate()` now treats a missing value like a
-  // blank one and shakes it (`components/Cart/AddAddressForm.tsx`, guarded by
-  // `tests/components/Cart/AddAddressForm.test.tsx`) — so reaching here no
-  // longer has that explanation, and the old wording would send the next reader
-  // to a line that has already been corrected.
-  //
-  // What is left is genuinely open, so this says so rather than guessing.
-  return (
-    "the form neither closed nor pointed at a field, and every field it " +
-    "insists on is holding a value. So `isValid()` refused on something this " +
-    "helper does not read, or the save went out and its answer never came " +
-    "back. Look at the address update call"
-  );
+  return empty.length > 0
+    ? `the form keeps Save off while these are empty: ${empty.join(", ")}`
+    : "every field the form wants holds a value";
 };
 
 /** Change one saved address's title, starting from the sheet.
@@ -1920,7 +1515,7 @@ export const editAddressTitleFromSheet = async (
 
   await checkout.editAddressOnRow(row).click();
 
-  const form = page.getByTestId("add-address-form");
+  const form = checkout.addressSheetForm(page);
   const opened = await form
     .waitFor({ state: "visible", timeout: CART_ANSWER_MS })
     .then(() => true)
@@ -1933,38 +1528,12 @@ export const editAddressTitleFromSheet = async (
     };
   }
 
-  const titleField = page.getByTestId("add-address-input");
+  const titleField = profile.addressTitleField(page);
   await expect(
     titleField,
     "the edit form opened with no address-title field to change",
   ).toBeVisible({ timeout: CART_ANSWER_MS });
   await titleField.fill(options.next);
-
-  // **Save does nothing at all unless every field the form wants is filled.**
-  // `isValid()` (`components/Cart/AddAddressForm.tsx:45-83`) needs a contact
-  // name, a phone longer than five characters, a detail line, a title and a
-  // region — and when one is missing the button simply does not act.
-  //
-  // An address created through the API does not always come back with all of
-  // them, so the two contact fields are filled here when the form left them
-  // empty. Never overwritten: an address that already carries them keeps what
-  // the account holds. This is the same rule `profile.addAddress` follows
-  // (`tests/e2e/actions/profile.ts:713-723`).
-  // Filled unconditionally, not only when empty. This address belongs to the
-  // case — it created it moments ago — so there is nothing of the account's to
-  // overwrite, and "only when empty" left a real gap: `startUpdateAddress`
-  // rebuilds `contact_person_name` from `contact_info.name`
-  // (`store/Cart/reducer.ts:243-256`), so a backend that returns the contact
-  // under a different key leaves the form holding `undefined` while the input
-  // still shows something. Typing here sets **both** keys at once
-  // (`AddAddressForm.tsx:479-487`), which is what the form's own rule wants.
-  for (const [field, value] of [
-    [profile.addressRecipientField(page), "Trydos E2E Probe"],
-    [profile.addressPhoneField(page), "963900000002"],
-  ] as const) {
-    if ((await field.count()) === 0) continue;
-    await field.fill(value).catch(() => undefined);
-  }
 
   // What the save itself did, watched from before the press.
   //
@@ -2000,10 +1569,11 @@ export const editAddressTitleFromSheet = async (
   page.on("response", onUpdate);
 
   try {
-    // Installed before the press: the form's own shake lasts 1300 ms and the
-    // wait below can take 45 seconds.
-    await recordFieldShakes(page);
-    await page.getByTestId("AddSaveButton").click();
+    const save = checkout.addressSheetSave(page);
+    if (!(await save.isEnabled())) {
+      return { saved: false, refusal: await whyTheFormRefused(page) };
+    }
+    await save.click();
 
     // **The save is judged by what the core backend answered, not by the form
     // sliding away.**
@@ -2052,34 +1622,22 @@ export const editAddressTitleFromSheet = async (
   }
 };
 
-/** Go back from the checkout to the bag.
+/** Go back from the checkout to the bag, with the browser's Back.
  *
- *  `AC-8`, `AC-9` and `AC-10` all read their figures in the **bag**, because
- *  `OrderButton` is mounted only in the drawer
- *  (`components/Cart/index.tsx:447`). The checkout draws no payable total, so
- *  without this control those three cannot be carried out at all.
- *
- *  Going back **remounts the drawer**, and the drawer reads the bag again on
- *  mount (`components/Cart/index.tsx:79-84`) — only one slide is mounted at a
- *  time (`components/global/SlideNavigation.tsx`). So the figures read after
- *  this come from a fresh `/cart/cart_shipping`, not from what was on screen
- *  before the checkout. */
+ *  The checkout page has no back control of its own. The bag reads itself again
+ *  when it opens (`openBag` in `AppCart.tsx`), so the figures read after this
+ *  come from a fresh `/cart/cart_shipping`. */
 export const returnToBag = async (page: Page): Promise<{ reached: boolean }> => {
-  const back = checkout.backToBag(page);
-  await expect(
-    back,
-    "the checkout drew no back control, so there is no way back to the bag",
-  ).toBeVisible({ timeout: CART_ANSWER_MS });
-  await back.click();
+  await waitForRenewalSettled(page);
+  await page.goBack();
 
-  const reached = await cart
-    .drawer(page)
-    .waitFor({ state: "visible", timeout: CART_ANSWER_MS })
+  const reached = await page
+    .waitForURL((url) => CART_PATH.test(url.pathname), { timeout: CART_ANSWER_MS })
     .then(() => true)
     .catch(() => false);
   if (!reached) return { reached: false };
 
-  // The drawer is drawn before its read comes back. Wait for a line, so the
+  // The page can be drawn before its read comes back. Wait for a line, so the
   // figures read next come off a bag the app has really loaded.
   await cart
     .lines(page)
@@ -2151,7 +1709,7 @@ export const bagLineQuantity = async (
 ): Promise<number | null> => {
   const field = cart.quantity(cart.lineNamed(page, name).first());
   if ((await field.count()) === 0) return null;
-  const quantity = Number.parseInt(await field.inputValue(), 10);
+  const quantity = Number.parseInt((await field.textContent()) ?? "", 10);
   return Number.isNaN(quantity) ? null : quantity;
 };
 
@@ -2266,7 +1824,7 @@ export const changeLineQuantity = async (
   );
 
   const quantityField = cart.quantity(line);
-  const before = Number.parseInt(await quantityField.inputValue(), 10);
+  const before = Number.parseInt((await quantityField.textContent()) ?? "", 10);
   const wanted = options.direction === "plus" ? before + 1 : before - 1;
 
   const control =
@@ -2319,19 +1877,31 @@ export const changeLineQuantity = async (
   // **why** a change was refused. `/cart/update` can — a live run raised the
   // quantity of a product with one piece in stock, the bag came back unchanged,
   // and the only thing on screen was the old number.
+  //
+  // Every cart answer from here on, in order: which backend, and the quantity.
   let updateSaid = "the cart backend was never asked to change the quantity";
+  const answers: string[] = [];
   const onUpdate = (response: import("@playwright/test").Response): void => {
     const target = response.request().headers()["x-proxy-url"] ?? "";
     if (!response.request().url().includes("/api/proxy")) return;
-    if (!target.includes("/cart/update")) return;
+    const isChange = target.includes("/cart/update");
+    if (!isChange && !target.includes("/cart/cart_shipping")) return;
     const status = response.status();
+    const backend = response.headers()["x-market-backend"] ?? "no backend named";
+    const index = answers.push(`${target} ${status} (${backend})`) - 1;
     void response
-      .text()
+      .json()
       .then((body) => {
-        updateSaid = `${target} answered ${status}: ${body.slice(0, 300)}`;
+        const held = isChange
+          ? body?.data?.qty
+          : body?.data?.cart?.map((row: { quantity?: number }) => row.quantity);
+        answers[index] += ` quantity ${JSON.stringify(held ?? null)}`;
+        if (isChange) {
+          updateSaid = `${target} answered ${status}: ${JSON.stringify(body).slice(0, 300)}`;
+        }
       })
       .catch(() => {
-        updateSaid = `${target} answered ${status} and its body could not be read`;
+        answers[index] += " with a body that could not be read";
       });
   };
   page.on("response", onUpdate);
@@ -2370,23 +1940,23 @@ export const changeLineQuantity = async (
     }
 
     // Read only now. Anything read before this point is the optimistic value.
+    const shown = async (): Promise<number> =>
+      Number.parseInt((await quantityField.textContent()) ?? "", 10);
     await expect
-      .poll(async () => Number.parseInt(await quantityField.inputValue(), 10), {
-        timeout: CART_ANSWER_MS,
-        message:
-          `"${options.name}" does not show quantity ${wanted} after the bag ` +
-          `was read again. The app draws the new number before it asks, so a ` +
-          `value that went back to ${before} means the cart backend refused ` +
-          `the change. The cart page now caps the row itself, at the lower of ` +
-          `max_allowed_qty and available_quantity (quantityCap, ` +
-          `components/Cart/index.tsx). So a refusal here means the two ` +
-          `disagree: the backend refused a quantity the row said was allowed. ` +
-          `The change call said: ${updateSaid}. The bag then said: ` +
-          `${answer.said}`,
-      })
-      .toBe(wanted);
+      .poll(shown, { timeout: CART_ANSWER_MS })
+      .toBe(wanted)
+      .catch(() => undefined);
+    // Judged apart from the wait, so the message holds every answer that came.
+    expect(
+      await shown(),
+      `"${options.name}" does not show quantity ${wanted} after ` +
+        `${options.direction} was pressed at ${before}. The cart answers since ` +
+        `the press, in order: ${answers.join("; ") || "none"}. ` +
+        `If the last one holds ${wanted}, the app shows an old bag; if not, ` +
+        `the cart backend does not hold the change it was sent`,
+    ).toBe(wanted);
 
-    const after = Number.parseInt(await quantityField.inputValue(), 10);
+    const after = Number.parseInt((await quantityField.textContent()) ?? "", 10);
     return {
       pressed: true,
       quantity: Number.isNaN(after) ? null : after,
@@ -2420,7 +1990,7 @@ export const removeLineNamed = async (
   const money = watchCartMoney(page);
   try {
     const seenBefore = money.seen("overview");
-    await cart.deleteLine(line).click();
+    await pressRemove(page, line);
 
     const answer = await money.waitForAnswer("overview", {
       after: seenBefore,
@@ -2533,13 +2103,17 @@ export type CouponBox = {
   fieldShown: boolean;
 };
 
+/** Read the coupon box. Once a coupon is accepted, the discount line takes the
+ *  place of the field. */
 export const readCouponBox = async (page: Page): Promise<CouponBox> => {
+  const applied = (await checkout.couponApplied(page).count()) > 0;
+  const shown = applied
+    ? checkout.couponDiscount(page)
+    : checkout.couponApply(page);
   const error = checkout.couponError(page);
   return {
-    applied:
-      (await checkout.couponApply(page).getAttribute("data-applied").catch(() => null)) ===
-      "true",
-    applyText: ((await checkout.couponApply(page).textContent().catch(() => "")) ?? "").trim(),
+    applied,
+    applyText: ((await shown.textContent().catch(() => "")) ?? "").trim(),
     shownError:
       (await error.count()) > 0
         ? ((await error.textContent()) ?? "").trim()
@@ -2581,11 +2155,8 @@ export const applyCouponCode = async (
   ).toBeVisible({ timeout: CHECKOUT_MS });
 
   // The box opens its field when it is pressed anywhere but Apply.
-  if ((await checkout.couponInput(page).count()) === 0) {
-    await box.click({ position: { x: 20, y: 12 } });
-  }
   const input = checkout.couponInput(page);
-  await expect(input, "pressing the coupon box did not open its field").toBeVisible();
+  await expect(input, "the coupon box drew no field to type a code in").toBeVisible();
   await input.fill(options.code);
 
   const answered = watchCouponAnswer(page);

@@ -268,7 +268,7 @@ export const listOfferedCountries = async (page: Page): Promise<string[]> => {
   offered = (await rows.evaluateAll((nodes) =>
     nodes.map((node) => node.getAttribute("data-pw") ?? ""),
   ))
-    .map((hook) => hook.replace("personal-info-countries-", "").toLowerCase())
+    .map((hook) => hook.replace("demo-picker-country-", "").toLowerCase())
     .filter((iso) => /^[a-z]{2}$/.test(iso));
 
   return offered;
@@ -342,6 +342,11 @@ export const readLocaleOnScreen = async (page: Page): Promise<LocaleOnScreen> =>
   };
 };
 
+/** The settings screen of a guest. `/settings` itself is the profile, which
+ *  needs an account and sends a guest to the login. */
+const guestSettings = (locale: string): string =>
+  `/${locale}/settings/preferences`;
+
 /** Start a guest on the settings page, in a country the app serves.
  *
  *  The country and language are saved first, so the region picker never opens
@@ -353,7 +358,7 @@ export const startInSettings = async (
   options: { country: string },
 ): Promise<void> => {
   await seedLocale(page, options.country);
-  await page.goto(`/${options.country}-en/settings`, {
+  await page.goto(guestSettings(`${options.country}-en`), {
     waitUntil: "domcontentloaded",
   });
   await expect(
@@ -421,7 +426,7 @@ export const chooseLanguageInSettings = async (
 
   await Promise.all([
     page.waitForURL(
-      (url) => url.pathname === `/${country}-${options.language}/settings`,
+      (url) => url.pathname === guestSettings(`${country}-${options.language}`),
     ),
     save.click(),
   ]);
@@ -445,7 +450,7 @@ export const chooseCountryInSettings = async (
   const { language } = localeParts(page);
 
   await openSettingsEntry(page, { entry: "country" });
-  const row = region.country(page, options.country);
+  const row = localeSettings.country(page, options.country);
   await expect(
     row,
     `the country screen offers no "${options.country}" row`,
@@ -460,7 +465,7 @@ export const chooseCountryInSettings = async (
 
   await Promise.all([
     page.waitForURL(
-      (url) => url.pathname === `/${options.country}-${language}/settings`,
+      (url) => url.pathname === guestSettings(`${options.country}-${language}`),
       // The screen fetches the new country's starting settings before it
       // moves, so this is one backend round trip longer than a plain click.
       { timeout: 30_000 },

@@ -107,11 +107,8 @@ export const forgetCompareSlots = async (page: Page): Promise<void> => {
  *  toggle beside it, this one never asks a backend anything — it reads the two
  *  cookies. So this is a reading of the app's own bookkeeping, and
  *  `compareSlots` is the reading of what is actually stored. */
-export const compareToggleSaysAdded = async (page: Page): Promise<boolean> => {
-  const classes =
-    (await moreOptions.compareToggle(page).getAttribute("class")) ?? "";
-  return classes.includes("bg-green-300");
-};
+export const compareToggleSaysAdded = async (page: Page): Promise<boolean> =>
+  (await moreOptions.compareToggle(page).getAttribute("aria-current")) === "true";
 
 /** Press "Add To Compare" / "Added To Compare".
  *

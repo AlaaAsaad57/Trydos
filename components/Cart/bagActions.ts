@@ -7,6 +7,7 @@ import { fetchData } from "utils/fetchData";
 import { REQUESTS_DATA } from "utils/Requests";
 import {
   getCart,
+  getCartAfterChange,
   getOldCart,
   GetCartOreview,
   LogError,
@@ -27,10 +28,10 @@ import { showErrorNotification } from "@/store/notifications/reducer";
   writes and the same analytics events (D-10). Only the drawing is new.
 */
 
-/** Fills the store with the cart again (the old bag's `getCart` + `initCart`). */
+/** Fills the store with the cart again, after a change (the old bag's `getCart` + `initCart`). */
 async function reloadCart() {
   const { initCart } = useAppStore.getState();
-  await getCart({
+  await getCartAfterChange({
     callback: ([data]) => {
       initCart(data ?? { cart: [] });
     },
@@ -521,7 +522,7 @@ export function payWayChosen(way: PayWay) {
  * the core backend's reason.
  */
 export async function applyCoupon(code: string): Promise<string | null> {
-  const { setOrderData, initCart } = useAppStore.getState();
+  const { setOrderData } = useAppStore.getState();
   setOrderData({ coupon_number: code });
   trackOrder(ORDER_EVENTS.COUPON_APPLY_ATTEMPT, { coupon_code: code });
   try {
@@ -536,11 +537,7 @@ export async function applyCoupon(code: string): Promise<string | null> {
       localStorage.removeItem("coupon-number");
       throw new Error(response.message);
     }
-    await getCart({
-      callback: ([data]) => {
-        initCart(data ?? { cart: [] });
-      },
-    });
+    await reloadCart();
     localStorage.removeItem("coupon-number");
     setOrderData({ coupon: response.data?.discount });
     trackOrder(ORDER_EVENTS.COUPON_APPLY_SUCCEEDED, {

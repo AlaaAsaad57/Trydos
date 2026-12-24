@@ -66,6 +66,8 @@ export type BagItemView = {
   href?: string;
   /** A request for this row is on its way: its buttons wait. */
   busy?: boolean;
+  /** The line holds all it may hold: plus only says so. */
+  full?: boolean;
 };
 
 /** The sum of the bag, and the price details under it. */

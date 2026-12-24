@@ -67,7 +67,7 @@ import { gotoSellerDashboard } from "./actions/sellerDashboard";
 import { chooseRegionIfAsked, gotoAbout, gotoHome, seedLocale } from "./actions/nav";
 import { signedInSession } from "./actions/auth";
 import { gotoQaProduct } from "./actions/qaProduct";
-import { product, storyActions } from "./selectors";
+import { product, stories, storyActions } from "./selectors";
 import {
   advanceToStory,
   newRunToken,
@@ -305,7 +305,7 @@ test("SST-04 a guest never sees the story on the home bar", async ({
   try {
     await gotoHome(guestPage);
 
-    const tiles = guestPage.locator('[data-pw="story-element"]');
+    const tiles = stories.anyTile(guestPage);
 
     // **Content first, absence second.** A bar that drew nothing at all would
     // pass an absence check while proving nothing — the story would be
@@ -319,9 +319,7 @@ test("SST-04 a guest never sees the story on the home bar", async ({
       .toBeGreaterThan(0);
 
     expect(
-      await guestPage
-        .locator(`[data-pw="story-element"][data-id="${storyGroupId}"]`)
-        .count(),
+      await stories.tile(guestPage, storyGroupId).count(),
       "a signed-out visitor's home page shows the ring holding this run's test story, so test content is on a real customer's screen",
     ).toBe(0);
   } finally {
@@ -335,9 +333,7 @@ test("SST-05 the opened story offers a button to its product", async () => {
 
   await gotoHome(page);
 
-  const ring = page.locator(
-    `[data-pw="story-element"][data-id="${storyGroupId}"]`,
-  );
+  const ring = stories.tile(page, storyGroupId);
   await expect(
     ring,
     "this run's story is in the feed, but its author's ring is not on the bar for the account that uploaded it — so the bar and the feed disagree",
@@ -394,12 +390,13 @@ test("SST-06 the product page lists the story in its product story section", asy
   // must not fail for a reason that belongs to another case.
   await gotoQaProduct(page, { country: QA_COUNTRY, slug: seed.productSlug });
 
-  const card = page.locator(
-    `[data-pw="Story"][data-id="${storyGroupId}"]`,
-  );
-  const section = page.getByTestId("StoriesIcon");
+  const card = stories.tile(page, storyGroupId).filter({ visible: true });
+  const section = stories.productSection(page);
 
-  const drew = await section.isVisible({ timeout: 45_000 }).catch(() => false);
+  // The row streams in after the page: `isVisible` looks once and never waits.
+  const drew = await section
+    .waitFor({ state: "visible", timeout: 45_000 })
+    .then(() => true, () => false);
   expect(
     drew,
     "the product page draws no product story section at all, although a story is attached to this product. The section is hidden when the product has no stories, so this says the product page's own story reader returned nothing",

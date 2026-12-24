@@ -142,6 +142,7 @@ function RealLikes({ top, like, t }: CardLikesProps) {
       liked={live.isLiked}
       burst={burst}
       count={live.likes > 0 ? formatCount(live.likes, language) : null}
+      mark={{ commentId: like.commentId, targetType: like.targetType, likes: live.likes }}
       onToggle={() => {
         if (!signedInOrAsk()) return;
         if (!live.isLiked) setBurst((n) => n + 1);

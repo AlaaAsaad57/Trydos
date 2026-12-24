@@ -3,7 +3,7 @@
  * that load must not start it again. A mark in sessionStorage, good for
  * AFTER_PICK_MS: the proxy may drop the address's own flag on the way.
  */
-const AFTER_PICK_KEY = "start-flow-after-pick";
+export const AFTER_PICK_KEY = "start-flow-after-pick";
 const AFTER_PICK_MS = 60_000;
 
 export function markAfterPick() {

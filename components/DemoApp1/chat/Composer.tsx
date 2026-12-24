@@ -376,6 +376,7 @@ export default function Composer({
       />
       <input
         ref={files}
+        data-pw="demo-chat-file-input"
         type="file"
         hidden
         aria-label={t("Send File")}
