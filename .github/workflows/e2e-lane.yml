@@ -5,7 +5,7 @@
 #
 # **Called twice by `test-e2e.yml`, once per lane, and never triggered on its
 # own.** Everything about *when* the suite runs — the events, the `live-suite`
-# lock, the Friday schedule — lives in that file. Everything about *how* one lane runs
+# lock, the nightly schedule — lives in that file. Everything about *how* one lane runs
 # lives here.
 #
 # ---------------------------------------------------------------------------
@@ -47,14 +47,16 @@
 # ---------------------------------------------------------------------------
 # Which code a lane tests
 #
-# The checkout below takes no `ref:`, so it checks out `github.ref`. A
-# scheduled run starts from the default branch, `main`, so the Friday run tests
-# `main`. A run started by hand tests the ref it was started on. The `github`
-# context inside a called workflow is still the caller's, so this holds here
-# too.
+# The checkout takes the `ref` input. `test-e2e.yml` sets it to `development`
+# for the nightly run, so the nightly run tests the code that is deployed on
+# staging, with that branch's copy of the suite. `main` is far behind it.
 #
-# Any edit to this file must reach `main`. The copy on `main` is the one the
-# Friday run uses.
+# A run started by hand passes an empty `ref`, and an empty `ref` checks out
+# `github.ref` — the ref the run was started on.
+#
+# **Any edit to this file must also reach `main`.** GitHub starts a scheduled
+# run from `main`, so the copy of this file on `main` is the one the nightly run
+# uses — even though it then checks out `development`.
 # ---------------------------------------------------------------------------
 
 name: E2E lane
@@ -68,6 +70,20 @@ on:
           tests/e2e/cli.ts, along with the worker count for each.
         required: true
         type: string
+      grep:
+        description: >-
+          Optional. Run only the cases whose title matches (Playwright --grep).
+          The QA seed is always added, because the account cases depend on it.
+        required: false
+        type: string
+        default: ""
+      ref:
+        description: >-
+          Optional. The branch to check out and test. Empty means `github.ref`,
+          the ref the run was started on.
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -90,12 +106,21 @@ jobs:
       configured: ${{ steps.preflight.outputs.configured }}
       staging: ${{ steps.preflight.outputs.staging }}
       video_url: ${{ steps.upload.outputs.artifact-url }}
+      tested_sha: ${{ steps.tested.outputs.sha }}
 
     steps:
-      # No `ref:` — see "Which code a lane tests" at the top. Friday = `main`;
+      # See "Which code a lane tests" at the top. nightly = `development`;
       # by hand = the ref the run was started on.
       - name: Check out the code under test
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      # The commit really tested. On the nightly run it is not `github.sha`
+      # (that is `main`'s), so the Telegram message reads it from here.
+      - name: Record the commit under test
+        id: tested
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       # Pinned here rather than in package.json's `packageManager` field: the
       # deploy platform runs its own install command, and a `packageManager`
@@ -213,6 +238,51 @@ jobs:
             echo "No TEST_ACCOUNT_OTP_2 secret - nothing can sign in as Shopper B and the seed will skip."
           fi
 
+      # ---------------------------------------------------------------------
+      # Elasticsearch and Redis through an SSH tunnel.
+      #
+      # Both live on the staging server's private network (10.70.10.20) and
+      # have no public address, so a GitHub runner cannot reach them. The app
+      # this job starts needs Elasticsearch on almost every page, and the
+      # health check asks it first. Without this step every run reports
+      # "staging is not serving" and skips every case.
+      #
+      # It uses the same restricted key as the deploy build: the server only
+      # lets it forward these two ports, and it cannot open a shell.
+      #
+      # The private address is put on the runner's loopback, and the tunnel
+      # listens on it. So the env file keeps the real staging address, and the
+      # host guard in `tests/e2e/harness/guard.ts` still checks it. Rewriting
+      # it to 127.0.0.1 would mean allowing 127.0.0.1, which can point anywhere.
+      #
+      # No env file or no key means nothing to do, which is a clean skip.
+      # ---------------------------------------------------------------------
+      - name: Open the SSH tunnel to Elasticsearch and Redis
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          BUILD_TUNNEL_SSH_KEY: ${{ secrets.BUILD_TUNNEL_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          if [ ! -f .env.development ] || [ -z "${BUILD_TUNNEL_SSH_KEY:-}" ]; then
+            echo "No env file or no tunnel key, so no tunnel. Preflight will say what is missing."
+            exit 0
+          fi
+          sudo ip addr add 10.70.10.20/32 dev lo
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$BUILD_TUNNEL_SSH_KEY" > ~/.ssh/build_tunnel
+          chmod 600 ~/.ssh/build_tunnel
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -f -N -i ~/.ssh/build_tunnel \
+            -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 \
+            -o GatewayPorts=yes \
+            -L 10.70.10.20:9200:10.70.10.20:9200 \
+            -L 10.70.10.20:6379:10.70.10.20:6379 \
+            "frontenddev@$DEPLOY_HOST"
+          code=$(curl -s -o /dev/null -m 10 -w '%{http_code}' http://10.70.10.20:9200/)
+          [ "$code" = "401" ] || [ "$code" = "200" ] || { echo "::error::Elasticsearch did not answer through the tunnel (got $code)"; exit 1; }
+          echo "Elasticsearch answers through the tunnel ($code)"
+
       # Configured? Is every backend address a known staging host? And is
       # staging actually serving? This runs **before** the build, so a wrong
       # target costs nothing, an unconfigured repository builds nothing at all,
@@ -285,7 +355,18 @@ jobs:
         # lane's file list, its worker count and the guard that catches an
         # unassigned spec are defined together in that one place.
         # `--skip-build` because the Build step above already did it.
-        run: pnpm exec tsx tests/e2e/cli.ts run --skip-build --lane=${{ inputs.lane }}
+        #
+        # `GREP` is passed as an environment value, never written into the
+        # command text, so a hand-typed pattern cannot inject shell code.
+        env:
+          LANE: ${{ inputs.lane }}
+          GREP: ${{ inputs.grep }}
+        run: |
+          if [ -n "$GREP" ]; then
+            pnpm exec tsx tests/e2e/cli.ts run --skip-build --lane="$LANE" "--grep=$GREP|QA seed"
+          else
+            pnpm exec tsx tests/e2e/cli.ts run --skip-build --lane="$LANE"
+          fi
 
       # Was staging still up when that failed?
       #
@@ -485,6 +566,13 @@ jobs:
           echo "The journeys failed and staging is up. This is a code failure."
           exit 1
 
+      # Always, so a red run also closes the tunnel and removes the key.
+      - name: Close the tunnel and remove the key
+        if: ${{ always() }}
+        run: |
+          pkill -f "ssh -f -N -i $HOME/.ssh/build_tunnel" || true
+          rm -f ~/.ssh/build_tunnel
+
   notify:
     name: Telegram (${{ inputs.lane }})
     needs: e2e
@@ -507,4 +595,8 @@ jobs:
       # says which lane's test list you are reading.
       tree_name: e2e-tests-${{ inputs.lane }}.txt
       video_url: ${{ needs.e2e.outputs.video_url }}
+      # The branch and commit this lane really tested — on the nightly run that
+      # is `development`, not `main`, which only started it.
+      tested_ref: ${{ inputs.ref || github.ref_name }}
+      tested_sha: ${{ needs.e2e.outputs.tested_sha }}
     secrets: inherit
