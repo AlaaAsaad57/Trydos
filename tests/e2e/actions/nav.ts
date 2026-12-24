@@ -463,11 +463,19 @@ export const localeParts = (
  *  The buy bar covers the foot of the window. It shrinks on a scroll down and
  *  comes back on a scroll up. A plain `click()` tries one scroll after another,
  *  up and down, so near the end of the page it keeps bringing the bar back over
- *  the control it wants. */
+ *  the control it wants.
+ *
+ *  So a control that is still moving is waited for first: `click()` answers
+ *  "not stable" with the same scrolling (CMT-01, run 51635389871). */
 export const pressClearOfBuyBar = async (
   control: Locator,
   what: string,
 ): Promise<void> => {
+  await control.evaluate(async (element) => {
+    await Promise.allSettled(
+      element.getAnimations().map((animation) => animation.finished),
+    );
+  });
   await control.evaluate((element) =>
     element.scrollIntoView({ block: "center", behavior: "instant" }),
   );

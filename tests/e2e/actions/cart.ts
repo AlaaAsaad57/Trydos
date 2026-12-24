@@ -55,10 +55,11 @@ const CHECKOUT_MS = 60_000;
  *  variant that is already in the bag raises its quantity and leaves this
  *  number alone, which is why the journeys below start from an empty bag. */
 export const bagLineCount = async (page: Page): Promise<number> => {
-  const badge = shell.bagCount(page);
-  if ((await badge.count()) === 0) return 0;
-  const text = (await badge.first().textContent())?.trim() ?? "";
-  const number = Number.parseInt(text, 10);
+  // Read in one go. Asking "is it there?" and then for its text waits 20 s for a
+  // badge that the app removed in between, because the bag had just become empty
+  // (BUY-04, run 51635389871).
+  const [text = ""] = await shell.bagCount(page).allTextContents();
+  const number = Number.parseInt(text.trim(), 10);
   return Number.isNaN(number) ? 0 : number;
 };
 

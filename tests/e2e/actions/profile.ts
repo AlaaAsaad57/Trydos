@@ -14,7 +14,7 @@
 // boolean. The one exception is `readName`, which a spec needs so it can put the
 // original back afterwards — it is held in a variable and never asserted on.
 
-import { expect, type Locator, type Page } from "@playwright/test";
+import { expect, type Locator, type Page, type Response } from "@playwright/test";
 
 import { auth, profile } from "../selectors";
 import { chooseRegionIfAsked, localePrefix } from "./nav";
@@ -799,9 +799,20 @@ const openAddressForm = async (
 
 /** Pick a region: the first province offered, then the first place in it.
  *
- *  Answers `false` when no row is ever offered. The rows come from the
- *  backends: the provinces from core, the places from the search. */
+ *  Fails when no province is offered, and quotes the backend. Answers `false`
+ *  when no place is. Both lists come from the address search backend. */
 const chooseFirstRegion = async (page: Page): Promise<boolean> => {
+  // With no provinces in hand, the opening picker asks for them again, so the
+  // backend's own answer can be quoted.
+  let answer = "gave no answer while the picker was open";
+  const listen = async (response: Response): Promise<void> => {
+    const url = new URL(response.url());
+    if (!url.searchParams.get("u")?.includes("get-provinces-by-iso")) return;
+    const body = await response.json().catch(() => null);
+    const rows = Array.isArray(body?.data) ? body.data.length : "no list of";
+    answer = `answered ${response.status()} with ${rows} provinces for "${url.searchParams.get("c")}"`;
+  };
+  page.on("response", listen);
   await profile.selectRegionButton(page).click();
 
   const offered = (row: Locator): Promise<boolean> =>
@@ -811,7 +822,12 @@ const chooseFirstRegion = async (page: Page): Promise<boolean> => {
       .catch(() => false);
 
   const province = profile.provinceChoices(page).first();
-  if (!(await offered(province))) return false;
+  const hasProvince = await offered(province);
+  page.off("response", listen);
+  expect(
+    hasProvince,
+    `the region picker offered no province, so no address can be added: the address search backend ${answer}`,
+  ).toBe(true);
   await province.click();
 
   const place = profile.regionChoices(page).first();

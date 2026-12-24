@@ -262,7 +262,8 @@ const sendQuestion = async (
   const answered = watchCommentCall(page, {
     endpoint: COMMENT_ENDPOINT.create,
   });
-  await send.click();
+  // The send button is the blue button, still shrinking after the tap.
+  await pressClearOfBuyBar(send, "the send button of the ask field");
   await requireAccepted(page, await answered, "asking a question on the product page");
   // The button is back once the question went out, so the next ask can start.
   await expect(
