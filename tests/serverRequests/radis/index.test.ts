@@ -513,11 +513,14 @@ describe("the general cache helpers", () => {
     expect(reportedTypes(), "the failed list was not reported").toContain("redis getKeys failed");
   });
 
-  it("reads a raw value, and passes on a failed raw read", async () => {
+  it("reads a raw value, and counts a failed raw read as nothing stored", async () => {
     fake.client.get.mockResolvedValueOnce("raw").mockRejectedValueOnce(new Error("down"));
 
     expect(await GetFromRedis("k"), "the raw value was not read").toBe("raw");
-    await expect(GetFromRedis("k"), "a failed raw read was hidden").rejects.toThrow("down");
+    expect(
+      await GetFromRedis("k").catch((error) => error),
+      "a failed raw read must answer null, so the product page asks the backend",
+    ).toBeNull();
     expect(reportedTypes(), "the failed raw read was not reported").toContain("redis GetFromRedis failed");
   });
 });

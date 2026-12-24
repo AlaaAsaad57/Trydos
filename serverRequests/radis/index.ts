@@ -261,13 +261,16 @@ export async function getKeys(keyword) {
   }
 }
 
+// The raw saved value, or null when there is none. A failed read counts as none
+// too, so the caller asks the backend. Never throws: one slow read used to take
+// the whole product page down.
 export async function GetFromRedis(key) {
   try {
     let result = await redis.get(key);
     return result;
   } catch (error) {
     LogServerError({ error, type: "redis GetFromRedis failed", key }, "/");
-    throw error;
+    return null;
   }
 }
 
