@@ -90,7 +90,7 @@ async function drawMap(
   const setLocation = vi.fn();
   const view = await renderWithProviders(
     <MapElement
-      center={props.center ?? { lat: 33, lng: 36 }}
+      center={"center" in props ? props.center : { lat: 33, lng: 36 }}
       expanded={props.expanded ?? true}
       cordinates={
         "cordinates" in props ? props.cordinates : [{ lat: "1", lon: "2" }]
@@ -156,6 +156,20 @@ describe("the Google map in the address form", () => {
       fakeMap.setCenter,
       "a string centre must not be used to centre the map",
     ).not.toHaveBeenCalled();
+  });
+
+  // E2E run 51684320061 (PROF-07): Iraq has no border and no point was chosen,
+  // so the map got no centre, and the whole page became the error page.
+  it.each([undefined, null])("opens on the default centre when the centre is %s", async (center) => {
+    const drawn = await drawMap({ center }).then(
+      () => "drawn",
+      (error) => `crashed: ${error}`,
+    );
+    expect(drawn, "the address form crashed because its map had no centre").toBe("drawn");
+    expect(
+      JSON.parse(screen.getByTestId("gmap").dataset.center!),
+      "a missing centre did not fall back to the default centre",
+    ).toEqual({ lat: 39.1667, lng: 35.6667 });
   });
 
   it("asks the shopper to zoom in before a tap is accepted", async () => {

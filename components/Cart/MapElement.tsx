@@ -203,7 +203,7 @@ export const MapElement: React.FC<MapProps> = memo(
             <GoogleMap
               mapContainerStyle={{ width: "100%", height: "100%" }}
               center={
-                center?.lat !== "null" && center?.lng !== "null"
+                center && center.lat !== "null" && center.lng !== "null"
                   ? { lat: Number(center.lat), lng: Number(center.lng) }
                   : defaultCenter
               }
