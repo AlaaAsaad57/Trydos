@@ -48,8 +48,8 @@ const log = (message: string): void => {
 /** The environment the build and the server both run with.
  *
  *  Whatever this process holds — which includes everything `loadLiveEnv()` read
- *  out of `.env.development` — plus the two values that must not be inherited
- *  from the test runner. */
+ *  out of `.env.development` — plus the values set below, which must not be
+ *  inherited. They come after the copy, so they win over it. */
 export const childEnv = (): NodeJS.ProcessEnv => {
   loadLiveEnv();
 
@@ -64,6 +64,13 @@ export const childEnv = (): NodeJS.ProcessEnv => {
     // marks a search only when the request came to that address. Set nowhere
     // else (tests/harness/server.test.ts checks the deploy files).
     SEARCH_LOG_TEST_MARK: `${LIVE_HOST}:${LIVE_PORT}`,
+    // The QR login buttons are hidden unless this is "true" at build time.
+    NEXT_PUBLIC_QR_LOGIN_ENABLED: "true",
+    // The app's own request log (`reqLogger/`). It prints answer bodies, with
+    // phone numbers and QR links in them, straight into a public job log.
+    // "0" and not "": an empty value is filled again from `.env.development`.
+    REQ_LOG: "0",
+    REQ_LOG_BODY: "0",
     ...qaStoryViewers(),
   };
 };

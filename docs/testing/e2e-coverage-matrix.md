@@ -41,13 +41,13 @@ A few cases appear in two sections, because two flows share them (for example a 
 | Cart | 17 | 13 | 38 | 68 |
 | Wishlist | 13 | 3 | 21 | 37 |
 | Checkout, payment and orders | 23 | 14 | 46 | 83 |
-| Login, sign-up and session | 20 | 16 | 33 | 69 |
-| Profile and account | 18 | 10 | 46 | 74 |
+| Login, sign-up and session | 21 | 16 | 32 | 69 |
+| Profile and account | 19 | 10 | 45 | 74 |
 | Comments, reviews and reactions | 31 | 9 | 38 | 78 |
 | Chat | 26 | 19 | 47 | 92 |
 | Stories | 25 | 11 | 42 | 78 |
 | Locale, region, navigation and other | 36 | 11 | 58 | 105 |
-| **Shopper total** | **266** | **132** | **638** | **1036** |
+| **Shopper total** | **268** | **132** | **636** | **1036** |
 
 ### Seller dashboard
 
@@ -66,7 +66,7 @@ A few cases appear in two sections, because two flows share them (for example a 
 
 | | ✅ | ⚠️ | ❌ | Rows |
 |---|---|---|---|---|
-| **All sections** | **343 (20%)** | **174 (10%)** | **1204 (70%)** | **1721** |
+| **All sections** | **345 (20%)** | **174 (10%)** | **1202 (70%)** | **1721** |
 
 What the numbers say:
 - The e2e suite proves the **main journeys** well: sign-in to each backend, add to bag, place a cash order, chat text messages, stories upload and delete, product comments, locale routing, and the QA safety lock.
@@ -113,7 +113,6 @@ These are not coverage gaps. They are possible problems in the app or in the tes
 ### Test problems
 - **QA-11 cannot fail.** It searches home-page `<a href>` values that never hold a story link (STO-s45).
 - **SST-09's "bad link turns Share off" check passes for the wrong reason.** No media was chosen, so Share is off anyway (SDS-x36).
-- **`proveSignInLanded` labels the storefront leg `COMMENTS`** (`tests/e2e/actions/auth.ts`, about line 977). A core failure would name the wrong backend (AUTH-x30).
 - **The `watchCartAdd` comment says the app shows no message on a refused add.** That is wrong: `utils/fetchData.ts` shows an error toast (ATC-x59).
 - **The SCRIPT-05 comment says a server error spends an OTP try.** The app does not count it (AUTH-x20).
 - **SD-12 may no longer be red.** Commit e6776135 leaves out a missing picture's key. Re-run it to learn its real state (SDI-x23).
@@ -873,7 +872,7 @@ Scope: the login popup (Enhanced widget), OTP send and verify, sign-up, the sign
 | AUTH-x27 | Sign-up with a registered number: already-registered → "log in" | ⚠️ | auth.scripted.spec.ts › SCRIPT-04 | Faked. The "log in" button is never pressed. |
 | AUTH-x28 | Login for an account with a placeholder name asks for the name | ❌ | — | Unit only: FullEnhancedLoginWidget.test.tsx. |
 | AUTH-x29 | Name submit saves on core, chat and stories; refused → rollback | ❌ | — | Unit only: services/auth.profile.test.ts. |
-| AUTH-x30 | Sign-in lands on the storefront (core), phone verified | ✅ | auth.live.spec.ts › AUTH-01 | The message wrongly passes the label `COMMENTS` for the storefront leg (`proveSignInLanded`). |
+| AUTH-x30 | Sign-in lands on the storefront (core), phone verified | ✅ | auth.live.spec.ts › AUTH-01 | The storefront leg has its own message since 2026-12-24 (`proveSignInLanded`). |
 | AUTH-x31 | Chat sign-in lands | ✅ | auth.live.spec.ts › AUTH-01 | Soft check, names CHAT. |
 | AUTH-x32 | Stories sign-in lands | ✅ | auth.live.spec.ts › AUTH-01 | Soft check, names STORIES. |
 | AUTH-x33 | Comments sign-in lands | ✅ | auth.live.spec.ts › AUTH-01 | Judged by the token held now. |
@@ -912,9 +911,9 @@ Scope: the login popup (Enhanced widget), OTP send and verify, sign-up, the sign
 | AUTH-x66 | Logout hidden for a shopper with no phone | ❌ | — | Unit only: Menu.test.tsx. |
 | AUTH-x67 | Logout aborts in-flight requests, so a late 401 cannot bring the session back | ❌ | — | Unit only: fetchData.test.ts. |
 | AUTH-x68 | Logout detaches the FCM device from chat; clears local and session storage | ❌ | — | Unit only: logout/route.test.ts. No test found for the storage clear. |
-| AUTH-x69 | QR login (scan, approve) | ❌ | — | Unit only: QrLoginScreen.test.tsx, QrScannerModal.test.tsx. The service is still a mock. |
+| AUTH-x69 | QR login (scan, approve, deny), both directions | ✅ | qrLogin.live.spec.ts › QR-01 to QR-04 | Real staging, a real QR picture; only the camera is faked. QR-01 and QR-03 are red on the comments line until the comments service has QR sign-in (checked 2026-12-24). An expired code and "Open in app" have no e2e. |
 
-**Summary:** ✅ 20 · ⚠️ 16 · ❌ 33 (69 rows).
+**Summary:** ✅ 21 · ⚠️ 16 · ❌ 32 (69 rows).
 
 **Top gaps:**
 - **AUTH-x49 / AUTH-x50.** No e2e presses either button on the "sign in again" prompt. RECOV-02 stops when the prompt shows, so getting the account back after a refused renewal is never tested in a browser.
@@ -924,7 +923,6 @@ Scope: the login popup (Enhanced widget), OTP send and verify, sign-up, the sign
 - **AUTH-x2 / AUTH-x60.** The login popup and need_auth prompts are opened only from the nav control. Protected actions (like, add story, wallet link, profile) never open them in e2e.
 
 **Test defects found (no status change):**
-- **Wrong label in `proveSignInLanded`.** The storefront leg in `tests/e2e/actions/auth.ts` (about line 977) passes the label `COMMENTS` to the failure message. If the core backend fails, the message can name the wrong backend.
 - **SCRIPT-05 comment does not match the app.** The comment says a server error spends a try. `FullEnhancedLoginWidget.tsx` does not count a server error as a try.
 
 ### Profile and account
@@ -940,7 +938,7 @@ Scope: the settings home card, the profile screens (info, size, picture, address
 | PROF-x1 | Settings card shows the signed-in shopper's own name and phone, not a guest | ✅ | profile.live.spec.ts › PROF-01 | Compares the name with the account. Uses soft expects. |
 | PROF-x2 | Card shows "Verified" for a verified account, not "Verify Now" | ✅ | profile.live.spec.ts › PROF-01 | Checks both flags. |
 | PROF-x3 | "Verify Now" on the card opens the re-verify overlay (unverified number) | ❌ | — | unit only: tests/components/setting/profile/VerifyUser.test.tsx |
-| PROF-x4 | Card QR button scans a code and opens the sign-in approval sheet | ❌ | — | unit only: tests/components/setting/profile/index.test.tsx |
+| PROF-x4 | Card QR button scans a code and opens the sign-in approval sheet | ✅ | qrLogin.live.spec.ts › QR-01, QR-02 | On a phone. QR-03 and QR-04 use the same button on a computer, which shows the code. |
 | PROF-x5 | Card "Add Size" link opens the size screen | ❌ | — | unit only: tests/components/setting/profile/index.test.tsx |
 | PROF-x6 | Card picture link opens the picture screen | ✅ | profile.live.spec.ts › PROF-06 | Finds the link by href, because the links have no accessible name. |
 | PROF-x7 | Profile page (/settings/profile): photo plus links to Info, Size, Address, Bank Cards | ❌ | — | unit only: tests/app/settings/pages.test.tsx. E2E opens these screens by URL. |
@@ -1012,7 +1010,7 @@ Scope: the settings home card, the profile screens (info, size, picture, address
 | PROF-x73 | Settings menu links (Settings, Terms; Legal, About, Share App point to "#") | ❌ | — | unit only: tests/app/settings/pages.test.tsx. Three links are dead. |
 | PROF-x74 | Back bar on a static page lands on settings | ✅ | staticPages.live.spec.ts › GUEST-41 | Checks the URL only. |
 
-**Summary:** ✅ 18 · ⚠️ 10 · ❌ 46 (74 rows)
+**Summary:** ✅ 19 · ⚠️ 10 · ❌ 45 (74 rows)
 
 **Top gaps:**
 1. **PROF-x51 to PROF-x55: notification settings.** No browser test saves a toggle, a topic or the frequency against core. A refused save that does not go back is unseen outside unit tests.

@@ -167,7 +167,7 @@ function QrDeviceSheet({ isRtl, language, onClose, onScan }: Props) {
             <div className="qr-sheet-ctx">
               {t("In the Trydos app, tap Sign in with QR, then scan this code.")}
             </div>
-            <div className="qr-sheet-code">
+            <div className="qr-sheet-code" data-pw="qr-code-card">
               {step === "pending" && session && (
                 <CustomQRCode value={session.qrPayload} size={220} bg="#FFFFFF" />
               )}

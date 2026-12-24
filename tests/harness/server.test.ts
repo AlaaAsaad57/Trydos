@@ -24,6 +24,33 @@ describe("the environment of the app the suite starts", () => {
       "the app under test would log its searches as real ones",
     ).toBe(new URL(LIVE_ORIGIN).host);
   });
+
+  it("shows the QR login buttons", () => {
+    expect(
+      childEnv().NEXT_PUBLIC_QR_LOGIN_ENABLED,
+      "the app under test would hide the QR login, and the QR cases would find no button",
+    ).toBe("true");
+  });
+
+  it("keeps the request log off", () => {
+    // A developer's own settings file turns both on. The log prints phone
+    // numbers and QR links, and the CI job log is public.
+    vi.stubEnv("REQ_LOG", "1");
+    vi.stubEnv("REQ_LOG_BODY", "1");
+    try {
+      const env = childEnv();
+      expect(
+        env.REQ_LOG,
+        "the app under test would print its requests into a public log",
+      ).toBe("0");
+      expect(
+        env.REQ_LOG_BODY,
+        "the app under test would print answer bodies into a public log",
+      ).toBe("0");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });
 
 describe("the deployed app", () => {

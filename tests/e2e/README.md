@@ -168,7 +168,7 @@ sentence used to say so and was never true.)
 
 > The jars that exist: `signed-in.json`, `profile.json`,
 > `profile-scripted.json`, `shopper.json`, `stories.json`,
-> `stories-reporter.json`, `comments.json`, `chat.json` — and
+> `stories-reporter.json`, `comments.json`, `chat.json`, `qr-login.json` — and
 > `qa-seller.json`, which the **seed** writes and four specs read. All of them live under
 > `tests/e2e/.auth/` and `globalTeardown` clears the whole directory.
 >
@@ -188,7 +188,7 @@ sentence used to say so and was never true.)
 
 ### What a full run spends in real one-time codes
 
-Seventeen sends: `AUTH-01`, `PROF-01`, `RECOV-01`, `CMT-01`, `CHAT-01`, five in
+Eighteen sends: `AUTH-01`, `PROF-01`, `RECOV-01`, `CMT-01`, `CHAT-01`, `QR-01`, five in
 `auth.scripted.spec.ts`, and **seven** added by the profile branches — one
 sign-in for each of `SCRIPT-07` to `SCRIPT-12`, plus `SCRIPT-12`'s
 change-number send, which is a server action and cannot be intercepted.
@@ -203,6 +203,9 @@ a **different** case's budget.
 for the whole chat journey. Shopper B, the other person in the chat, opens the
 seed's jar. The scripted chat cases (`SCRIPT-27` to `SCRIPT-43`) send none —
 their chat shopper is faked.
+
+`QR-01` is the eighteenth: one send for the four QR login cases. The device that
+the QR code signs in needs no phone code, and its session is never saved.
 
 **Why six sign-ins and not one.** Those cases may not share a session: several
 damage their own on purpose, and none may hand that on. A shared session was
