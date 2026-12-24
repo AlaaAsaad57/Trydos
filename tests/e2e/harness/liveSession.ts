@@ -68,6 +68,10 @@ export const SESSION_STATE = {
   // The chat journey. **Shopper A only**, for the same reason as `comments`:
   // Shopper B, who A talks to, is the QA seller and opens the seed's jar.
   chat: "tests/e2e/.auth/chat.json",
+  // The QR login. **Shopper A only**: the device that approves. `QR-01` signs in
+  // and saves; `QR-02` to `QR-04` open it. The device that the QR login signs in
+  // is never saved.
+  qrLogin: "tests/e2e/.auth/qr-login.json",
 } as const;
 
 /** The directory all of them live in. Removed wholesale at teardown. */
@@ -88,10 +92,16 @@ export const forgetSavedSession = (statePath: string): void =>
  *  Playwright cannot retroactively delete a video it was never asked to keep.
  *  A caller may still ask for one explicitly: a spec that turns its trace off
  *  has no other artifact to debug from, and a failure with nothing to look at
- *  costs a whole re-run. */
+ *  costs a whole re-run.
+ *
+ *  **`userAgent`.** For a case that needs the app to think it is on a phone. */
 export const newLiveContext = async (
   browser: Browser,
-  extra: { storageState?: string; recordVideo?: boolean } = {},
+  extra: {
+    storageState?: string;
+    recordVideo?: boolean;
+    userAgent?: string;
+  } = {},
 ): Promise<BrowserContext> => {
   const { use, outputDir } = test.info().project;
   const { recordVideo, ...contextOptions } = extra;
@@ -201,7 +211,7 @@ export const openSignedInSession = async (
   browser: Browser,
   statePath: string,
   owningCase: string,
-  extra: { recordVideo?: boolean } = {},
+  extra: { recordVideo?: boolean; userAgent?: string } = {},
 ): Promise<BrowserContext> => {
   if (!existsSync(statePath)) {
     throw new Error(

@@ -429,6 +429,7 @@ function CodeSheet({
       ) : (
         <>
           <div
+            data-pw="qr-code-card"
             className="flex flex-col items-center justify-center shrink-0"
             style={{ ...codeBox, marginTop: 24 }}
           >

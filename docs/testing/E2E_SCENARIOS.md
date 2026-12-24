@@ -1,6 +1,6 @@
 # E2E scenarios
 
-Every case the browser suite runs — **188** of them today. Add a row whenever a
+Every case the browser suite runs — **192** of them today. Add a row whenever a
 case is added, and keep the count above in step.
 
 | Section | Cases | Signs in? | Writes to staging? |
@@ -10,6 +10,7 @@ case is added, and keep the count above in step.
 | Signed-in journeys | AUTH-01 to AUTH-03 | yes, once, shared | no |
 | Signed-in profile journeys | PROF-01 to PROF-08 | yes, twice, shared | yes — the shared test account |
 | Signed-in session recovery | RECOV-01, RECOV-02 | yes, each its own — two real codes per run | no |
+| QR login | QR-01 to QR-04 | QR-01 does, for Shopper A — one real code; the others open its session | no data is changed — QR-01 and QR-03 each leave one extra signed-in session on Shopper A, and each case registers one guest or two |
 | **The money path** | BUY-01 to BUY-05, BUY-07 (reuses BUY-03's session), ORD-01 | BUY-01, BUY-03 and ORD-01 each sign in once, BUY-04 reuses BUY-03's session, BUY-05 signs in twice for itself — five real codes per run | **yes — two real orders, each placed and then cancelled (ORD-01's also moved, hidden and restored first), two addresses (one by BUY-03, one by ORD-01) created and removed again, and one bag line BUY-05 adds as a guest and removes again** |
 | Scripted auth branches | SCRIPT-01 to SCRIPT-05 | no | no — only the real one-time-code send |
 | Scripted profile branches | SCRIPT-07 to SCRIPT-12 | **yes — each case signs in for itself** | **no** — every leg is faked, but each sign-in and one change-number send are real |
@@ -229,6 +230,28 @@ Per run it costs: one one-time code, one sign-in, and no writes to the account.
 |----|------|------|----------------|
 | RECOV-01 | A signed-in shopper survives a credential refused mid-action | `session-recovery.live.spec.ts:118` | The action completes, the credentials really were exchanged, the app names the **same** shopper afterwards rather than a new guest, no sign-in prompt is ever shown, and the replacement credential is still kept from page scripts |
 | RECOV-02 | A signed-in shopper whose renewal is also refused is told, and keeps nothing of the old session | `session-recovery.live.spec.ts:301` | Both credentials are spoiled on purpose. The app must show the verified shopper the "please sign in again" prompt, name a new guest instead of the account, and delete every sub-service cookie of the old session (chat, stories, wallet, comments). Costs one more real one-time code |
+
+## QR login
+
+One device signs another one in with a QR code. Two browsers play the two devices:
+a computer, and a phone (a phone's user agent, on a wide window). The code on one
+screen is photographed and shown to the other one's camera. Only the camera is fake
+(`harness/fakeCamera.ts`); the app's own scanner reads the real picture.
+
+**QR-01 and QR-03 are red until the comments service has QR sign-in.** The one red
+line is "the comments sign-in did not land". A red line about anything else is a new
+fault. When a code expires, the message starts with "THE CODE EXPIRED": a code lives
+60 seconds, so read that as a slow run first.
+
+QR-01 signs in and saves the session before it checks anything about QR, so a red
+QR-01 does not take the other three with it.
+
+| ID | Case | Spec | What it proves |
+|----|------|------|----------------|
+| QR-01 | A signed-in phone approves a computer | `qrLogin.live.spec.ts:168` | The computer is a guest until the tap, then signed in to the **same** account, on the shop, chat, stories and comments. The phone stays signed in after its pass is renewed |
+| QR-02 | A phone denies a computer | `qrLogin.live.spec.ts:212` | Both devices say so, and the computer is still the same guest |
+| QR-03 | A signed-in computer approves a phone | `qrLogin.live.spec.ts:241` | The same as QR-01, in the other direction |
+| QR-04 | A computer denies a phone | `qrLogin.live.spec.ts:276` | Both devices say so, and the phone is still the same guest |
 
 ## The money path
 

@@ -1,11 +1,14 @@
 # QR login: tasks for each developer
 
 **Status:**
-- **Market backend (section 1):** built in backend PR #690, which waits for review. Its
+- **Market backend (section 1):** built, and it answers on staging (checked 2026-12-24). Its
   guide is [qr-login-backend-guide.md](qr-login-backend-guide.md). Where this file and the
   guide differ, the guide wins.
-- **Chat, stories and comments (section 2):** not built yet.
-- **Web (section 3):** built. It follows the guide.
+- **Chat and stories (section 2):** built. Both sign a QR login in on staging (checked
+  2026-12-24).
+- **Comments (section 2):** not on staging yet. Its path answers `404` (checked 2026-12-24).
+- **Web (section 3):** built. It follows the guide. Browser tests `QR-01` to `QR-04` check it
+  on staging every night (`tests/e2e/qrLogin.live.spec.ts`).
 - **App (section 4):** not built yet. Until it ships, a phone browser can do the app's
   part with the phone scanner (section 3).
 
@@ -393,7 +396,15 @@ The work is the same for each service:
    the body**.
 5. Find or create the user, and return a token pair, as the OTP login does today.
 
-Chat and stories shipped their paths (checked on staging 2026-12-20 and 2026-12-23). The comments path below is still a proposal. The comments developer can rename it.
+State on staging, checked 2026-12-24 with the browser tests `QR-01` and `QR-03`:
+
+| Service | State |
+|---|---|
+| Chat | Works |
+| Stories | Works, also for user 18081, who had the `409` bug below |
+| Comments | Not there: `404` |
+
+The comments path below is still a proposal. The comments developer can rename it.
 
 #### Chat: `POST /api/v1/users/login_by_qr` (shipped)
 
@@ -415,12 +426,10 @@ Request:
 
 Response `200`: the same as `POST /api/v1/users/login` today.
 
-**Open bug (checked 2026-12-23):** for some users, stories answers `409` with
-`"message": "Stories identity conflict"` and no tokens. Chat accepts the same
-`qr_id_token`. Seen for market user 18081 (stories user 252, the user that OTP
-login returns). Market user 8294 gets `200` and the same stories user as OTP
-login. Until stories fixes this, a QR login for such a user does not sign in to
-stories.
+**Fixed bug (checked 2026-12-24):** on 2026-12-23, stories answered `409` with
+`"message": "Stories identity conflict"` and no tokens for market user 18081 (stories
+user 252). On 2026-12-24 the same user signed in to stories with a QR login, in both
+directions.
 
 #### Comments: `POST /public_comment/auth/exchange_qr_token`
 
@@ -444,10 +453,9 @@ Run these checks:
 
 *Estimate: 2.5–4 days.*
 
-**Status:** built on 2026-11-14, and matched to the backend guide. It waits for backend
-PR #690 to reach staging. Chat, stories and comments (section 2) are not built yet. Until
-they are, a QR login signs in to the market backend only, and `finishLogin` reports the
-3 failed service logins to Sentry.
+**Status:** built on 2026-11-14, and matched to the backend guide. On staging, a QR login
+signs in to the market backend, chat and stories (checked 2026-12-24). Comments (section 2)
+has no QR sign-in yet, so `finishLogin` reports that one failed service login to Sentry.
 
 - Routes: `app/api/qr-login/**`. Shared server code: `utils/server/qrLogin.ts`.
 - OTP login and QR login share their sign-in steps in `utils/server/finishLogin.ts`.

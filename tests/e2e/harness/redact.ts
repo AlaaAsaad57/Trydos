@@ -79,6 +79,12 @@ const TOKEN_COOKIE_PATTERN =
 const CONFIRMATION_TOKEN_PATTERN =
   /("?id_token"?\s*[:=]\s*"?)([^",;&\s}]{5,})/g;
 
+// A QR login link (`trydos://qr/web/<id>`). The QR picture holds it in its
+// `aria-label` and "Open in app" holds it in its `href`, so an error message
+// that prints one of those elements prints the link. Everything up to a space, a
+// quote or a bracket goes, so a link that was cut short is masked too.
+const QR_LINK_PATTERN = /trydos:\/\/qr\/[^\s"'`<>\\]+/g;
+
 // An Authorization header, whatever scheme it carries.
 const BEARER_PATTERN = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi;
 
@@ -126,6 +132,7 @@ export const redact = (input: unknown): string => {
   text = text.replace(JWT_PATTERN, "[redacted:jwt]");
   text = text.replace(BEARER_PATTERN, "$1 [redacted:token]");
   text = text.replace(CONFIRMATION_TOKEN_PATTERN, "$1[redacted:confirmation]");
+  text = text.replace(QR_LINK_PATTERN, "[redacted:qr-link]");
 
   return text;
 };
@@ -147,6 +154,7 @@ export const containsSecret = (input: unknown): boolean => {
     new RegExp(JWT_PATTERN.source).test(text) ||
     new RegExp(TOKEN_COOKIE_PATTERN.source).test(text) ||
     new RegExp(BEARER_PATTERN.source, "i").test(text) ||
-    new RegExp(CONFIRMATION_TOKEN_PATTERN.source).test(text)
+    new RegExp(CONFIRMATION_TOKEN_PATTERN.source).test(text) ||
+    new RegExp(QR_LINK_PATTERN.source).test(text)
   );
 };

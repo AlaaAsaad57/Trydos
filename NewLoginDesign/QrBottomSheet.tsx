@@ -199,6 +199,7 @@ export default function QrBottomSheet({
                             {/* The code: 250 x 250 at (90, 171.5). */}
                             <div className="w-full flex flex-col items-center justify-center">
                                 <div
+                                    data-pw="qr-code-card"
                                     className="absolute flex items-center justify-center"
                                     style={{
                                         insetInlineStart: XD.qrSheet.code.left,
