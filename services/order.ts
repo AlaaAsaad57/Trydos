@@ -330,10 +330,10 @@ class OrderService {
     try {
       setOrderLoading(true);
       let response = await fetchData({
-        url: "/api/addresses/get-provinces-by-iso",
+        url: "/api/addresses/provinces",
         reqTitle: REQUESTS_DATA.GET_PROVINCES,
         method: "GET",
-        server: "elastic",
+        server: "local",
       });
       if (!response.success) {
         throw new Error(response.message);

@@ -62,7 +62,7 @@ beforeEach(() => {
 });
 
 describe("the address map box", () => {
-  it("asks the search backend for the border of the country in the URL and hands it to the map", async () => {
+  it("asks our server for the country's border and hands it to the map", async () => {
     fetchData.mockResolvedValue({
       success: true,
       country: { boundary: { coordinates: border } },
@@ -71,9 +71,9 @@ describe("the address map box", () => {
 
     const border_ = await screen.findByTestId("border");
     expect(
-      fetchData.mock.calls[0][0].url,
-      "the border request did not name the country from the URL (sy)",
-    ).toBe("/api/addresses/CountryBoundaryByIso/SY");
+      fetchData.mock.calls[0][0],
+      "the border was not asked from our own server",
+    ).toMatchObject({ url: "/api/addresses/border", server: "local" });
     expect(border_.textContent, "the map did not get the border the search backend sent").toBe(
       JSON.stringify(border),
     );

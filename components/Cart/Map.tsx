@@ -27,9 +27,9 @@ const Map = ({ setAddressDetails, center, expanded, setExpanded }) => {
     try {
       setLoading(true);
       let res = await fetchData({
-        url: `/api/addresses/CountryBoundaryByIso/${country}`,
+        url: "/api/addresses/border",
         reqTitle: REQUESTS_DATA.COUNTRY_MAP_BORDERS,
-        server: "elastic",
+        server: "local",
         method: "GET",
         // The toast is shown below, so a 404 can get its own message.
         noMessage: true,
