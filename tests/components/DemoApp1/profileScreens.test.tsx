@@ -80,6 +80,7 @@ import AddressFormScreen from "components/DemoApp1/screens/AddressFormScreen";
 import SettingsScreen from "components/DemoApp1/screens/SettingsScreen";
 import PhotoScreen from "components/DemoApp1/screens/PhotoScreen";
 import { ORDER_EVENTS } from "utils/orderFunnel";
+import { fetchData } from "utils/fetchData";
 import { toProfileAddress } from "components/DemoApp1/useProfileData";
 
 if (!("ResizeObserver" in globalThis)) {
@@ -654,6 +655,114 @@ describe("the address form on real data", () => {
       vi.mocked(order.AddAddressList).mock.calls[0]?.[0]?.address?.contact_info?.contact_person_name,
       "the address was not sent with the typed recipient name",
     ).toBe("Sara Aziz");
+  });
+});
+
+describe("the place sheet (XD Home Page – 97): one level after another", () => {
+  const STREET = {
+    province: "Baghdad",
+    city: "Baghdad City",
+    town: "Karrada",
+    street: "Abu Nuwas Street",
+    coordinates: [{ lat: 33.309, lon: 44.417 }],
+  };
+  /** Our server's answers, by the names picked so far. */
+  const STEPS: Record<string, any> = {
+    "": { names: ["Baghdad", "Basra"], place: null },
+    Baghdad: { names: ["Baghdad City"], place: null },
+    "Baghdad/Baghdad City": { names: ["Adhamiyah", "Karrada"], place: null },
+    "Baghdad/Baghdad City/Karrada": { names: ["Abu Nuwas Street"], place: null },
+    "Baghdad/Baghdad City/Karrada/Abu Nuwas Street": { names: [], place: STREET },
+    Basra: { names: [], place: { province: "Basra", coordinates: [] } },
+  };
+  /** The step our server fails on. */
+  let broken: string | null = null;
+
+  beforeEach(() => {
+    broken = null;
+    vi.mocked(fetchData).mockImplementation(async ({ url, body }: any) => {
+      if (url === "/api/addresses/search")
+        return { success: true, results: JSON.parse(body).query === "nuwas" ? [STREET] : [] };
+      if (!url.startsWith("/api/addresses/places")) return { success: false };
+      const path = new URL(url, "https://trydos.test").searchParams.getAll("in").join("/");
+      return path === broken ? { success: false, message: "down" } : { success: true, ...STEPS[path] };
+    });
+  });
+  afterEach(() => vi.mocked(fetchData).mockImplementation(async () => ({ success: false }) as any));
+
+  const openSheet = () => {
+    draw(<AddressFormScreen />, "iq-en");
+    fireEvent.click(document.querySelector('[data-pw="demo-address-place"]')!);
+  };
+  const names = (level: number) =>
+    [...document.querySelectorAll(`[data-kind="level"][data-level="${level}"]`)].map((row) => row.textContent);
+  /** Waits for a level's list, then taps one of its names. */
+  const tap = async (level: number, name: string) => {
+    await waitFor(() => expect(names(level), `level ${level + 1} does not offer "${name}"`).toContain(name));
+    const rows = [...document.querySelectorAll(`[data-kind="level"][data-level="${level}"]`)];
+    fireEvent.click(rows.find((row) => row.textContent === name)!);
+  };
+  const region = () => useAppStore.getState().addressDetails.region_details;
+
+  it("walks province, district, town, street, then fills the address", async () => {
+    openSheet();
+    await tap(0, "Baghdad");
+    await tap(1, "Baghdad City");
+    await tap(2, "Karrada");
+    await tap(3, "Abu Nuwas Street");
+    await waitFor(() =>
+      expect(region(), "the picked place did not reach the address").toMatchObject({
+        province: "Baghdad",
+        city: "Baghdad City",
+        town: "Karrada",
+        street: "Abu Nuwas Street",
+      }),
+    );
+    expect(useAppStore.getState().center, "the map did not move to the picked place").toEqual({ lat: 33.309, lng: 44.417 });
+  });
+
+  it("finishes early at a place with nothing below it", async () => {
+    openSheet();
+    await tap(0, "Basra");
+    await waitFor(() => expect(region().province, "Basra has no districts, so it must be the place").toBe("Basra"));
+  });
+
+  it("goes back to a level when its picked name is tapped", async () => {
+    openSheet();
+    await tap(0, "Baghdad");
+    await tap(1, "Baghdad City");
+    await waitFor(() => expect(names(2), "the towns did not come").toContain("Karrada"));
+    fireEvent.click(document.querySelector('[data-pw="demo-place-back-0"]')!);
+    await waitFor(() => expect(names(0), "the provinces did not come back").toEqual(["Baghdad", "Basra"]));
+  });
+
+  it("stays on the level when the next one cannot be read, so the shopper can tap again", async () => {
+    broken = "Baghdad";
+    openSheet();
+    await tap(0, "Baghdad");
+    await waitFor(() => expect(names(0), "the provinces must come back after a failed read").toEqual(["Baghdad", "Basra"]));
+    broken = null;
+    await tap(0, "Baghdad");
+    await waitFor(() => expect(names(1), "the second try did not open the districts").toEqual(["Baghdad City"]));
+  });
+
+  it("finds a full address from typed text, at any step", async () => {
+    openSheet();
+    await tap(0, "Baghdad");
+    fireEvent.change(document.querySelector('[data-pw="demo-place-search"]')!, { target: { value: "nuwas" } });
+    const row = await waitFor(() => {
+      const found = document.querySelector('[data-kind="place"]');
+      expect(found, "the typed text found no address").not.toBeNull();
+      return found!;
+    });
+    fireEvent.click(row);
+    expect(region().street, "the found address was not picked").toBe("Abu Nuwas Street");
+  });
+
+  it("says so when the typed text finds nothing", async () => {
+    openSheet();
+    fireEvent.change(document.querySelector('[data-pw="demo-place-search"]')!, { target: { value: "zzzz" } });
+    await waitFor(() => expect(screen.queryByText("No Results Found"), "an empty list must explain itself").not.toBeNull());
   });
 });
 

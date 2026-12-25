@@ -11,7 +11,7 @@ vi.mock("services/elastic/elasticsearch.config", () => ({
   elasticSearchClient: { search: io.search, get: io.get },
 }));
 
-import { listProvinces, readCountryBorder, searchAddresses } from "services/elastic/addresses";
+import { listNextPlaces, listProvinces, readCountryBorder, searchAddresses } from "services/elastic/addresses";
 
 const ROW = {
   country: "iraq",
@@ -43,6 +43,54 @@ describe("listProvinces", () => {
     expect(query().query.bool.filter, "the provinces were not limited to Iraq (IQ)").toContainEqual({
       term: { country_iso: "IQ" },
     });
+  });
+});
+
+describe("listNextPlaces (one step of the place picker)", () => {
+  const answers = (names: string[]) =>
+    io.search.mockResolvedValue({
+      aggregations: { names: { buckets: names.map((key) => ({ key })) } },
+      hits: { hits: [{ _source: ROW }] },
+    });
+
+  it("lists the towns of the picked district, inside the picked province", async () => {
+    answers(["Karrada"]);
+    expect(await listNextPlaces("iq", ["Baghdad", "Baghdad"]), "the towns were not answered").toEqual({
+      names: ["Karrada"],
+      place: null,
+    });
+    expect(query().query.bool.filter, "the towns were not limited to the picked names").toEqual([
+      { term: { country_iso: "IQ" } },
+      { term: { "province.keyword": "Baghdad" } },
+      { term: { "city.keyword": "Baghdad" } },
+    ]);
+    expect(query().aggs.names.terms.field, "the step after a district is the towns").toBe("town.keyword");
+  });
+
+  it("answers the place itself once the street is picked, without a building nobody chose", async () => {
+    answers([]);
+    const { names, place } = await listNextPlaces("iq", ["Baghdad", "Baghdad", "Karrada", "Abu Nuwas Street"]);
+    expect(names, "there is no step after the street").toEqual([]);
+    expect(place, "the picked place is wrong").toEqual({
+      country: "iraq",
+      province: "Baghdad",
+      city: "Baghdad",
+      town: "Karrada",
+      street: "Abu Nuwas Street",
+      building: undefined,
+      coordinates: [{ lat: 33.309, lon: 44.417 }],
+    });
+  });
+
+  it("answers the place early when nothing is known below it", async () => {
+    answers([]);
+    const { place } = await listNextPlaces("iq", ["Baghdad", "Baghdad", "Karrada"]);
+    expect(place?.town, "a town with no street must be a place the shopper can use").toBe("Karrada");
+  });
+
+  it("answers no place for a country with no rows", async () => {
+    io.search.mockResolvedValue({ aggregations: { names: { buckets: [] } }, hits: { hits: [] } });
+    expect(await listNextPlaces("lb", []), "nothing was picked, so there is no place").toEqual({ names: [], place: null });
   });
 });
 

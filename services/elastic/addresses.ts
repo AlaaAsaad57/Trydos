@@ -18,6 +18,9 @@ export type AddressPlace = {
   coordinates: { lat: number; lon: number }[];
 };
 
+/** The picker's steps, top first: Province, District, Town, Street. */
+export const PLACE_LEVELS = ["province", "city", "town", "street"] as const;
+
 const MOST_RESULTS = 50;
 const MOST_NAMES = 500;
 
@@ -46,19 +49,39 @@ const asIndexed = (text: string) =>
     .replace(/ى/g, "ي")
     .replace(/ة/g, "ه");
 
-export async function listProvinces(iso: string): Promise<string[]> {
+/**
+ * One step of the place picker: the names of the level below the picked ones
+ * (province first). When nothing is known below them, the place itself, without
+ * its building: the shopper never chose one.
+ */
+export async function listNextPlaces(
+  iso: string,
+  picked: string[],
+): Promise<{ names: string[]; place: AddressPlace | null }> {
+  const next = PLACE_LEVELS[picked.length];
   const response: any = await elasticSearchClient.search({
     index: addresses_index,
-    size: 0,
-    query: { bool: { filter: [inCountry(iso)] } },
-    aggs: {
-      names: {
-        terms: { field: "province.keyword", size: MOST_NAMES, order: { _key: "asc" }, exclude: NO_NAME },
+    size: 1,
+    query: {
+      bool: {
+        filter: [inCountry(iso), ...picked.map((name, i) => ({ term: { [`${PLACE_LEVELS[i]}.keyword`]: name } }))],
       },
     },
+    ...(next && {
+      aggs: {
+        names: {
+          terms: { field: `${next}.keyword`, size: MOST_NAMES, order: { _key: "asc" }, exclude: NO_NAME },
+        },
+      },
+    }),
   });
-  return response.aggregations.names.buckets.map((bucket: any) => bucket.key);
+  const names = (response.aggregations?.names.buckets ?? []).map((bucket: any) => bucket.key);
+  const row = response.hits?.hits[0]?._source;
+  const place = picked.length && !names.length && row ? { ...toPlace(row), building: undefined } : null;
+  return { names, place };
 }
+
+export const listProvinces = async (iso: string) => (await listNextPlaces(iso, [])).names;
 
 /** The addresses that hold every word of the text, each word in any field. */
 export async function searchAddresses(iso: string, text: string): Promise<AddressPlace[]> {

@@ -8,16 +8,20 @@ const io = vi.hoisted(() => ({
   provinces: vi.fn(),
   search: vi.fn(),
   border: vi.fn(),
+  next: vi.fn(),
   logServerError: vi.fn(),
 }));
 vi.mock("services/elastic/addresses", () => ({
   listProvinces: io.provinces,
   searchAddresses: io.search,
   readCountryBorder: io.border,
+  listNextPlaces: io.next,
+  PLACE_LEVELS: ["province", "city", "town", "street"],
 }));
 vi.mock("utils/serverErrorReporter", () => ({ LogServerError: io.logServerError }));
 
 import { GET as getBorder } from "app/api/addresses/border/route";
+import { GET as getPlaces } from "app/api/addresses/places/route";
 import { GET as getProvinces } from "app/api/addresses/provinces/route";
 import { POST as search } from "app/api/addresses/search/route";
 
@@ -57,6 +61,21 @@ describe("the address routes", () => {
       expect(io.search, "a bad search reached Elasticsearch").not.toHaveBeenCalled();
     },
   );
+
+  it("answers the next step of the picker for the names picked so far", async () => {
+    io.next.mockResolvedValue({ names: ["Karrada"], place: null });
+    const response = await getPlaces(get("places?in=Baghdad&in=Al%20Rusafa"));
+    expect(await response.json(), "the next names were not answered").toEqual({
+      success: true,
+      names: ["Karrada"],
+      place: null,
+    });
+    expect(io.next, "the picked names did not arrive in order").toHaveBeenCalledWith("iq", ["Baghdad", "Al Rusafa"]);
+  });
+
+  it("refuses more names than a place has levels", async () => {
+    expect((await getPlaces(get("places?in=a&in=b&in=c&in=d&in=e"))).status, "five names must answer 400").toBe(400);
+  });
 
   it("answers the country's border", async () => {
     const response = await getBorder(get("border"));

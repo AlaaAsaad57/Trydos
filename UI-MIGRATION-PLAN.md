@@ -6,8 +6,8 @@ merged into `ui-migrations` on 2026-11-04 (owner's OK). Next: lane A Stage 4 her
 D-45 (the "add to cart" bar) waits for the designer. D-46 (banner with no boutique): no banner for now.
 **Three lanes from 2026-11-04 (A-35):** A = 4 → 5 here, B = 6 in `../trydos-chat`, C = 7 → 7b → 7c in
 `../trydos-shop`. No e2e in any stage (A-34).
-**Still open:** D-24 ("Web" / "lock" switches: answer delayed by the owner), D-30 (place levels: backend). Neither
-blocks Stage 2. D-34 (which wallet balance is the truth) is parked by A-17: no wallet backend works yet.
+**Still open:** D-24 ("Web" / "lock" switches: answer delayed by the owner). It does not
+block Stage 2. D-34 (which wallet balance is the truth) is parked by A-17: no wallet backend works yet.
 **Written:** 2026-10-28, from a read-only scan of the code.
 **Branch:** `ui-migrations`, cut from `development` on 2026-10-28.
 
@@ -79,7 +79,7 @@ blocks Stage 2. D-34 (which wallet balance is the truth) is parked by A-17: no w
 | D-26 / D-27 | Phone in profile | Request only, as in the design ("Change my Phone Number Request", backend C-4, A-8 until then). The old instant phone edit and the alternative phone are dropped. So the "phone change in profile" flow in D-14 is not needed. |
 | D-28 | Body save | Same pattern as the new Personal info screen (Edit / Cancel, then save). The designer must check it, because the Body board has no such button. Old limits stay: height 110–250 cm, weight 40–180 kg. The foot size is optional, EU 20–55 (owner, 2026-11-08; backend item C-1). |
 | D-29 | Address | The design's map card becomes a real map (old `Map` component) that sets `latitude` / `longitude`. Contact name and phone come from the profile. The default address is the backend `is_default` flag, used as it is. The new UI adds no control to change it (A-9). Known risk: when no address has `is_default: 1`, checkout shows no address, and the shopper picks one from the list in checkout (as today). |
-| D-30 | Place levels | Waits for the backend (C-9, S-1). |
+| D-30 | Place levels | **Answered by the owner on 2026-12-25.** Province = `province`, District = `city`, Town = `town`, Street = `street`; `building` is not a step. The sheet walks one level at a time (`/api/addresses/places`, read from Elasticsearch). A place with nothing known below it ends the walk. Typing still finds a full address. |
 | D-31 | Client info | A-8 applies: real values from `/customer/info` where they exist (C-6), empty where not. "Verified" never shows for a guest. |
 | D-32 | Wallet ships | **Replaced by A-17 for now.** Stage 5 does not wait for the wallet backend. Was: A-8 applies, real balance and real history where they exist, every other screen as designed with empty fields and "Soon available" on the action. |
 | D-32b | USD + SYP cards | Both cards ship as designed. The backend must follow the design (W-1). **For now A-17:** both cards show the mock balances. Was: the country-currency card shows the real balance, the other card is empty. |
@@ -656,7 +656,7 @@ a static map picture and a static QR picture.
 | S4-4 | Guest | A guest never sees the profile screens: the Profile tab and every new `/settings/*` screen send a guest to `/[lang]/login?next=<path>`. |
 | S4-5 | Wallet card on the profile | Shows the USD balance from `demoWallet.ts`, so it matches the wallet screen (A-17). Until Stage 5 the tap opens the old `/settings/wallet` page. |
 | S4-6 | "Unverified account" card | Hidden for a shopper whose phone is verified (only the size and business cards show). An exception to A-7, because its text would be false. |
-| S4-7 | Address sheets until D-30 | The Country sheet lists only the URL's country (as live). The place sheet lists the backend places (`GetProvinces`) with the design's search; a picked row fills province / city / town / street. |
+| S4-7 | Address sheets until D-30 | The Country sheet lists only the URL's country (as live). The place sheet lists the backend places (`GetProvinces`) with the design's search; a picked row fills province / city / town / street. **The place sheet part is replaced by D-30.** |
 | S4-8 | E-mail | A-8: the e-mail code sheet opens as designed, and "Verify" shows "Soon available". A changed e-mail is not saved until the backend has e-mail codes. Name and gender save as normal. |
 | S4-9 | Words of the new screens | The `[lang]` layout sends the dictionary of all new-UI keys with every page (as `/demo` does). Measured on 2026-11-04: 370 keys, Arabic 20 KB (7 KB gzip). It grows as other stages add keys. |
 

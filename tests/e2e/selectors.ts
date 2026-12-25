@@ -505,13 +505,10 @@ export const profile = {
     page.getByTestId("demo-address-place"),
   /** The picker itself. While it is open it covers the form's Save. */
   regionPicker: (page: Page): Locator => page.getByTestId("demo-place-sheet"),
-  /** A province row: pressing it searches for the places in it and leaves the
-   *  picker open. It never finishes the choice. */
-  provinceChoices: (page: Page): Locator =>
-    page.locator('[data-pw^="demo-place-"][data-kind="province"]'),
-  /** A place row: pressing it sets the region and closes the picker. */
-  regionChoices: (page: Page): Locator =>
-    page.locator('[data-pw^="demo-place-"][data-kind="place"]'),
+  /** The names of one level: 0 province, 1 district, 2 town, 3 street. Pressing
+   *  one opens the level below it, or closes the picker when there is none. */
+  placeLevelChoices: (page: Page, level: number): Locator =>
+    page.locator(`[data-kind="level"][data-level="${level}"]`),
 };
 
 /** The add-to-bag sheet on the product page (`ProductBuy.tsx`).

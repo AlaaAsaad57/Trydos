@@ -797,48 +797,52 @@ const openAddressForm = async (
   return { form, save: profile.checkoutSaveAddressButton(page) };
 };
 
-/** Pick a region: the first province offered, then the first place in it.
+/** The picker's levels, top first, as the design names them. */
+const PLACE_LEVELS = ["province", "district", "town", "street"];
+
+/** Pick a region: the first name offered on every level, from province down.
  *
- *  Fails when no province is offered, and quotes the backend. Answers `false`
- *  when no place is. Both lists come from the address search backend. */
-const chooseFirstRegion = async (page: Page): Promise<boolean> => {
-  // With no provinces in hand, the opening picker asks for them again, so the
-  // backend's own answer can be quoted.
-  let answer = "gave no answer while the picker was open";
+ *  A place can end before the street, when nothing is known below it: the
+ *  picker then closes by itself. When a level does not come, the failure
+ *  quotes our own address route, which reads Elasticsearch. */
+const chooseFirstRegion = async (page: Page): Promise<void> => {
+  let answer = "gave no answer";
   const listen = async (response: Response): Promise<void> => {
-    const url = new URL(response.url());
-    if (!url.searchParams.get("u")?.includes("get-provinces-by-iso")) return;
+    if (new URL(response.url()).pathname !== "/api/addresses/places") return;
     const body = await response.json().catch(() => null);
-    const rows = Array.isArray(body?.data) ? body.data.length : "no list of";
-    answer = `answered ${response.status()} with ${rows} provinces for "${url.searchParams.get("c")}"`;
+    answer = `answered ${response.status()} with ${body?.names?.length ?? "no list of"} names`;
   };
   page.on("response", listen);
   await profile.selectRegionButton(page).click();
 
-  const offered = (row: Locator): Promise<boolean> =>
-    row
-      .waitFor({ state: "visible", timeout: 20_000 })
-      .then(() => true)
-      .catch(() => false);
-
-  const province = profile.provinceChoices(page).first();
-  const hasProvince = await offered(province);
+  const picker = profile.regionPicker(page);
+  for (const [level, name] of PLACE_LEVELS.entries()) {
+    const choice = profile.placeLevelChoices(page, level).first();
+    let finished = false;
+    await expect
+      .poll(
+        async () => {
+          finished = level > 0 && (await picker.isHidden());
+          return finished || (await choice.isVisible());
+        },
+        {
+          message: `the region picker offered no ${name}`,
+          timeout: 20_000,
+        },
+      )
+      .toBe(true)
+      .catch((error) => {
+        // The message above was written before the route answered.
+        throw new Error(`the region picker offered no ${name}: the address route (Elasticsearch) ${answer}`, { cause: error });
+      });
+    if (finished) break;
+    await choice.click();
+  }
+  await expect(
+    picker,
+    "every level was picked and the region picker is still open, so the place never reached the form",
+  ).toBeHidden({ timeout: 20_000 });
   page.off("response", listen);
-  expect(
-    hasProvince,
-    `the region picker offered no province, so no address can be added: the address search backend ${answer}`,
-  ).toBe(true);
-  await province.click();
-
-  const place = profile.regionChoices(page).first();
-  if (!(await offered(place))) return false;
-  await place.click();
-
-  return await profile
-    .regionPicker(page)
-    .waitFor({ state: "hidden", timeout: 20_000 })
-    .then(() => true)
-    .catch(() => false);
 };
 
 /** Add an address, filling everything the form insists on.
@@ -849,17 +853,15 @@ const chooseFirstRegion = async (page: Page): Promise<boolean> => {
  *  The form's Save stays off until it has a **region**, the detail line, the
  *  title, and a contact name and phone. The region is the one that is not a
  *  text field: it comes from a picker.
- *
- *  Answers whether a region could be chosen, so a caller can tell "the form
- *  would not take it" from "the backend refused it". */
+ */
 export const addAddress = async (
   page: Page,
   options: { address: string; detail: string; recipient: string; phone: string },
-): Promise<boolean> => {
+): Promise<void> => {
   const { form, save } = await openAddressForm(page);
 
   // Region first: the picker covers the form's Save while it is open.
-  if (!(await chooseFirstRegion(page))) return false;
+  await chooseFirstRegion(page);
 
   await profile.addressTitleField(page).fill(options.address);
   await profile.addressDetailField(page).fill(options.detail);
@@ -908,7 +910,6 @@ export const addAddress = async (
     form,
     "the core backend stored the address and the form stayed open",
   ).toBeHidden({ timeout: 20_000 });
-  return true;
 };
 
 /** Remove every address carrying this text. Answers whether none is left.

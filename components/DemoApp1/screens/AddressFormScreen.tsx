@@ -72,9 +72,9 @@ const MapElement = dynamic(
  *  - The map is the live map (D-29). Open, a tap on it sets the latitude and
  *    the longitude, inside the country's border; its own marker is the pin.
  *  - The country is the page's country only (S4-7): its sheet lists it alone.
- *  - The place sheet lists the backend's provinces; a tap on one, or two
- *    letters typed, searches the live address index, as the old picker does.
- *    A picked row fills province / city / town / street and centres the map.
+ *  - The place sheet walks the live places level by level; two letters typed
+ *    find a full address instead. The picked place fills province / city /
+ *    town / street and centres the map.
  *  - The contact name and phone of a new address are the shopper's (D-29).
  *  - "Add & save" sends it with services/order (`address_saved` /
  *    `address_save_failed` fire there), then goes back to the list.
@@ -129,9 +129,9 @@ function useCountryBorder(iso: string, language: string, shown: boolean) {
   useEffect(() => {
     let gone = false;
     fetchData({
-      url: `/api/addresses/CountryBoundaryByIso/${iso.toUpperCase()}`,
+      url: "/api/addresses/border",
       reqTitle: REQUESTS_DATA.COUNTRY_MAP_BORDERS,
-      server: "elastic",
+      server: "local",
       method: "GET",
       noMessage: true,
     })
@@ -623,7 +623,6 @@ export function useAddressForm({
         open={sheet === "place"}
         iso={countryIso}
         countryName={countryName}
-        picked={picked}
         onPick={(place) => {
           const lat = Number(place.coordinates?.[0]?.lat);
           const lng = Number(place.coordinates?.[0]?.lon);
@@ -729,26 +728,30 @@ function CountrySheet({
   );
 }
 
+/** How many grey rows stand in for a list that is still on its way. */
+const SKELETON_ROWS = 6;
+
 /**
- * `Home Page – 97`: the sheet from y 451. The line under the title shows the
- * country and the place picked so far (or the levels still to come, in
- * `#D3D3D3`).
+ * `Home Page – 97`: the sheet from y 451 that walks down province, district,
+ * town and street. The line under the title shows where the walk is: the
+ * country and the names picked so far Regular, the level being picked Medium,
+ * the levels still to come `#D3D3D3`. Tapping a name already picked walks back
+ * to that level.
  *
- * "Select" on baseline 505, the levels on 541, the line (18 tall) at y 551,
+ * "Select" on baseline 505, the levels on 541, the walk (18 tall) at y 551,
  * the 406 x 42 search box at y 581, and the list from y 631: 406 x 50 rows,
  * 4 apart, the name from x 24.
  *
- * The list is the live one (S4-7), as in checkout's picker: with nothing
- * typed it lists the backend's provinces (GetProvinces); a tap on one, or two
- * letters typed, searches the live address index. A row of the answer is a
- * whole place, and tapping it picks it.
+ * Our server answers one level at a time. It also says when the walk is over:
+ * after the street, or earlier at a place with nothing known below it. Two
+ * letters typed search full addresses in the whole country, and tapping one
+ * picks it.
  */
 function PlaceSheet({
   z,
   open,
   iso,
   countryName,
-  picked,
   onPick,
   onClose,
 }: {
@@ -756,57 +759,90 @@ function PlaceSheet({
   open: boolean;
   iso: string;
   countryName: string;
-  picked: string[];
   onPick: (place: PlaceRow) => void;
   onClose: () => void;
 }) {
   const { t } = useDemoNav();
-  const provinces = useAppStore((s) => s.provinces) as string[] | null;
+  const [walk, setWalk] = useState<string[]>([]);
+  /** The names of the level being picked; null while they are on their way. */
+  const [names, setNames] = useState<string[] | null>(null);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<PlaceRow[] | null>(null);
   const [searching, setSearching] = useState(false);
   const searchInput = useRef<HTMLInputElement>(null);
-  /** Counts the searches, so an older answer is dropped. */
-  const asked = useRef(0);
+  /** Count the reads of each kind, so an older answer is dropped. */
+  const askedLevel = useRef(0);
+  const askedText = useRef(0);
+  const level = Math.min(walk.length, LEVELS.length - 1);
 
-  // Every opening starts from the provinces.
-  const [wasOpen, setWasOpen] = useState(false);
-  if (open !== wasOpen) {
-    setWasOpen(open);
-    if (open) {
-      setQuery("");
-      setResults(null);
-    }
-  }
+  /** Reads the level below `next`. If it cannot be read, the sheet goes back to the list it had. */
+  const walkTo = (next: string[]) => {
+    const mine = ++askedLevel.current;
+    const before = { walk, names };
+    setWalk(next);
+    setNames(null);
+    const picked = next.map((name) => `in=${encodeURIComponent(name)}`).join("&");
+    fetchData({
+      url: `/api/addresses/places${picked && `?${picked}`}`,
+      method: "GET",
+      server: "local",
+      reqTitle: REQUESTS_DATA.GET_PROVINCES,
+    })
+      .then((res: any) => {
+        if (!res?.success) throw new Error(res?.message);
+        if (mine !== askedLevel.current) return;
+        if (res.place) onPick(res.place);
+        else setNames(res.names);
+      })
+      .catch((error) => {
+        LogError({ error, scenario: "AddressFormScreen place level", level: next.length });
+        if (mine !== askedLevel.current) return;
+        setWalk(before.walk);
+        setNames(before.names ?? []);
+      });
+  };
 
-  // The provinces come with the address list; read them if they are not here.
+  // Every opening starts from the provinces. A late answer never reaches a closed sheet.
   useEffect(() => {
-    if (open && !provinces?.length) void order.GetProvinces();
+    if (!open) return;
+    onType("");
+    walkTo([]);
+    return () => {
+      askedLevel.current++;
+      askedText.current++;
+    };
   }, [open]);
 
-  const search = (text: string) => {
-    const mine = ++asked.current;
+  const onType = (text: string) => {
+    setQuery(text);
+    const mine = ++askedText.current;
+    const typed = text.trim();
+    if (typed.length < 2) return setResults(null);
     fetchData({
-      url: `/api/addresses/get-address-by-text`,
+      url: "/api/addresses/search",
       method: "POST",
-      body: JSON.stringify({ query: text }),
-      server: "elastic",
+      body: JSON.stringify({ query: typed }),
+      server: "local",
       reqTitle: REQUESTS_DATA.GET_ADDRESS_BY_TEXT,
     })
       .then((res: any) => {
         if (!res?.success) throw new Error(res?.message);
-        if (mine === asked.current) setResults(res.results || []);
+        if (mine === askedText.current) setResults(res.results);
       })
       .catch((error) => {
-        LogError({ error, scenario: "AddressFormScreen place search", search_text: text });
+        LogError({ error, scenario: "AddressFormScreen place search", search_text: typed });
       });
   };
 
-  const onType = (text: string) => {
-    setQuery(text);
-    if (text.trim().length >= 2) search(text.trim());
-    else setResults(null);
-  };
+  const rows = results
+    ? results.map((place) => ({
+        label: <PlaceParts parts={partsOf(place)} />,
+        onClick: () => onPick(place),
+      }))
+    : names?.map((name) => ({
+        label: <bdi>{name}</bdi>,
+        onClick: () => walkTo([...walk, name]),
+      }));
 
   return (
     <Sheet open={open} onClose={onClose} y={451} z={z} testId="demo-place-sheet">
@@ -851,8 +887,8 @@ function PlaceSheet({
         >
           <span className="font-normal">{countryName}</span>
           {LEVELS.map((l, i) => {
-            const name = picked[i];
-            const current = i === picked.length;
+            const name = walk[i];
+            const current = i === level && !name;
             return (
               <span
                 key={l}
@@ -860,7 +896,21 @@ function PlaceSheet({
                 style={{ color: name || current ? C.ink : C.placeholder }}
               >
                 {" | "}
-                {name ? <bdi>{name}</bdi> : t(l)}
+                {name ? (
+                  <button
+                    type="button"
+                    data-pw={`demo-place-back-${i}`}
+                    className="cursor-pointer"
+                    onClick={() => {
+                      onType("");
+                      walkTo(walk.slice(0, i));
+                    }}
+                  >
+                    <bdi>{name}</bdi>
+                  </button>
+                ) : (
+                  t(l)
+                )}
               </span>
             );
           })}
@@ -909,31 +959,42 @@ function PlaceSheet({
       >
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
-            key={results ? "places" : "provinces"}
+            key={results ? "places" : walk.join("/")}
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2 }}
             className="flex flex-col"
           >
-            {(results
-              ? results.map((place) => ({
-                  label: <PlaceParts parts={partsOf(place)} />,
-                  onClick: () => onPick(place),
-                }))
-              : (provinces ?? []).map((province) => ({
-                  label: province,
-                  onClick: () => {
-                    setQuery(province);
-                    search(province);
-                  },
-                }))
-            ).map((row, i) => (
+            {!rows &&
+              Array.from({ length: SKELETON_ROWS }, (_, i) => (
+                <div
+                  key={i}
+                  aria-hidden
+                  data-pw="demo-place-skeleton"
+                  className="shrink-0 animate-pulse motion-reduce:animate-none"
+                  style={{
+                    marginTop: i === 0 ? 0 : 4,
+                    marginInlineStart: 12,
+                    width: fill(12),
+                    height: 50,
+                    borderRadius: 12,
+                    background: C.card,
+                  }}
+                />
+              ))}
+            {rows?.length === 0 && (
+              <Txt center mt={16} size={14} color={C.placeholder}>
+                {translateFunction("No Results Found")}
+              </Txt>
+            )}
+            {rows?.map((row, i) => (
               <motion.button
                 key={i}
                 type="button"
                 data-pw={`demo-place-${i}`}
-                data-kind={results ? "place" : "province"}
+                data-kind={results ? "place" : "level"}
+                data-level={results ? undefined : walk.length}
                 whileTap={{ scale: 0.98 }}
                 onClick={row.onClick}
                 className="flex items-center shrink-0 cursor-pointer text-start"

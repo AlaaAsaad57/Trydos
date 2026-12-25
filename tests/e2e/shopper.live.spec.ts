@@ -459,12 +459,7 @@ test("BUY-01 a shopper buys something with cash on delivery and then cancels it"
 
       // The account has none — normally because another case removed the last
       // one. Add one the way a shopper does, from this same screen.
-      const saved = await addAddress(page, PROBE_ADDRESS);
-      expect(
-        saved,
-        "the account had no delivery address and the add-address form could not " +
-          "be completed, so the checkout can never go on",
-      ).toBe(true);
+      await addAddress(page, PROBE_ADDRESS);
 
       await expect(
         checkout.chosenAddress(page).first(),

@@ -1021,17 +1021,13 @@ test("PROF-07 an address the shopper adds is listed, and can be removed", async 
 
     const before = await addressCount(page);
 
-    const offered = await addAddress(page, {
+    await addAddress(page, {
       address: PROBE_ADDRESS_TITLE,
       detail: PROBE_ADDRESS_DETAIL,
       recipient: PROBE_NAME,
       phone: PROBE_CONTACT_PHONE,
     });
     created = true;
-    expect(
-      offered,
-      "the address form never offered a region, so it could not have saved anything",
-    ).toBe(true);
 
     await gotoAddresses(page);
     expect(
