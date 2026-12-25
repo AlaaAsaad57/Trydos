@@ -66,8 +66,8 @@ describe("preparing a picture for a slot (getConfiguredImage)", () => {
         height: 194,
         width: 300,
       }),
-      "a slot with a width should ask for both sides with c_lpad",
-    ).toContain("h_194,w_300,c_lpad,b_auto");
+      "a slot with two sides can get bars, so it should ask for the blurred background",
+    ).toContain("h_194,w_300,c_lpad,b_blur");
   });
 
   it("pads to a fixed width when the slot asks to be padded", () => {

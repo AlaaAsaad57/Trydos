@@ -113,11 +113,14 @@ export const _isStoreLastJson = () => {
 
 export const getConfiguredImage = ({ src, width, height, q, c_pad }: any) => {
   // c_lpad: the media server keeps the box shape but never upscales.
+  // Two sides can leave bars, filled with a blurred copy of the photo. One side
+  // never does, so it keeps b_auto and the copies already saved under it.
+  const bars = width ? "b_blur" : "b_auto";
   if (typeof src === "string") {
     return replaceOldMediaHost(src).replace(
       "/upload",
       `/upload/h_${height}${width ? `,w_${width}` : ""},${
-        c_pad ? "w_800,c_lpad" : "c_lpad,b_auto"
+        c_pad ? "w_800,c_lpad" : `c_lpad,${bars}`
       }/f_auto/q_auto:good/fl_lossy/so_0`,
     );
   }
@@ -128,7 +131,7 @@ export const getConfiguredImage = ({ src, width, height, q, c_pad }: any) => {
     return replaceOldMediaHost(src.file_path).replace(
       "/upload",
       `/upload/h_${height}${width ? `,w_${width}` : ""},${
-        c_pad ? "w_800,c_lpad" : "c_lpad,b_auto"
+        c_pad ? "w_800,c_lpad" : `c_lpad,${bars}`
       }/f_auto/q_auto:good/fl_lossy/so_0`,
     );
   }

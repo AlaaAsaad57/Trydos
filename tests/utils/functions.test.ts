@@ -492,8 +492,11 @@ describe("getConfiguredImage", () => {
 
   it("includes the width when one is given", async () => {
     const { getConfiguredImage } = await loadFunctions();
-    expect(getConfiguredImage({ src: CLOUD, height: 100, width: 200 })).toContain(
-      "/upload/h_100,w_200,c_lpad,b_auto/",
+    expect(
+      getConfiguredImage({ src: CLOUD, height: 100, width: 200 }),
+      "a slot with two sides can get bars, so it should ask for the blurred background",
+    ).toContain(
+      "/upload/h_100,w_200,c_lpad,b_blur/",
     );
   });
 
@@ -516,6 +519,18 @@ describe("getConfiguredImage", () => {
     ).toBe(
       "https://media_server.example/upload/h_100,c_lpad,b_auto/f_auto/q_auto:good/fl_lossy/so_0/v1/b.jpg",
     );
+  });
+
+  it("asks for the blurred background for an object source too", async () => {
+    const { getConfiguredImage } = await loadFunctions();
+    expect(
+      getConfiguredImage({
+        src: { file_path: "https://media_server.example/upload/v1/b.jpg" },
+        height: 100,
+        width: 200,
+      }),
+      "an upload record with two sides did not ask for the blurred background",
+    ).toContain("/upload/h_100,w_200,c_lpad,b_blur/");
   });
 
   it("includes the width and the padded form for an object source too", async () => {

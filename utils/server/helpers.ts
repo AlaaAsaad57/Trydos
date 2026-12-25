@@ -22,10 +22,12 @@ export const getConfiguredImage = ({
   }
   // c_lpad, not c_pad: the media server keeps the box shape but never makes a
   // small photo bigger, so the file holds no made-up pixels.
+  // Two sides can leave bars, filled with a blurred copy of the photo. One side
+  // never does, so it keeps b_auto and the copies already saved under it.
   return replaceOldMediaHost(path).replace(
     "/upload",
     `/upload/h_${height}${width ? `,w_${width}` : ""},${
-      c_pad ? "w_800,c_lpad" : "c_lpad,b_auto"
+      c_pad ? "w_800,c_lpad" : `c_lpad,${width ? "b_blur" : "b_auto"}`
     }/f_auto/q_${q}/fl_lossy/so_0`,
   );
 };

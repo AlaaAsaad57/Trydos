@@ -71,6 +71,6 @@ describe("the colour dots on a product card", () => {
     expect(
       sizeGroups,
       "the colour dot URL carries two size groups, so the media server does two resizes and sends the wrong size",
-    ).toBe("h_50,w_50,c_lpad,b_auto/f_auto/q_auto:good/fl_lossy/so_0");
+    ).toBe("h_50,w_50,c_lpad,b_blur/f_auto/q_auto:good/fl_lossy/so_0");
   });
 });
