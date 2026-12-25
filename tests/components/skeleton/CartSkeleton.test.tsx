@@ -29,6 +29,6 @@ describe("the bag loader", () => {
     ).toBeNull();
     await userEvent.click(document.querySelector('[data-pw="CartBackIcon"]') as HTMLElement);
     expect(enableCart, "pressing back should close the bag").toHaveBeenCalledWith(false);
-    expect(document.documentElement.style.overflow, "pressing back should let the page scroll again").toBe("initial");
+    expect(document.documentElement.style.overflowY, "pressing back should let the page scroll again").toBe("initial");
   });
 });

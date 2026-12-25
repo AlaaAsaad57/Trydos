@@ -826,6 +826,10 @@ describe("RoundPrice — the charged rule and the display rule", () => {
     // The files are read as text: loading a TypeScript parser here would add
     // seconds to a suite that gates every pull request.
     const CHARGED_SCREENS = [
+      "components/DemoApp1/orderView.ts",
+      "components/DemoApp1/useBagData.ts",
+      "components/DemoApp1/screens/AppOrderDone.tsx",
+      "components/DemoApp1/screens/OrderFormSheets.tsx",
       "components/Cart/index.tsx",
       "components/Cart/couponElement.tsx",
       "components/Cart/OrderButton.tsx",
@@ -834,16 +838,11 @@ describe("RoundPrice — the charged rule and the display rule", () => {
       "components/Cart/PlaceOrderButtons.tsx",
       "components/Cart/PlaceOrderWidget.tsx",
       "components/products/ProductCartHeader.tsx",
-      "components/setting/orders/OrderDetailsWrapper.tsx",
       "components/setting/orders/OrderInvoice.tsx",
-      "components/setting/orders/CancelOrderWrapper.tsx",
-      "components/setting/orders/CancelOrderItemWrapper.tsx",
-      "components/setting/orders/ReturnOrderItemWrapper.tsx",
-      "components/setting/orders/confirmations/OrderItemReturnConfirmationWindow.tsx",
-      "components/settings/cards/OrderInvoiceCard.tsx",
-      "components/Orders/ChangeOrderItem.tsx",
     ];
     const DISPLAY_SCREENS = [
+      "components/DemoApp1/listingData.ts",
+      "components/DemoApp1/screens/ListingFilters.tsx",
       "components/Cart/AddToCart/Card.tsx",
       "components/Cart/AddToCart/PricesRow.tsx",
       "components/Cart/AddToCart/CartContentOfProduct.tsx",

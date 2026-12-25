@@ -44,7 +44,7 @@ describe("Homepage store reducer actions", () => {
 
 describe("Homepage store — flags and screens", () => {
   afterEach(() => {
-    document.documentElement.style.overflow = "";
+    document.documentElement.style.overflowY = "";
   });
 
   it.each([
@@ -60,11 +60,11 @@ describe("Homepage store — flags and screens", () => {
   });
 
   it("setIsNavigating unlocks the page scroll when navigation ends", () => {
-    document.documentElement.style.overflow = "hidden";
+    document.documentElement.style.overflowY = "hidden";
     useAppStore.getState().setIsNavigating(true);
-    expect(document.documentElement.style.overflow, "the scroll was unlocked while navigating").toBe("hidden");
+    expect(document.documentElement.style.overflowY, "the scroll was unlocked while navigating").toBe("hidden");
     useAppStore.getState().setIsNavigating(false);
-    expect(document.documentElement.style.overflow, "the scroll stayed locked after navigating").toBe("initial");
+    expect(document.documentElement.style.overflowY, "the scroll stayed locked after navigating").toBe("initial");
     expect(useAppStore.getState().isNavigating, "the navigating flag is wrong").toBe(false);
   });
 
@@ -73,11 +73,11 @@ describe("Homepage store — flags and screens", () => {
     document.documentElement.scrollTo = scrollTo as any;
     useAppStore.setState({ showMessage: true } as any);
     useAppStore.getState().setLoginOpen(true);
-    expect(document.documentElement.style.overflow, "the page was not locked behind the login").toBe("hidden");
+    expect(document.documentElement.style.overflowY, "the page was not locked behind the login").toBe("hidden");
     expect(useAppStore.getState().showMessage, "the message stayed open with the login").toBe(false);
     useAppStore.getState().setLoginOpen(false);
     expect(scrollTo, "the page did not go back to the top").toHaveBeenCalledWith({ top: 0 });
-    expect(document.documentElement.style.overflow, "the page stayed locked after the login closed").toBe("initial");
+    expect(document.documentElement.style.overflowY, "the page stayed locked after the login closed").toBe("initial");
   });
 
   it("setLoginLayerOpen sets and clears the flag", () => {

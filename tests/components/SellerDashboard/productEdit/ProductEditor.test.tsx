@@ -302,7 +302,10 @@ describe("ProductEditor — loading and shop info", () => {
   it("shows the skeleton while shop info is not settled", async () => {
     const { container } = await renderEditor({ shop: null });
     expect(screen.queryByTestId("section-core"), "the form rendered before shop info settled").toBeNull();
-    expect(container.innerHTML, "no skeleton was shown while waiting for shop info").toContain("animate-pulse");
+    expect(
+      container.querySelector('[data-pw="dash-skeleton-form"]'),
+      "no skeleton was shown while waiting for shop info",
+    ).not.toBeNull();
   });
 
   it("says a missing READ_SHOP_INFO blocks opening a product", async () => {

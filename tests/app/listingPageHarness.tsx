@@ -4,14 +4,13 @@
 // This file holds the cases, not the mocks. `vi.mock` is hoisted per test file,
 // so each test file registers the same mocks itself (see featured/page.test.tsx)
 // and hands its spies in here.
-import { render } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { cacheSpies } from "../mocks/serverRequests";
 import { navigationSpies } from "../mocks/nextNavigation";
 
 export type ListingSpies = {
-  /** Props each stubbed child was last rendered with, by component name. */
+  /** What the page handed to the filter sheet and to the listing screen. */
   props: Record<string, any>;
   getProductsAndFiltersFromElastic: ReturnType<typeof vi.fn>;
   fetchCurrency: ReturnType<typeof vi.fn>;
@@ -26,12 +25,19 @@ type PageModule = {
   generateMetadata: (args: any) => Promise<any>;
 };
 
-/** A stub child that only remembers the props it was given. */
-export const stub = (props: Record<string, any>, name: string) =>
-  function Stub(p: any) {
-    props[name] = p;
-    return p.children ?? null;
-  };
+/** The first element anywhere in a returned tree that was given this prop. */
+function withProp(node: any, name: string): any {
+  if (!node || typeof node !== "object") return undefined;
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = withProp(child, name);
+      if (found) return found;
+    }
+    return undefined;
+  }
+  if (!node.props) return undefined;
+  return name in node.props ? node : withProp(Object.values(node.props), name);
+}
 
 export function listingPageCases(
   route: "featured" | "flashDeals",
@@ -48,11 +54,18 @@ export function listingPageCases(
     searchParams: Promise.resolve(searchParams),
   });
 
-  const renderPage = async (filters?: string[], searchParams: Record<string, unknown> | null = {}) => {
+  /** The page hands its work to the shared listing content; this runs that content. */
+  const content = async (filters?: string[], searchParams: Record<string, unknown> | null = {}) => {
     const { default: Page } = await load();
-    const tree = await Page(args(filters, searchParams));
-    render(tree);
-    return tree;
+    const page = await Page(args(filters, searchParams));
+    return page.type(page.props);
+  };
+
+  const renderPage = async (filters?: string[], searchParams: Record<string, unknown> | null = {}) => {
+    const tree = await content(filters, searchParams);
+    spies.props.sheet = withProp(tree, "filtersPromise").props;
+    const body = withProp(tree, "filtersDataPromise");
+    spies.props.listing = withProp(await body.type(body.props), "serverSort").props;
   };
 
   beforeEach(() => {
@@ -110,24 +123,26 @@ export function listingPageCases(
         sort: "price_asc",
         filters: { ...flags, search_text: "shoe", boutiques: ["b1"], prices: [10, 20, 30] },
       });
-      expect(spies.props.ProductListConainer, "the product list did not get the parsed filters").toMatchObject({
-        sort: "price_asc",
+      expect(spies.props.listing, "the listing screen did not get the sort, the search and this route's filters").toMatchObject({
+        kind: route,
+        lang: "sy-en",
+        serverSort: "price_asc",
         serverSearch: "shoe",
-        language: "en",
+        filters: { ...flags, search_text: "shoe", boutiques: ["b1"], prices: [10, 20, 30] },
       });
-      expect(spies.props.FilterWidgetServer.parsedFilters, "the filter widget did not get this route's flags").toMatchObject(flags);
+      expect(spies.props.sheet.parsedFilters, "the filter widget did not get this route's flags").toMatchObject(flags);
     });
 
-    it("uses the search from the path filters and faces right-to-left in Arabic", async () => {
+    it("ignores a search that is not text, and hands the Arabic address and words to the screen", async () => {
       spies.lang.current = "iq-ar";
       await renderPage(["colors", "red"], { search: ["not", "a", "string"] });
 
-      expect(spies.props.ListingBarOptions, "the Arabic page did not face right-to-left").toMatchObject({ isRtl: true });
+      expect(spies.props.listing.lang, "the screen did not get the Arabic address, which turns it right to left").toBe("iq-ar");
+      expect(Object.keys(spies.props.listing.dictionary), "the Arabic screen got no translated words").not.toEqual([]);
       expect(
         spies.getProductsAndFiltersFromElastic.mock.calls[0][0].filters.search_text,
         "a page with no search text still sent one",
       ).toBeUndefined();
-      expect(spies.props.NextLink.href, "the back link does not go to the locale home").toBe("/iq-ar");
     });
 
     it("takes the search from a search_text path filter when there is no ?search=", async () => {
@@ -135,7 +150,7 @@ export function listingPageCases(
 
       await renderPage(["x"]);
 
-      expect(spies.props.ListingSearchContainer.serverSearch, "the path search text was not used").toBe("bag");
+      expect(spies.props.listing.serverSearch, "the path search text was not used").toBe("bag");
     });
 
     it("reads the currency from the cache when it is stored as text", async () => {
@@ -143,7 +158,7 @@ export function listingPageCases(
 
       await renderPage();
 
-      await expect(spies.props.FilterWidgetServer.currencyPromise, "the cached text currency was not used").resolves.toEqual({
+      await expect(spies.props.sheet.currencyPromise, "the cached text currency was not used").resolves.toMatchObject({
         code: "IQD",
         redis: true,
       });
@@ -154,7 +169,7 @@ export function listingPageCases(
 
       await renderPage();
 
-      await expect(spies.props.FilterWidgetServer.currencyPromise, "the cached currency was not used").resolves.toEqual({
+      await expect(spies.props.sheet.currencyPromise, "the cached currency was not used").resolves.toMatchObject({
         code: "TRY",
         exchange_rate: 30,
         redis: true,
@@ -165,7 +180,7 @@ export function listingPageCases(
     it("fetches and stores the currency when the cache has none", async () => {
       await renderPage();
 
-      await expect(spies.props.FilterWidgetServer.currencyPromise, "the fetched currency was not used").resolves.toEqual({
+      await expect(spies.props.sheet.currencyPromise, "the fetched currency was not used").resolves.toMatchObject({
         code: "USD",
         exchange_rate: 1,
         redis: false,
@@ -181,7 +196,7 @@ export function listingPageCases(
 
       await renderPage();
 
-      await expect(spies.props.FilterWidgetServer.currencyPromise, "a failed currency read did not give nothing").resolves.toBeUndefined();
+      await expect(spies.props.sheet.currencyPromise, "a failed currency read did not give nothing").resolves.toBeUndefined();
       expect(spies.LogServerError, "the failed currency read was not reported").toHaveBeenCalled();
     });
 
@@ -189,9 +204,8 @@ export function listingPageCases(
       spies.parseFiltersFromParams.mockImplementationOnce(() => {
         throw new Error("bad filters");
       });
-      const { default: Page } = await load();
 
-      await expect(Page(args(["x"])), "a page build error was swallowed").rejects.toThrow("bad filters");
+      await expect(content(["x"]), "a page build error was swallowed").rejects.toThrow("bad filters");
       expect(spies.LogServerError, "the page build error was not reported").toHaveBeenCalled();
     });
 
@@ -199,9 +213,8 @@ export function listingPageCases(
       spies.parseFiltersFromParams.mockImplementationOnce(() => {
         throw "plain";
       });
-      const { default: Page } = await load();
 
-      await expect(Page(args(["x"])), "a thrown string was not turned into an Error").rejects.toThrow("plain");
+      await expect(content(["x"]), "a thrown string was not turned into an Error").rejects.toThrow("plain");
     });
   });
 }

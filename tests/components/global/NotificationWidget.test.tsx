@@ -58,9 +58,8 @@ function takePushSupportAway() {
   delete (globalThis as any).PushManager;
 }
 
-/** The white card itself — the element that has to carry the direction. */
-const promptCard = async () =>
-  (await screen.findByRole("dialog")).firstElementChild;
+/** The prompt itself — the element that has to carry the direction. */
+const promptCard = () => screen.findByRole("dialog");
 
 describe("the notification permission prompt and right-to-left languages", () => {
   beforeEach(() => {

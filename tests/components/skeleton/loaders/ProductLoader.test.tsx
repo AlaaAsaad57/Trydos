@@ -32,9 +32,9 @@ describe("the product page loader", () => {
       "the product name is missing",
     ).toBe("Red Shoe");
     expect(
-      container.querySelector(".product-info-section")?.className,
-      "an English page should pad the info from the left",
-    ).toContain("pl-[10px]");
+      container.querySelector('[data-pw="productName_skeleton"]')?.closest("[dir]")?.getAttribute("dir"),
+      "an English page should read left to right",
+    ).toBe("ltr");
   });
 
   it("draws the brand logo from the same address as the product page, so it does not load twice", async () => {
@@ -67,9 +67,9 @@ describe("the product page loader", () => {
       "a product with no photo must not show a broken image",
     ).toBeNull();
     expect(
-      container.querySelector('[data-pw="productName_skeleton"]')?.className,
-      "the name should be marked RTL in Arabic",
-    ).toContain("dir-rtl");
+      container.querySelector('[data-pw="productName_skeleton"]')?.closest("[dir]")?.getAttribute("dir"),
+      "the name should read right to left in Arabic",
+    ).toBe("rtl");
   });
 
   // A tap can draw this loader while the page is still coming. If it carried

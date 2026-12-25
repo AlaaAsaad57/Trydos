@@ -19,7 +19,7 @@ const COLORS = [
 describe("AddToCartButton", () => {
   beforeEach(() => {
     isRedeemed.mockReset();
-    document.documentElement.style.overflow = "";
+    document.documentElement.style.overflowY = "";
   });
 
   it("opens the cart sheet for the product and locks the page", async () => {
@@ -36,7 +36,7 @@ describe("AddToCartButton", () => {
       selected.sync_color_images.map((c: any) => c.color_name).sort(),
       "the colours were lost on the way to the sheet",
     ).toEqual(["Blue", "Green", "Red"]);
-    expect(document.documentElement.style.overflow, "the page was not locked").toBe("hidden");
+    expect(document.documentElement.style.overflowY, "the page was not locked").toBe("hidden");
   });
 
   it("offers the redeem price for a luck product not yet redeemed, and not after", async () => {

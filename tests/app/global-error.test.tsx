@@ -3,12 +3,12 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const spies = vi.hoisted(() => ({ LogError: vi.fn(), UserID: vi.fn(() => 42), lastEventId: vi.fn(() => "evt-1") }));
+const spies = vi.hoisted(() => ({ LogError: vi.fn(), UserID: vi.fn(() => 42), captureException: vi.fn((_error: unknown) => "evt-1") }));
 
 vi.mock("@sentry/nextjs", async () => {
   const { makeSentryMock } = await import("../mocks/sentry");
   const mock = makeSentryMock();
-  return { ...mock, lastEventId: () => spies.lastEventId() };
+  return { ...mock, captureException: spies.captureException };
 });
 vi.mock("components/Home/Logo", () => ({ default: () => <div data-testid="logo" /> }));
 vi.mock("components/global/ErrorIllustrations", () => ({
@@ -68,7 +68,7 @@ describe("the app-wide error boundary", () => {
     render(<GlobalError error={new Error("boom")} retry={() => {}} />);
 
     expect(screen.getByText("Oops! Something went wrong"), "the general error title is missing").toBeInTheDocument();
-    expect(screen.getByText(/evt-1/), "the Sentry event id is not shown").toBeInTheDocument();
+    expect(await screen.findByText(/evt-1/), "the Sentry event id is not shown").toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /Try Again/ }));
     expect(reload, "Try Again did not reload the page").toHaveBeenCalled();
@@ -76,11 +76,12 @@ describe("the app-wide error boundary", () => {
     expect(hrefSet, "Go Home did not go to the root").toBe("/");
   });
 
-  it("shows a dash when Sentry has no event id", () => {
-    spies.lastEventId.mockReturnValueOnce(undefined as any);
+  it("shows a dash when Sentry has no event id", async () => {
+    spies.captureException.mockReturnValueOnce(undefined as any);
 
     render(<GlobalError error={new Error("boom")} retry={() => {}} />);
 
+    await waitFor(() => expect(spies.captureException, "the error was not sent to Sentry").toHaveBeenCalled());
     expect(screen.getByText(/Error ID:/).textContent, "no dash was shown without an event id").toContain("—");
   });
 

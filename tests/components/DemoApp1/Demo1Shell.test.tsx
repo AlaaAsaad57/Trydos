@@ -1,7 +1,11 @@
 import React, { useContext } from "react";
-import { MotionConfigContext } from "framer-motion";
+import { MotionConfigContext, motionValue } from "framer-motion";
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
+import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { proxyRoute } from "../../msw/handlers";
+import { server } from "../../msw/server";
 
 // The URL the fake router reports. A test changes it and re-renders, which is
 // what Next does when a navigation lands or the browser goes back.
@@ -45,7 +49,10 @@ vi.mock("embla-carousel-react", async (importOriginal) => {
   return { default: useNotedSlider };
 });
 
+import { useAppStore } from "store";
 import Demo1Shell from "components/DemoApp1/Demo1Shell";
+import { NavCtx, type DemoNav } from "components/DemoApp1/screenNav";
+import DeliveryMethodSheet from "components/DemoApp1/screens/DeliveryMethodSheet";
 import { Sheet } from "components/DemoApp1/ui";
 import {
   TAB_BAR,
@@ -644,9 +651,9 @@ describe("Demo1Shell — a store's page (XD `Home Page – 47`)", () => {
     // showed 0.5 px right of and under the file. The box sits on whole pixels,
     // and a transform (never snapped) moves it the last 0.5 px.
     expect(
-      back!.style.padding,
+      [back!.style.paddingTop, back!.style.paddingInlineStart],
       "the back mark's box is placed at a half pixel, so the browser draws it 0.5 px off",
-    ).toBe("14px 0px 0px 14px");
+    ).toEqual(["14px", "14px"]);
     expect(
       back!.querySelector("img")?.style.transform,
       "the back mark is not moved the last 0.5 px to the file's (14.5, 64.5)",
@@ -683,12 +690,12 @@ describe("Demo1Shell — a store's page (XD `Home Page – 47`)", () => {
         "the field did not take the focus in the tap (iOS then shows no keyboard)",
       ).toBe(input);
       expect(
-        [field!.style.left, field!.style.right],
+        [field!.style.insetInlineStart, field!.style.insetInlineEnd],
         "the open search field does not fill the top bar, 10 px from each edge",
       ).toEqual(["10px", "10px"]);
       const back = container.querySelector<HTMLElement>('[data-pw="demo-listing-back"]');
       expect(back!.style.opacity, "the back mark still shows under the open search field").toBe("0");
-      expect(back!.hasAttribute("inert"), "the hidden back mark can still be tapped or reached with the keys").toBe(true);
+      expect(back!.closest("[inert]") !== null, "the hidden back mark can still be tapped or reached with the keys").toBe(true);
       expect(
         container.querySelector<HTMLElement>("header h1")?.style.opacity,
         "the store's logo still shows under the open search field",
@@ -703,13 +710,12 @@ describe("Demo1Shell — a store's page (XD `Home Page – 47`)", () => {
       expect(router.push, "a tap on the search mark moved the URL").not.toHaveBeenCalled();
     });
 
-    it("closes on a scroll of the page, and the header is as it was", () => {
+    it("with no words, closes on a scroll of the page, and the header is as it was", () => {
       vi.useFakeTimers();
       try {
         const { container } = openOn("store/zara");
         const { mark, field, input, sort } = parts(container);
         fireEvent.click(mark!);
-        fireEvent.change(input!, { target: { value: "shirt" } });
 
         // While the keyboard comes up, a page move (iOS) does not close it.
         scrollY = 60;
@@ -730,13 +736,31 @@ describe("Demo1Shell — a store's page (XD `Home Page – 47`)", () => {
         scrollY = 160;
         fireEvent.scroll(window);
         expect(field!.dataset.open, "a 100 px scroll of the page did not close the field").toBeUndefined();
-        expect(input!.value, "the words stayed in the field after it closed").toBe("");
         expect(
           document.activeElement,
           "the field kept the focus after the scroll closed it (the keyboard stays up)",
         ).not.toBe(input);
         expect(sort!.style.opacity, "the sort mark did not come back after the field closed").toBe("1");
         expect(sort!.closest("[inert]"), "the sort mark cannot be reached after the field closed").toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("with words, stays open on a scroll, so the shopper keeps what they typed (S7b-9)", () => {
+      vi.useFakeTimers();
+      try {
+        const { container } = openOn("store/zara");
+        const { mark, field, input } = parts(container);
+        fireEvent.click(mark!);
+        fireEvent.change(input!, { target: { value: "shirt" } });
+        act(() => {
+          vi.advanceTimersByTime(500);
+        });
+        scrollY = 160;
+        fireEvent.scroll(window);
+        expect(field!.dataset.open, "a scroll closed the field although it holds words").toBe("true");
+        expect(input!.value, "a scroll cleared the words").toBe("shirt");
       } finally {
         vi.useRealTimers();
       }
@@ -1731,6 +1755,18 @@ describe("Demo1 addresses — the empty list and the bottom blocks on a real pho
     return (fileAbove(from) * (room - BLOCK)) / (roomFile - BLOCK);
   };
 
+  /** The profile's address screen for a signed-in shopper whose list (core backend) came back empty. */
+  const openProfileList = async () => {
+    useAppStore.setState({ userProfile: { id: 1, name: "Sara", phone: "963900000000" }, addressLists: [] } as any);
+    server.use(proxyRoute("/customer/address/list", () => HttpResponse.json({ success: true, data: [] })));
+    const opened = openOn("settings/profile/address");
+    await waitFor(() =>
+      expect(document.body.querySelector('[data-pw="demo-address-empty"]'), "the address screen did not say the list is empty").not.toBeNull(),
+    );
+    return opened;
+  };
+  afterEach(() => useAppStore.setState({ userProfile: null, addressLists: [] } as any));
+
   const openSheet = () => {
     const opened = openOn("cart/checkout");
     const choose = document.body.querySelector<HTMLElement>('[data-pw="demo-checkout-choose-address"]');
@@ -1739,7 +1775,7 @@ describe("Demo1 addresses — the empty list and the bottom blocks on a real pho
     return opened;
   };
 
-  it("keeps the empty list's words where the file has them on a window as tall as the file", () => {
+  it("keeps the empty list's words where the file has them on a window as tall as the file", async () => {
     setHeight(882);
     const { unmount } = openSheet();
     expect(
@@ -1747,7 +1783,7 @@ describe("Demo1 addresses — the empty list and the bottom blocks on a real pho
       "the checkout's address sheet moved the empty list's help mark on a window as tall as the file",
     ).toBeCloseTo(fileAbove(204), 1);
     unmount();
-    const profile = openOn("settings/profile/address");
+    const profile = await openProfileList();
     expect(
       parseFloat(emptyMark().style.marginTop),
       "the profile's address screen moved the empty list's help mark on a window as tall as the file",
@@ -1755,7 +1791,7 @@ describe("Demo1 addresses — the empty list and the bottom blocks on a real pho
     profile.unmount();
   });
 
-  it("splits the free room above and below the empty list's words as the file does, on a phone shorter than the file", () => {
+  it("splits the free room above and below the empty list's words as the file does, on a phone shorter than the file", async () => {
     setHeight(712);
     const { unmount } = openSheet();
     // The sheet's note ends at window y 154; the card's top is 232 above the window's end.
@@ -1765,7 +1801,7 @@ describe("Demo1 addresses — the empty list and the bottom blocks on a real pho
     ).toBeCloseTo(wantAbove(204, 154, 232, 712), 1);
     unmount();
     // The profile's banner ends at window y 98.
-    const profile = openOn("settings/profile/address");
+    const profile = await openProfileList();
     expect(
       parseFloat(emptyMark().style.marginTop),
       "the profile's address screen keeps the file's gap above the empty list on a short phone, so the \"Why\" card comes up to the words",
@@ -1804,8 +1840,21 @@ describe("Demo1 addresses — the empty list and the bottom blocks on a real pho
   });
 });
 
+/** Our server's places: one name on each of the four levels, then the place itself. */
+const servePlaces = () =>
+  server.use(
+    http.get("*/api/addresses/places", ({ request }) => {
+      const picked = new URL(request.url).searchParams.getAll("in");
+      const names = [["Baghdad"], ["Baghdad City"], ["Karrada"], ["Abu Nuwas Street"]][picked.length] ?? [];
+      const [province, city, town, street] = picked;
+      const place = names.length ? null : { province, city, town, street, coordinates: [{ lat: 33.309, lon: 44.417 }] };
+      return HttpResponse.json({ success: true, names, place });
+    }),
+  );
+
 /** Walks the address form's place sheet to its last level, then types the detailed address and the title. */
 const fillForm = async () => {
+  servePlaces();
   const field = (id: string) => document.body.querySelector<HTMLElement>(`[data-pw="${id}"]`);
   expect(field("demo-address-place"), "the address form has no \"Select from list\" field").not.toBeNull();
   fireEvent.click(field("demo-address-place")!);
@@ -1827,6 +1876,12 @@ const fillForm = async () => {
   expect(title, "the address form has no title field").not.toBeNull();
   fireEvent.change(detail!, { target: { value: "Street 1" } });
   fireEvent.change(title!, { target: { value: "Home" } });
+  // A shopper with no name and phone yet types who takes the package.
+  for (const [id, value] of [["demo-address-recipient", "Sara Aziz"], ["demo-address-phone", "0900000000"]]) {
+    const input = field(id) as HTMLInputElement | null;
+    expect(input, `the address form has no ${id} field`).not.toBeNull();
+    fireEvent.change(input!, { target: { value } });
+  }
 };
 
 describe("Demo1 addresses — \"Add & save\" is there from the start, off until the form is filled", () => {
@@ -1906,26 +1961,24 @@ describe("Demo1 address form — the bottom bar steps aside while the phone's ow
 });
 
 describe("Demo1 checkout — the delivery method sheet's bottom blocks", () => {
-  /** Adds an address on the checkout (the demo starts with none), then opens "Choose Delivery Method". */
+  /** The sheet itself. The checkout opens it once the shopper has an address. */
   const openDeliverySheet = async () => {
-    const opened = openOn("cart/checkout");
-    const el = (id: string) => document.body.querySelector<HTMLElement>(`[data-pw="${id}"]`);
-    const find = (id: string, what: string) =>
-      waitFor(() => {
-        const found = el(id);
-        if (!found) throw new Error(what);
-        return found;
-      });
-    fireEvent.click(await find("demo-checkout-choose-address", "the checkout has no \"Choose delivery Address\" button"));
-    fireEvent.click(await find("demo-cart-address-add", "the address sheet has no \"Add Shipping Address\" button"));
-    await find("demo-address-place", "the address sheet did not turn into the address form");
-    await fillForm();
-    await waitFor(() =>
-      expect(el("demo-cart-address-save")?.getAttribute("aria-disabled"), "\"Add & save\" stays off after the form is filled").toBeNull(),
+    const nav: DemoNav = {
+      shown: null,
+      navigate: vi.fn(),
+      back: vi.fn(),
+      locale: "sy-en",
+      t: (key) => key,
+      barShrink: motionValue(1),
+    };
+    const opened = render(
+      <NavCtx.Provider value={nav}>
+        <DeliveryMethodSheet open place={{ country: "Syria", rest: "| Damascus | Mazzeh" }} onClose={() => {}} onDone={() => {}} />
+      </NavCtx.Provider>,
     );
-    fireEvent.click(el("demo-cart-address-save")!);
-    fireEvent.click(await find("demo-checkout-choose-method", "the checkout shows no \"Choose Delivery Method\" after the address was saved"));
-    await find("demo-delivery-done", "\"Choose Delivery Method\" did not open the delivery method sheet");
+    await waitFor(() =>
+      expect(document.body.querySelector('[data-pw="demo-delivery-done"]'), "the delivery method sheet did not open").not.toBeNull(),
+    );
     return opened;
   };
   const bottoms = () => ({

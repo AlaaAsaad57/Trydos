@@ -390,7 +390,7 @@ describe("the currency and boutique handed to the streamed parts", () => {
 
   it("hands on the boutique it found, with its banners", async () => {
     getBoutiqueInfo.mockResolvedValue({ banners: [{ file_path: "b.png" }], name: "Blue Boutique" });
-    const boutique = await findProp(await renderPage({ filters: ["boutiques", "blue-boutique"] }), "boutiquePromise");
+    const boutique = await findProp(await renderPage({ filters: ["boutiques", "blue-boutique"] }), "boutique");
     expect(boutique?.name, "the boutique that was found should be handed on").toBe("Blue Boutique");
     expect(boutique?.banners, "its banners should be handed on").toEqual([{ file_path: "b.png" }]);
   });

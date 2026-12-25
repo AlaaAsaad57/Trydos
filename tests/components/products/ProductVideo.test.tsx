@@ -57,10 +57,10 @@ describe("ProductVideo", () => {
     pause.mockReset();
     Object.defineProperty(HTMLMediaElement.prototype, "play", { configurable: true, value: play });
     Object.defineProperty(HTMLMediaElement.prototype, "pause", { configurable: true, value: pause });
-    document.documentElement.style.overflow = "";
+    document.documentElement.style.overflowY = "";
   });
   afterEach(() => {
-    document.documentElement.style.overflow = "";
+    document.documentElement.style.overflowY = "";
   });
 
   it("renders nothing without videos", async () => {
@@ -89,7 +89,7 @@ describe("ProductVideo", () => {
     expect(embla.options.direction, "Arabic is not right-to-left").toBe("rtl");
 
     fireEvent.click(screen.getByText("فيديو سريع"));
-    expect(document.documentElement.style.overflow, "opening did not lock the page scroll").toBe("hidden");
+    expect(document.documentElement.style.overflowY, "opening did not lock the page scroll").toBe("hidden");
     expect(embla.api.reInit, "the carousel was not re-measured full size").toHaveBeenCalled();
     expect(videos()[0].controls, "the full-size player has no controls").toBe(true);
     // A tap on the video while it is already big does nothing.
@@ -144,7 +144,7 @@ describe("ProductVideo", () => {
     fireEvent.click(screen.getByText("Quick Video"));
     fireEvent.click(closeButton());
     expect(
-      document.documentElement.style.overflow,
+      document.documentElement.style.overflowY,
       "the page is still locked (overflow hidden) after the video was closed",
     ).not.toBe("hidden");
   });

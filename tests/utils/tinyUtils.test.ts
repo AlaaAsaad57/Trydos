@@ -442,14 +442,14 @@ describe("cleaning typed input (pollinateInput)", () => {
 
 describe("locking the page behind an overlay (DisableScroll, EnableScroll)", () => {
   beforeEach(() => {
-    document.documentElement.style.overflow = "";
+    document.documentElement.style.overflowY = "";
     document.documentElement.scrollTop = 0;
   });
 
   it("stops the page moving and sends it to the top", () => {
     document.documentElement.scrollTop = 500;
     DisableScroll();
-    expect(document.documentElement.style.overflow).toBe("hidden");
+    expect(document.documentElement.style.overflowY).toBe("hidden");
     expect(document.documentElement.scrollTop).toBe(0);
   });
 
@@ -458,14 +458,14 @@ describe("locking the page behind an overlay (DisableScroll, EnableScroll)", () 
     // their place.
     document.documentElement.scrollTop = 500;
     DisableScroll(true);
-    expect(document.documentElement.style.overflow).toBe("hidden");
+    expect(document.documentElement.style.overflowY).toBe("hidden");
     expect(document.documentElement.scrollTop).toBe(500);
   });
 
   it("lets the page move again", () => {
     DisableScroll();
     EnableScroll();
-    expect(document.documentElement.style.overflow).toBe("initial");
+    expect(document.documentElement.style.overflowY).toBe("initial");
   });
 });
 
@@ -761,7 +761,7 @@ describe("naming a day of the week (ShowDayStr)", () => {
 
 describe("opening and closing the chat (ChatConroller)", () => {
   afterEach(() => {
-    document.documentElement.style.overflow = "";
+    document.documentElement.style.overflowY = "";
   });
 
   it("locks the page and opens the chat, then unlocks it on close", () => {
@@ -769,9 +769,9 @@ describe("opening and closing the chat (ChatConroller)", () => {
     const setChatOpen = vi.fn();
     useAppStore.setState({ openChat, setChatOpen } as any);
     ChatConroller(true);
-    expect(document.documentElement.style.overflow, "the page was not locked behind the chat").toBe("hidden");
+    expect(document.documentElement.style.overflowY, "the page was not locked behind the chat").toBe("hidden");
     ChatConroller(false);
-    expect(document.documentElement.style.overflow, "the page was not unlocked after the chat closed").toBe(
+    expect(document.documentElement.style.overflowY, "the page was not unlocked after the chat closed").toBe(
       "initial",
     );
     expect(openChat.mock.calls, "the chat open flag was not passed on").toEqual([[true], [false]]);

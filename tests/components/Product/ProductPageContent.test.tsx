@@ -15,6 +15,7 @@ vi.mock("next/server", async (importOriginal) => ({
 }));
 vi.mock("serverRequests/product", () => ({
   GetSocialInfoForProduct: async () => null,
+  GetProductStoriesData: async () => null,
   GetProductGeneralData: async () => null,
   GetGlobalProduct: (...args: any[]) => GetGlobalProduct(...args),
   GetProductPriceQtyDetails: (...args: any[]) => GetProductPriceQtyDetails(...args),
@@ -67,6 +68,12 @@ function findProp(node: any, name: string): any {
   return findProp(Object.values(node.props), name);
 }
 
+/** The page shows a skeleton at once; the product is the async part inside. */
+const drawBody = (props: any) => {
+  const { type, props: inner } = (ProductPageContent(props) as any).props.children;
+  return type(inner);
+};
+
 describe("the product page body", () => {
   beforeEach(() => {
     GetGlobalProduct.mockReset().mockReturnValue("global");
@@ -76,7 +83,7 @@ describe("the product page body", () => {
   });
 
   it("starts each read once for the product and locale, and hands the colour and size on", async () => {
-    const tree = await ProductPageContent({
+    const tree = await drawBody({
       params: { lang: "sy-ar", productId: "red-shoe" },
       searchParams: { color: "red", size: "M" },
     });
@@ -88,9 +95,9 @@ describe("the product page body", () => {
     expect(GetProductPriceQtyDetails, "the prices must be read once").toHaveBeenCalledTimes(1);
     expect(GetStarttingSetting, "the setting must be read for the locale").toHaveBeenCalledWith({ language: "ar", country: "sy" });
     expect(getCurrency, "the currency must be read for the locale").toHaveBeenCalledWith("sy", "ar");
-    expect(findProp(tree, "globalPromise"), "sections should share the one product read").toBe("global");
-    expect(findProp(tree, "color"), "the chosen colour should reach the sections").toBe("red");
-    expect(findProp(tree, "activeSize"), "the chosen size should reach the sizes section").toBe("M");
+    expect(GetGlobalProduct, "the product must be read one time only").toHaveBeenCalledTimes(1);
+    expect(findProp(tree, "serverColor"), "the chosen colour should reach the product screen").toBe("red");
+    expect(findProp(tree, "serverSize"), "the chosen size should reach the product screen").toBe("M");
   });
 
   // The metadata and the product record are cached under separate keys. For a
@@ -123,11 +130,28 @@ describe("the product page body", () => {
     });
   });
 
+  // The two product pages only start the check and hand it over: this body acts on it.
+  it("sends the shopper home when the product check says the product does not exist", async () => {
+    GetGlobalProduct.mockResolvedValue({ id: 1 });
+    const props = {
+      params: { lang: "sy-en", productId: "shoe" },
+      searchParams: {},
+      meta: Promise.resolve({ productNotFound: true }),
+    };
+
+    const overlay: any = await drawBody({ ...props, intercepted: true });
+    expect(overlay?.type, "in the overlay, a missing product was drawn as an empty product").toBe(NotFoundRedirect);
+
+    navigationSpies.redirect.mockClear();
+    await expect(drawBody(props), "on the full page, a missing product did not redirect").rejects.toThrow();
+    expect(navigationSpies.redirect, "the redirect goes to the wrong place").toHaveBeenCalledWith("/sy-en?message=product_not_found");
+  });
+
   it("works without any query values", async () => {
-    const tree = await ProductPageContent({
+    const tree = await drawBody({
       params: { lang: "sy-en", productId: "shoe" },
       searchParams: undefined as any,
     });
-    expect(findProp(tree, "color"), "no colour should be passed when none was chosen").toBeUndefined();
+    expect(findProp(tree, "serverColor"), "no colour should be passed when none was chosen").toBeUndefined();
   });
 });

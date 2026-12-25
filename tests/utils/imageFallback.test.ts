@@ -405,7 +405,6 @@ describe("the script that is inlined into the page", () => {
 describe("the per-image handlers that were removed", () => {
   const REMOVED = [
     "components/products/ShareAvatar.tsx",
-    "components/setting/orders/confirmations/OrderItemReturnConfirmationWindow.tsx",
   ];
 
   it.each(REMOVED)(

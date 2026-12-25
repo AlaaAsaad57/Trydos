@@ -46,10 +46,12 @@ describe("the product page metadata", () => {
     ).not.toHaveBeenCalled();
   });
 
-  it("returns empty metadata for a product that does not exist", async () => {
+  it("tells search engines not to keep the page of a product that does not exist", async () => {
     spies.GetProductMeta.mockResolvedValue({ productNotFound: true });
 
-    expect(await generateMetadata(args()), "a missing product did not get empty metadata").toEqual({});
+    expect(await generateMetadata(args()), "a missing product's page answers 200, so it must say noindex").toEqual({
+      robots: { index: false, follow: false },
+    });
     expect(cacheSpies.RedisSet, "a missing product was cached").not.toHaveBeenCalled();
   });
 
@@ -76,12 +78,15 @@ describe("the product page metadata", () => {
   });
 });
 
+/** The page shows a skeleton at once; its content is the async part inside. */
+const content = async (page: any) => page.props.children.type(page.props.children.props);
+
 describe("the product page", () => {
   it("renders the product content with the route and query", async () => {
-    const tree: any = await Page(args());
+    const tree: any = await content(Page(args()));
 
     expect(tree.type, "the page did not render the product content").toBe(ProductPageContent);
-    expect(tree.props, "the product content did not get the route and query").toEqual({
+    expect(tree.props, "the product content did not get the route and query").toMatchObject({
       params: { productId: "shoe" },
       searchParams: { color: "red" },
     });
@@ -90,18 +95,17 @@ describe("the product page", () => {
   it("still renders when the metadata read failed, with an empty query", async () => {
     spies.GetProductMeta.mockResolvedValue(undefined);
 
-    const tree: any = await Page(args(null));
+    const tree: any = await content(Page(args(null)));
 
     expect(tree.props.searchParams, "a missing query was not replaced by an empty one").toEqual({});
     expect(spies.GetProductMeta.mock.calls[0][0].searchParams, "the metadata read did not get an empty query").toEqual({});
   });
 
-  it("redirects home with a message when the product does not exist", async () => {
+  it("hands the running product check to the content, which sends a missing product home", async () => {
     spies.GetProductMeta.mockResolvedValue({ productNotFound: true });
 
-    await expect(Page(args()), "a missing product did not redirect").rejects.toThrow();
-    expect(navigationSpies.redirect, "a missing product went to the wrong place").toHaveBeenCalledWith(
-      "/sy-en?message=product_not_found",
-    );
+    const tree: any = await content(Page(args()));
+
+    expect(await tree.props.meta, "the content did not get the product check").toEqual({ productNotFound: true });
   });
 });

@@ -58,7 +58,7 @@ describe("ProductDetailsSlider", () => {
     embla.api.scrollTo.mockClear();
     embla.snap = 0;
     slides = addMainSlides();
-    document.documentElement.style.overflow = "hidden";
+    document.documentElement.style.overflowY = "hidden";
   });
   afterEach(() => {
     slides.forEach((s) => s.remove());
@@ -70,7 +70,7 @@ describe("ProductDetailsSlider", () => {
     const { store } = await renderWithProviders(
       <ProductDetailsSlider images={IMAGES} productGA={GA} />,
     );
-    expect(document.documentElement.style.overflow, "the page scroll was not freed").toBe("initial");
+    expect(document.documentElement.style.overflowY, "the page scroll was not freed").toBe("initial");
     expect(store.getState().isNavigating, "the navigation loader was not reset").toBeNull();
     expect(GAevent, "the product view was not reported").toHaveBeenCalledWith(
       expect.objectContaining({ action: GA_EVENT_NAMES.VIEW_PRODUCT_EVENT }),
@@ -90,7 +90,7 @@ describe("ProductDetailsSlider", () => {
     await renderWithProviders(<ProductDetailsSlider images={IMAGES} productGA={GA} />);
     fireEvent.click(slides[1]);
     expect(zooms()[0]?.[0].params.image_index, "the zoom of photo 2 was not reported").toBe(1);
-    expect(document.documentElement.style.overflow, "the zoom did not lock the page").toBe("hidden");
+    expect(document.documentElement.style.overflowY, "the zoom did not lock the page").toBe("hidden");
     expect(embla.api.scrollTo, "the zoom did not open at photo 2").toHaveBeenCalledWith(1);
     expect(screen.getAllByAltText("Shoe").length === 2, "the zoom does not show the photos").toBe(true);
 
@@ -104,7 +104,7 @@ describe("ProductDetailsSlider", () => {
 
     fireEvent.click(document.querySelector('[data-pw="close_stories_icon"]') as HTMLElement);
     expect(screen.queryAllByAltText("Shoe").length === 0, "the zoom did not close").toBe(true);
-    expect(document.documentElement.style.overflow, "closing did not free the page").toBe("initial");
+    expect(document.documentElement.style.overflowY, "closing did not free the page").toBe("initial");
     expect(embla.api.off, "the swipe listeners were not removed").toHaveBeenCalledWith(
       "select",
       expect.any(Function),
@@ -130,7 +130,7 @@ describe("ProductDetailsSlider", () => {
       <ProductDetailsSlider images={IMAGES} productGA={GA} resetLoader={false} />,
     );
     expect(store.getState().isNavigating, "the loader was reset").toBe(true);
-    expect(document.documentElement.style.overflow, "the scroll was changed").toBe("hidden");
+    expect(document.documentElement.style.overflowY, "the scroll was changed").toBe("hidden");
     fireEvent.click(slides[0]);
     expect(zooms().length === 0, "a click was listened to without reset").toBe(true);
     unmount();

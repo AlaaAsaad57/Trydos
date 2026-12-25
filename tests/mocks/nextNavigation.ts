@@ -89,6 +89,8 @@ export const navigationSpies = {
  * check one was called, read `navigationSpies` after catching the error.
  */
 export function makeNavigationMock() {
+  /** What redirect() and notFound() threw: Next's control flow, not failures. */
+  const leaving = new WeakSet<object>();
   const useRouter = () => routerSpies;
   const usePathname = () => route.pathname;
   const useParams = () => route.params;
@@ -96,11 +98,13 @@ export function makeNavigationMock() {
 
   const leave = (name: keyof typeof navigationSpies) => (...args: any[]) => {
     navigationSpies[name](...args);
-    throw new Error(
+    const stop = new Error(
       `${name}() was called with ${JSON.stringify(args)}. ` +
         `This is the stand-in in tests/mocks/nextNavigation.ts: it throws because ` +
         `the real one does. Read navigationSpies.${name} to check the call.`,
     );
+    leaving.add(stop);
+    throw stop;
   };
 
   return {
@@ -116,10 +120,11 @@ export function makeNavigationMock() {
     useSelectedLayoutSegment: () => null,
     useSelectedLayoutSegments: () => [],
     ReadonlyURLSearchParams: URLSearchParams,
-    // Next re-throws its own control-flow errors through this. Nothing here
-    // throws one, so passing the error straight on is the whole job.
-    unstable_rethrow: (error: unknown) => {
-      throw error;
+    // As the real one: only Next's own control flow is thrown again. A plain
+    // error comes back, so the code after this call (its report) still runs.
+    unstable_rethrow: (error: any) => {
+      const own = typeof error?.digest === "string" && error.digest.startsWith("NEXT_");
+      if (own || (error && typeof error === "object" && leaving.has(error))) throw error;
     },
   };
 }

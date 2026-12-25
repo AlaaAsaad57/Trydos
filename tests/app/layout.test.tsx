@@ -183,7 +183,7 @@ describe("the locale root layout — media and words (Stage 7e part 1)", () => {
     const { default: AppScreens } = await import("components/DemoApp1/AppScreens");
     const tree: any = await RootLayout({ children: null, modal: null });
     const words = find(tree, (n) => n.type === AppScreens)?.props.dictionary ?? {};
-    expect("Orders Details" in words, "an orders word (only /demo shows it yet) reached every real page").toBe(false);
+    expect("Orders Details" in words, "the real order page has no word for its title").toBe(true);
     expect("Get Started" in words, "a start-flow word (only /demo shows it yet) reached every real page").toBe(false);
     expect("All" in words, "\"All\" is used by the real chat reaction sheet and must stay").toBe(true);
     expect("usd" in words, "\"usd\" is used by the real profile and must stay").toBe(true);
@@ -205,7 +205,7 @@ describe("the locale root layout — media and words (Stage 7e part 1)", () => {
     expect("Select Your Region" in screenWords, "the start flow's words were also sent to the screen mount").toBe(false);
   });
 
-  it("draws the start flow's white in the first HTML on a gb address only", async () => {
+  it("draws the start flow's white in the first HTML on every address, because the splash shows on every full load", async () => {
     const { default: ShellStartCover } = await import("components/DemoApp1/ShellStartCover");
     spies.lang.current = "gb-en";
     let { default: RootLayout } = await loadLayout();
@@ -214,7 +214,7 @@ describe("the locale root layout — media and words (Stage 7e part 1)", () => {
     spies.lang.current = "sy-en";
     ({ default: RootLayout } = await loadLayout());
     tree = await RootLayout({ children: null, modal: null });
-    expect(findAll(tree, (n) => n.type === ShellStartCover).length, "a country address got the start cover").toBe(0);
+    expect(findAll(tree, (n) => n.type === ShellStartCover).length, "a country address has no start cover in its first HTML").toBe(1);
   });
 });
 

@@ -69,6 +69,9 @@ describe("the filters page metadata", () => {
   });
 });
 
+/** The page shows a skeleton at once; its content is the part inside. */
+const content = (page: any) => page.props.children;
+
 describe("the filters page", () => {
   it("moves a legacy search path to ?search= with a permanent redirect", async () => {
     await expect(Page(args(["search", "red"])), "the legacy search path was not redirected").rejects.toThrow();
@@ -79,7 +82,7 @@ describe("the filters page", () => {
   });
 
   it("hands the filters, sort and search to the page content", async () => {
-    const tree: any = await Page(args(["colors", "red"], { sort: "new", search: "shoe" }));
+    const tree: any = content(await Page(args(["colors", "red"], { sort: "new", search: "shoe" })));
 
     expect(tree.type, "the page did not render the filters page content").toBe(FiltersPageContent);
     expect(tree.props, "the page content did not get the filters, sort and search").toEqual({
@@ -90,7 +93,7 @@ describe("the filters page", () => {
   });
 
   it("passes no sort or search when they are not text", async () => {
-    const tree: any = await Page(args(undefined, null));
+    const tree: any = content(await Page(args(undefined, null)));
 
     expect(tree.props.sort, "a missing sort was passed on").toBeUndefined();
     expect(tree.props.search, "a missing search was passed on").toBeUndefined();
