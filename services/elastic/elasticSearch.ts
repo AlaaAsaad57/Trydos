@@ -30,6 +30,7 @@ import {
   sortSyncColorImagesByFilteredColor,
 } from "./helpers";
 import { errorSummary, publicAnalysis } from "./errorSummary";
+import { searchWithFacetDetails } from "./facetDetails";
 import { meaningBeforeAnswer, type MeaningOutcome } from "./meaningOutcome";
 import { LogServerError } from "utils/serverErrorReporter";
 import { headers } from "next/headers";
@@ -203,6 +204,9 @@ async function openListingPit(): Promise<string | null> {
   }
 }
 
+/** One request to the search server. */
+const sendSearch = (query: any) => client.search(query);
+
 /**
  * Run a product search that may be PIT-scoped. On a PIT-expired/invalid error
  * we transparently re-open a fresh PIT and retry once from the same cursor
@@ -218,7 +222,10 @@ async function runListingSearch(
   { allowReopen = true }: { allowReopen?: boolean } = {},
 ): Promise<{ response: any; pitId: string | null }> {
   try {
-    const response = await client.search(searchQuery);
+    // The filter menu's lookups only pick their record here; one more request
+    // reads the picked records (see facetDetails.ts). A search with no lookups
+    // goes out as it is.
+    const response = await searchWithFacetDetails(sendSearch, searchQuery);
     return { response, pitId: (response as any)?.pit_id ?? activePitId };
   } catch (error) {
     // Only attempt a resume when we were actually using a PIT.
@@ -226,7 +233,7 @@ async function runListingSearch(
     const fresh = await openListingPit();
     if (!fresh) throw error;
     searchQuery.pit = { id: fresh, keep_alive: LISTING_PIT_KEEPALIVE };
-    const response = await client.search(searchQuery);
+    const response = await searchWithFacetDetails(sendSearch, searchQuery);
     return { response, pitId: (response as any)?.pit_id ?? fresh };
   }
 }
@@ -582,7 +589,7 @@ export async function getProductsAndFiltersFromElastic(
         meaningOutcome = outcomeOfList(again.ids);
         built = buildListingQuery(meaningIds);
         inSnapshot(built.searchQuery, again.pitId || fresh);
-        const response = await client.search(built.searchQuery);
+        const response = await searchWithFacetDetails(sendSearch, built.searchQuery);
         listing = { response, pitId: (response as any)?.pit_id ?? again.pitId ?? fresh };
       }
     }

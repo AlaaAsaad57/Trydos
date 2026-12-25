@@ -124,6 +124,8 @@ function markerOf(query: any): string {
   if (query?.knn?.field === "text_vectors.vector" && query?.knn?.filter?.terms?.id) return "sample-knn";
   if (query?.knn?.field === "text_vectors.vector") return "meaning-knn";
   if (query?.knn?.field === "color_image_vectors.vector") return "photo-pick";
+  // The one read of the records the filter menu's lookups picked.
+  if (query?.query?.ids) return "facet-records";
   const index = query?.index;
   if (index === recommendation_index) return "rec-user";
   if (index === recommendation_cold_index) return "rec-cold";
@@ -498,6 +500,76 @@ describe("the request the listing search sends", () => {
       JSON.stringify(result.categories),
       "the sub-categories answered in the main search did not reach the category facets",
     ).toContain("Jackets");
+  });
+
+  // A lookup that opens a record costs the search server about 5 ms, and an
+  // "all products" page has about 500 of them: 2.7 s of a 2.8 s request
+  // (staging, 2026-12-25). The lookups now only pick; one more request reads
+  // the picked records. See services/elastic/facetDetails.ts.
+  it("the filter menu's lookups open no product record; one more request reads the picked records", async () => {
+    answers.listing = {
+      ...facetReply(),
+      aggregations: {
+        filtered_results: {
+          top_categories: { filtered_categories: { categories_by_id: { buckets: [] } } },
+          top_brands: {
+            filtered_brands: {
+              brands_by_id: {
+                buckets: [
+                  {
+                    key: 7,
+                    doc_count: 2,
+                    // The pick: entry 0 of the brand list, in record 41. Nothing is read yet.
+                    brand_details: { hits: { hits: [{ _nested: { field: "custom_brands", offset: 0 }, _score: 1 }] } },
+                    brand_details__record: { doc_count: 2, pick: { top: [{ sort: [1], metrics: { id: 41 } }] } },
+                  },
+                ],
+              },
+            },
+          },
+        },
+      },
+    };
+    answers["facet-records"] = {
+      hits: {
+        hits: [
+          {
+            _id: "41",
+            _source: { custom_brands: [{ id: 7, name: "Acme", slug: "acme", icon: { file_path: "/acme.svg" } }] },
+          },
+        ],
+      },
+    };
+    const { getProductsAndFiltersFromElastic } = await load();
+
+    const result = await getProductsAndFiltersFromElastic({ noFilters: false });
+
+    const lookups: any[] = [];
+    const collect = (aggs: any) => {
+      for (const [name, part] of Object.entries<any>(aggs || {})) {
+        if (part.top_hits) lookups.push({ name, ...part.top_hits });
+        collect(part.aggs);
+      }
+    };
+    collect(sent.listing.aggs);
+    expect(
+      lookups.map((lookup) => lookup.name),
+      "the listing's request must still hold the brand lookup",
+    ).toContain("brand_details");
+    for (const lookup of lookups) {
+      expect(
+        lookup._source,
+        `the lookup "${lookup.name}" opens a product record inside the listing's request (search backend)`,
+      ).toBe(false);
+    }
+    expect(
+      sent["facet-records"]?.query?.ids?.values,
+      "the picked record 41 was not read from the search backend in a second request",
+    ).toEqual(["41"]);
+    expect(
+      JSON.stringify(result.brands),
+      "the brand's name, read from record 41, did not reach the brand filter",
+    ).toContain("Acme");
   });
 
   it("AC-8 asking for snapshot paging while the setting is off changes nothing", async () => {
