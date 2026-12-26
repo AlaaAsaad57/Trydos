@@ -2135,6 +2135,8 @@ const translations = {
   "Storefronts under this shop": "الواجهات ضمن هذا المتجر",
   "Sub-categories shown match the current parents (re-open the page after changing parents to load others).": "الفئات الفرعية المعروضة تطابق الفئات الرئيسية الحالية (أعد فتح الصفحة بعد تغيير الفئات الرئيسية لتحميل غيرها).",
   "Tags": "الوسوم",
+  "Search a tag": "ابحث عن وسم",
+  "New tag": "وسم جديد",
   "Tax Type": "نوع الضريبة",
   "The first image is the cover. Drag order with the arrows.": "الصورة الأولى هي الغلاف. رتّب الترتيب بالأسهم.",
   "The product is restricted to the selected countries.": "المنتج محظور في الدول المحددة.",

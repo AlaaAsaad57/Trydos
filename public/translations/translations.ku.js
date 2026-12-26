@@ -2174,6 +2174,8 @@ const translations = {
   "Storefronts under this shop": "فرۆشگاکانی ژێر ئەم فرۆشگایە",
   "Sub-categories shown match the current parents (re-open the page after changing parents to load others).": "پۆلە لاوەکییە پیشاندراوەکان لەگەڵ باوانە ئێستاکان دەگونجێن (پاش گۆڕینی باوانەکان پەڕەکە دووبارە بکەرەوە بۆ بارکردنی ئەوانی تر).",
   "Tags": "تاگەکان",
+  "Search a tag": "گەڕان بۆ تاگ",
+  "New tag": "تاگی نوێ",
   "Tax Type": "جۆری باج",
   "The first image is the cover. Drag order with the arrows.": "یەکەم وێنە بەرگەکەیە. ڕیزبەندی بە ئاراستەکان بکێشە.",
   "The product is restricted to the selected countries.": "بەرهەمەکە سنووردارکراوە بۆ وڵاتە هەڵبژێردراوەکان.",

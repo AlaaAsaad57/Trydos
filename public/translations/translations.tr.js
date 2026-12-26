@@ -2143,6 +2143,8 @@ const translations = {
   "Storefronts under this shop": "Bu mağazaya ait vitrinler",
   "Sub-categories shown match the current parents (re-open the page after changing parents to load others).": "Gösterilen alt kategoriler mevcut üst kategorilerle eşleşir (diğerlerini yüklemek için üst kategorileri değiştirdikten sonra sayfayı yeniden açın).",
   "Tags": "Etiketler",
+  "Search a tag": "Etiket ara",
+  "New tag": "Yeni etiket",
   "Tax Type": "Vergi Türü",
   "The first image is the cover. Drag order with the arrows.": "İlk görsel kapaktır. Sıralamayı oklarla sürükleyin.",
   "The product is restricted to the selected countries.": "Ürün seçili ülkelerle sınırlandırılmıştır.",

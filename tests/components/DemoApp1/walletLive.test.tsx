@@ -2,7 +2,7 @@
 // of the steps before a top-up, a link and a cash-out. The core backend's
 // wallet calls and the flows' sheets are stubbed; each sheet's props say what
 // the shopper would see.
-import React from "react";
+import React, { useLayoutEffect } from "react";
 import { act, render, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -89,7 +89,11 @@ function backendAnswers({
 
 let live: WalletLive | null = null;
 function Probe() {
-  live = useWalletLive();
+  const value = useWalletLive();
+  // Every drawing hands over the newest value, before `act` ends.
+  useLayoutEffect(() => {
+    live = value;
+  });
   return null;
 }
 
