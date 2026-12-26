@@ -77,7 +77,8 @@ Shoppers refining a broad listing (e.g. "shoes" → pick a brand, a size and a p
 ## Current status & maturity
 
 **Live and stable.** The price-range facet is the newest, most sophisticated part (a
-two-phase, country-aware aggregation that splits the price range into 5 equal-count bands).
+two-phase, country-aware aggregation that splits the price range into up to 5 bands with
+about the same number of products; a band always holds at least one product).
 
 ## Known gaps / notes
 

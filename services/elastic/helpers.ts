@@ -1054,6 +1054,7 @@ function calculatePriceFilter(
     const productsCount = productPrices.filter(
       (price) => price >= rangeMin && price <= rangeMax,
     ).length;
+    if (productsCount === 0) continue; // a tap on it would open an empty page
 
     priceRanges.push({
       min_price: rangeMin,
@@ -1087,8 +1088,7 @@ function calculatePriceFilter(
 export const PRICE_CARD_COUNT = 5;
 // Resolution of the merged price histogram. Kept fairly fine so the dense region
 // of a skewed catalog (most products cheap, a few expensive) still resolves into
-// several buckets; equal-count card boundaries are then interpolated within a
-// bucket (see deriveEqualCountCards), so cards stay balanced regardless of skew.
+// several buckets: a price card is made of whole buckets (deriveEqualCountCards).
 export const PRICE_HISTOGRAM_BUCKETS = 200;
 
 export function priceHistogramInterval(minPrice: number, maxPrice: number): number {
@@ -1241,89 +1241,49 @@ export function mergePriceHistogram(
     }));
 }
 
-function priceRoundTo(value: number, decimals: number = 2): number {
-  const f = Math.pow(10, decimals);
-  return Math.round(value * f) / f;
+// Round a card's edge to 2 decimals, always AWAY from the card's middle: a
+// product that stands on the edge must stay inside the card.
+function roundCardEdge(value: number, round: (n: number) => number): number {
+  const cents = value * 100;
+  const nearest = Math.round(cents);
+  return (Math.abs(cents - nearest) < 1e-6 ? nearest : round(cents)) / 100;
 }
 
-// Count the histogram products overlapping [lo, hi], allocating each bucket's
-// count proportionally to the overlap (piecewise-uniform assumption).
-function countInPriceRange(
-  buckets: { min_price: number; max_price: number; count: number }[],
-  lo: number,
-  hi: number,
-): number {
-  let c = 0;
-  for (const b of buckets) {
-    const width = b.max_price - b.min_price;
-    if (width <= 0) {
-      if (b.min_price >= lo && b.min_price <= hi) c += b.count;
-      continue;
-    }
-    const overlapLo = Math.max(lo, b.min_price);
-    const overlapHi = Math.min(hi, b.max_price);
-    if (overlapHi <= overlapLo) continue;
-    c += b.count * ((overlapHi - overlapLo) / width);
-  }
-  return Math.round(c);
-}
-
-// Derive up to `cardCount` equal-count (quantile) cards from the merged
-// histogram. Boundaries are placed at the cumulative-count quantiles and
-// INTERPOLATED within a bucket (piecewise-uniform), so the cards stay balanced
-// even for highly skewed catalogs where most products fall in one wide bucket.
-// Every card holds ≥1 product (the histogram uses min_doc_count:1), so no empty
-// card is ever produced.
+// Derive up to `cardCount` price cards from the merged histogram, each with
+// about the same number of products. A card is made of WHOLE histogram buckets
+// and starts and ends on a bucket that holds products, so it always holds at
+// least one product.
+//
+// Never cut a card inside a bucket: the histogram does not say where in the
+// bucket its products are. Cards used to be cut there, and on staging 3 of the
+// 5 cards opened an empty page (2026-12-26: one price of 55,000,000,000 put 125
+// of 126 products in the first bucket). The cost is fewer cards on such a list.
 export function deriveEqualCountCards(
   histBuckets: { min_price: number; max_price: number; count: number }[],
   cardCount: number = PRICE_CARD_COUNT,
 ): PriceRange[] {
   const buckets = histBuckets.filter((b) => b.count > 0);
-  if (!buckets.length) return [];
-  const total = buckets.reduce((s, b) => s + b.count, 0);
-  if (total <= 0) return [];
-
-  const globalMin = buckets[0].min_price;
-  const globalMax = buckets[buckets.length - 1].max_price;
-  const n = Math.max(1, Math.min(cardCount, Math.floor(total)));
-  if (n === 1) {
-    return [
-      { min_price: globalMin, max_price: globalMax, products_count: total },
-    ];
-  }
-
-  // Interior boundaries at cumulative thresholds total*k/n (k = 1..n-1),
-  // interpolated within the bucket that contains each threshold.
-  const boundaries: number[] = [globalMin];
-  let bi = 0;
-  let cumBefore = 0;
-  for (let k = 1; k < n; k++) {
-    const threshold = (total * k) / n;
-    while (
-      bi < buckets.length - 1 &&
-      cumBefore + buckets[bi].count < threshold
-    ) {
-      cumBefore += buckets[bi].count;
-      bi++;
-    }
-    const b = buckets[bi];
-    const within = b.count > 0 ? (threshold - cumBefore) / b.count : 0;
-    const price = b.min_price + within * (b.max_price - b.min_price);
-    boundaries.push(priceRoundTo(price));
-  }
-  boundaries.push(globalMax);
+  let productsLeft = buckets.reduce((sum, b) => sum + b.count, 0);
+  let cardsLeft = cardCount;
 
   const cards: PriceRange[] = [];
-  for (let i = 0; i < boundaries.length - 1; i++) {
-    const lo = boundaries[i];
-    const hi = boundaries[i + 1];
-    if (hi <= lo) continue; // skip degenerate ranges after rounding
+  let first = 0;
+  let count = 0;
+  buckets.forEach((bucket, i) => {
+    count += bucket.count;
+    // Not yet a fair share of what is left. The last bucket always passes: by
+    // then this card holds everything that is left.
+    if (count < productsLeft / cardsLeft) return;
     cards.push({
-      min_price: lo,
-      max_price: hi,
-      products_count: countInPriceRange(buckets, lo, hi),
+      min_price: roundCardEdge(buckets[first].min_price, Math.floor),
+      max_price: roundCardEdge(bucket.max_price, Math.ceil),
+      products_count: count,
     });
-  }
+    productsLeft -= count;
+    cardsLeft -= 1;
+    first = i + 1;
+    count = 0;
+  });
   return cards;
 }
 

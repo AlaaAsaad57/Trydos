@@ -461,6 +461,14 @@ describe("the price band shown on a listing (calculatePriceRange)", () => {
     expect(range.priceRanges[3].max_price).toBe(50);
   });
 
+  it("leaves out a band that holds no product", () => {
+    const range = calculatePriceRange([{ offered_price: 10 }, { offered_price: 50 }], "");
+    expect(
+      range.priceRanges.map((band) => [band.min_price, band.max_price]),
+      "a band with no product in it was offered, so a tap on it opens an empty page",
+    ).toEqual([[10, 20], [40, 50]]);
+  });
+
   it("reports zero when there are no products", () => {
     expect(calculatePriceRange([], "")).toEqual({
       min_price: 0,
@@ -577,16 +585,54 @@ describe("the price slider and the price cards (the whole-catalog figures)", () 
     expect(cards[cards.length - 1].max_price).toBe(20);
   });
 
-  it("stays balanced when nearly every product sits in one wide band", () => {
+  // Real prices from staging, 2026-12-26. The histogram only says how many
+  // products a step holds, not where in the step they are, so a card cut inside
+  // a step can hold nothing: the shopper taps it and sees "No products found".
+  it.each([
+    { list: "one product far dearer than the rest", prices: [0.03, 5, 25, 25, 80, 500, 205000, 55000000000] },
+    { list: "two groups with a wide gap", prices: [4, 5, 6, 8, 9, 10, 10, 12, 13, 25, 600, 15000, 15020, 15020] },
+    { list: "every price in one step but the last", prices: [1, 1, 1, 1, 1, 1, 1, 1, 9000] },
+  ])("never offers a price card with no product in it: $list", ({ prices }) => {
+    const min = Math.min(...prices);
+    const max = Math.max(...prices);
+    const step = priceHistogramInterval(min, max);
+    const counts = new Map<number, number>();
+    for (const price of prices) {
+      const key = min + Math.floor((price - min) / step) * step;
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    const cards = deriveEqualCountCards(
+      mergePriceHistogram(
+        { base_hist: { hist: { buckets: [...counts].map(([key, doc_count]) => ({ key, doc_count })) } } },
+        step,
+      ),
+    );
+
+    const inCard = (card: { min_price: number; max_price: number }, price: number) =>
+      price >= card.min_price && price <= card.max_price;
+    expect(
+      cards.filter((card) => !prices.some((price) => inCard(card, price))),
+      "these price cards hold no product, so a tap on them opens an empty page",
+    ).toEqual([]);
+    expect(
+      prices.filter((price) => !cards.some((card) => inCard(card, price))),
+      "these prices are in no card, so no card leads to their products",
+    ).toEqual([]);
+    expect(cards.length, "one dear product left the shopper with a single card").toBeGreaterThan(1);
+  });
+
+  it("shares the products after a crowded step between the cards that are left", () => {
     const cards = deriveEqualCountCards(
       [
-        { min_price: 0, max_price: 100, count: 100 },
-        { min_price: 900, max_price: 1000, count: 1 },
+        { min_price: 0, max_price: 10, count: 90 },
+        ...[1, 2, 3, 4].map((i) => ({ min_price: i * 10, max_price: i * 10 + 10, count: 2 })),
       ],
-      4,
+      3,
     );
-    expect(cards.length).toBeGreaterThan(1);
-    expect(cards[0].max_price).toBeLessThan(100);
+    expect(
+      cards.map((card) => card.products_count),
+      "the last two cards do not share the 8 products after the crowded step",
+    ).toEqual([90, 4, 4]);
   });
 
   it("offers a single card when there is only one product", () => {
@@ -1402,8 +1448,7 @@ describe("the whole-catalog price aggregations", () => {
   });
 
   it("counts a single-price step inside a card", () => {
-    // The split point lands on 10 itself, so the empty 10-10 card is dropped and
-    // one card holds all four products: the two at exactly 10 and the two above.
+    // The step from 10 to 10 holds two products, so it is a card of its own.
     const cards = deriveEqualCountCards(
       [
         { min_price: 10, max_price: 10, count: 2 },
@@ -1413,8 +1458,11 @@ describe("the whole-catalog price aggregations", () => {
     );
     expect(
       cards,
-      "the two products at exactly 10 were not counted in the card that starts at 10",
-    ).toEqual([{ min_price: 10, max_price: 30, products_count: 4 }]);
+      "the two products at exactly 10 did not get a card with the right count",
+    ).toEqual([
+      { min_price: 10, max_price: 10, products_count: 2 },
+      { min_price: 20, max_price: 30, products_count: 2 },
+    ]);
   });
 });
 
