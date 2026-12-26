@@ -20,8 +20,9 @@ The app reads every Elasticsearch index name from an environment value (`service
 | `ELASTIC_SEARCH_LOG_INDEX` | `search_logs_develop` | search history and trending searches (written on every search) |
 | `ELASTIC_ADDRESSES_INDEX` | `addresses` | address form: provinces and place search |
 | `ELASTIC_COUNTRY_BOUNDARIES_INDEX` | `country_boundaries` | address form: the country border on the map |
+| `ELASTIC_BOUTIQUES_INDEX` | `boutiques_develop` | the order of the boutiques on the home page |
 
-- [ ] Set all twelve values in the Vercel **production** environment. `.env.example` lists them.
+- [ ] Set all thirteen values in the Vercel **production** environment. `.env.example` lists them.
 - [ ] The production indexes must exist and be filled by a production backend first. The cluster has plain-name copies (`comments`, `comments_reactions`, `product_interactions`), but they are months old: the staging backends write only to the `_develop` names.
 - [ ] Check the mapping of each production index against the `_develop` index it replaces.
 - [ ] After the first production deploy, open a product, a listing and the search, and check that the data is production data.

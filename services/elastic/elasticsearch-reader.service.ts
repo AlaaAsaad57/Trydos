@@ -2,8 +2,19 @@ import { LogServerError } from "utils/serverErrorReporter";
 import { elasticSearchClient } from "./elasticsearch.config";
 
 import { estypes } from "@elastic/elasticsearch";
-import { catalog_index, views_index } from "./INDEXES";
+import { boutiques_index, catalog_index, views_index } from "./INDEXES";
 import { qaShopMustNot } from "./qaFilter";
+
+/** The boutique's own position, worked out for each product while the query
+ *  runs. A boutique with no position of its own keeps the copy on its products,
+ *  so it never drops out of the list. The positions travel as `params`, so
+ *  Elasticsearch compiles the script once and not once per order. */
+const LIVE_BOUTIQUE_POSITION = "live_boutique_position";
+const LIVE_BOUTIQUE_POSITION_SCRIPT = `
+  def own = params.positions[doc['boutique_id'].value.toString()];
+  if (own != null) { emit((long) own); }
+  else if (doc['boutique_position'].size() > 0) { emit(doc['boutique_position'].value); }
+`;
 
 export class ElasticsearchReader {
   private client = elasticSearchClient;
@@ -171,6 +182,33 @@ export class ElasticsearchReader {
     ];
     return { mustConditions, mustNotConditions };
   }
+  /** Each boutique's own position, by boutique id.
+   *
+   *  The backend saves a new order on the boutique's record. The products carry
+   *  a copy, `boutique_position`, and that copy can stay on the old order. A
+   *  failed read gives no positions, and the list then sorts by the copy. */
+  private async getBoutiquePositions(): Promise<Record<string, number>> {
+    try {
+      const response = await this.client.search<any>({
+        index: boutiques_index,
+        size: 10000,
+        _source: ["id", "position"],
+      });
+      const positions: Record<string, number> = {};
+      for (const hit of response.hits?.hits ?? []) {
+        const { id, position } = hit._source ?? {};
+        if (id != null && position != null) positions[id] = position;
+      }
+      return positions;
+    } catch (error) {
+      LogServerError({
+        scenario: "getBoutiquePositions in elasticsearch-reader",
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return {};
+    }
+  }
+
   async getBoutiques({
     country = "sy",
     language = "en",
@@ -203,11 +241,21 @@ export class ElasticsearchReader {
         qaView,
       );
       const customProducts: any[] = [];
+      const positions = await this.getBoutiquePositions();
 
       const customQuery = {
         index: catalog_index,
         body: {
           size: 0,
+          runtime_mappings: {
+            [LIVE_BOUTIQUE_POSITION]: {
+              type: "long" as const,
+              script: {
+                source: LIVE_BOUTIQUE_POSITION_SCRIPT,
+                params: { positions },
+              },
+            },
+          },
           query: {
             bool: {
               must,
@@ -222,7 +270,7 @@ export class ElasticsearchReader {
                   {
                     boutique_position: {
                       terms: {
-                        field: "boutique_position",
+                        field: LIVE_BOUTIQUE_POSITION,
                         order: "asc",
                       },
                     },
@@ -290,7 +338,11 @@ export class ElasticsearchReader {
 
       for (const bucket of bucketsBoutiques) {
         const source = bucket.boutique_data?.hits?.hits?.[0]?._source ?? null;
-        if (source) customProducts.push(source);
+        if (!source) continue;
+        // The position this list was sorted by, not the copy on the product.
+        source.boutique_position =
+          bucket.key?.boutique_position ?? source.boutique_position;
+        customProducts.push(source);
       }
       const afterKey =
         // @ts-ignore

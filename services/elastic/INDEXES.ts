@@ -9,6 +9,10 @@ export const catalog_index = indexName(
   "ELASTIC_CATALOG_INDEX",
   "products_catalog_develop",
 );
+export const boutiques_index = indexName(
+  "ELASTIC_BOUTIQUES_INDEX",
+  "boutiques_develop",
+);
 export const views_index = indexName(
   "ELASTIC_VIEWS_INDEX",
   "product_views_develop",

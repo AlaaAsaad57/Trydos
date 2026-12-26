@@ -102,6 +102,13 @@ const qaClausesIn = (node: unknown): any[] => {
   return found;
 };
 
+/** The boutique list query, found by what it asks for. The reader also reads
+ *  the boutiques' own positions, so it is not always the first search. */
+const boutiqueListQuery = (): any =>
+  search.mock.calls
+    .map((call) => call[0])
+    .find((params: any) => params?.body?.aggs?.boutiques_composite);
+
 beforeEach(() => {
   vi.clearAllMocks();
   search.mockResolvedValue(oneBoutique);
@@ -120,7 +127,7 @@ describe("boutique rows hide the QA shop", () => {
       "the boutique reader answered with no shops, so it fell into its catch and the query checked below is not the one the app sends",
     ).toBeGreaterThan(0);
 
-    const sent = search.mock.calls[0]?.[0];
+    const sent = boutiqueListQuery();
     const clauses = qaClausesIn(sent);
 
     expect(
@@ -140,7 +147,7 @@ describe("boutique rows hide the QA shop", () => {
     const reader = new ElasticsearchReader();
     await reader.getBoutiques({ language: "en", limit: 10 });
 
-    const sent: any = search.mock.calls[0]?.[0];
+    const sent = boutiqueListQuery();
     const bool = sent?.body?.query?.bool ?? sent?.query?.bool;
 
     expect(
@@ -158,7 +165,7 @@ describe("boutique rows hide the QA shop", () => {
 
     await reader.getBoutiques({ language: "en", limit: 10, qaView: true });
 
-    const sent = search.mock.calls[0]?.[0];
+    const sent = boutiqueListQuery();
     expect(
       qaClausesIn(sent).length,
       "QA mode was on and the boutique query still excluded QA shops, so the suite can never see the shop it created",
@@ -173,7 +180,7 @@ describe("boutique rows hide the QA shop", () => {
     await reader.getBoutiques({ language: "en", limit: 10 });
 
     expect(
-      qaClausesIn(search.mock.calls[0]?.[0]).length,
+      qaClausesIn(boutiqueListQuery()).length,
       "a boutique query with no qaView argument was unfiltered, so the default is the wrong way round",
     ).toBeGreaterThan(0);
   });
@@ -208,6 +215,8 @@ describe("boutique rows hide the QA shop", () => {
 // ---------------------------------------------------------------------------
 
 type ReaderAnswers = {
+  /** The boutiques' own records, or an Error when that index is down. */
+  positions?: { id: number; position: number | null }[] | Error;
   boutiques?: any;
   categories?: any;
   /** Views per boutique id: the product ids, the total, or an Error. */
@@ -221,6 +230,12 @@ type ReaderAnswers = {
 function routeReader(answers: ReaderAnswers) {
   search.mockImplementation(async (params: any) => {
     const body = params.body ?? {};
+    if (params.index === "boutiques_develop") {
+      if (answers.positions instanceof Error) throw answers.positions;
+      return {
+        hits: { hits: (answers.positions ?? []).map((b) => ({ _source: b })) },
+      };
+    }
     if (body.aggs?.boutiques_composite) return answers.boutiques ?? {};
     if (body.aggs?.filtered_results) return answers.categories ?? {};
     if (params.index === "product_views_develop") {
@@ -426,7 +441,7 @@ describe("the boutique row (getBoutiques)", () => {
       sellerId: "s-1",
     });
 
-    const sent = search.mock.calls[0][0];
+    const sent = boutiqueListQuery();
     expect(
       sent.body.aggs.boutiques_composite.composite.after,
       "the next page did not continue from the given cursor",
@@ -465,6 +480,80 @@ describe("the boutique row (getBoutiques)", () => {
         flat_photo_path: null,
       },
     ]);
+  });
+
+  // The backend saves a new boutique order on the boutique's own record. The
+  // copy on the products kept the old order (seen on staging, 2026-12-26), so
+  // the home page showed the old order too.
+  it("sorts by the boutique's own position, not by the old copy on its products", async () => {
+    const reader = new ElasticsearchReader();
+    routeReader({
+      positions: [
+        { id: 1, position: 7 },
+        { id: 2, position: null },
+      ],
+      boutiques: {
+        aggregations: {
+          boutiques_composite: {
+            after_key: { boutique_position: 7, boutique_id: 1 },
+            buckets: [{ key: { boutique_position: 7, boutique_id: 1 }, ...shopBucket(shopA) }],
+          },
+        },
+      },
+    });
+
+    const result: any = await reader.getBoutiques({ language: "en", limit: 5, searchAfter: [3, 9] });
+
+    const sent = boutiqueListQuery();
+    const { size, sources, after } = sent.body.aggs.boutiques_composite.composite;
+    const sortField = sources[0].boutique_position.terms.field;
+    const runtimeField = sent.body.runtime_mappings?.[sortField];
+    expect(
+      runtimeField?.script?.params?.positions,
+      `the list is sorted by "${sortField}", which does not carry the boutiques' own positions`,
+    ).toEqual({ "1": 7 });
+    expect(
+      runtimeField.script.source,
+      "a boutique with no position of its own has no fallback to the copy on its products, so it would disappear",
+    ).toContain("doc['boutique_position']");
+    expect(sources[0].boutique_position.terms.order, "the lowest position no longer comes first").toBe("asc");
+    expect(sources[1], "two boutiques with one position are no longer ordered by id").toEqual({
+      boutique_id: { terms: { field: "boutique_id", order: "asc" } },
+    });
+    expect(size, "the page size changed").toBe(5);
+    expect(after, "the next page did not continue from the given cursor").toEqual({
+      boutique_position: 3,
+      boutique_id: 9,
+    });
+    expect(result.boutiques[0].position, "the shop still reports the old copy of its position").toBe(7);
+    expect(result.searchAfter, "the next cursor does not carry the new position").toEqual([7, 1]);
+  });
+
+  it("still lists the boutiques when their own positions cannot be read", async () => {
+    const reader = new ElasticsearchReader();
+    routeReader({
+      positions: new Error("boutiques index down"),
+      boutiques: {
+        aggregations: { boutiques_composite: { buckets: [shopBucket(shopA)] } },
+      },
+    });
+
+    const result: any = await reader.getBoutiques({ language: "en", limit: 5 });
+
+    expect(
+      result.boutiques.map((b: any) => b.slug),
+      "the boutique list went empty because the search index of boutique positions was down",
+    ).toEqual(["shop-a"]);
+    const sent = boutiqueListQuery();
+    const sortField = sent.body.aggs.boutiques_composite.composite.sources[0].boutique_position.terms.field;
+    expect(
+      sent.body.runtime_mappings?.[sortField]?.script?.params?.positions,
+      "with no positions read, the list is not sorted by the copy on the products",
+    ).toEqual({});
+    expect(
+      LogServerError.mock.calls.map((call: any[]) => call[0]?.error),
+      "the failed read of the boutique positions was not reported",
+    ).toEqual(["boutiques index down"]);
   });
 
   it("falls back to the product's first image when the category has no thumbnail", async () => {
@@ -630,7 +719,10 @@ describe("the boutique row (getBoutiques)", () => {
     search.mockRejectedValue("plain");
     await expect(reader.getBoutiques({ language: "en", limit: 1 }), "a thrown string was hidden").rejects.toBe("plain");
     expect(
-      LogServerError.mock.calls.map((call: any[]) => call[0]?.error),
+      LogServerError.mock.calls
+        .map((call: any[]) => call[0])
+        .filter((report) => report?.scenario === "getBoutiques in elasticsearch-reader")
+        .map((report) => report.error),
       "the failed boutique searches were not reported",
     ).toEqual(["down", "plain"]);
   });
