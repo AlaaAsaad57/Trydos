@@ -6,7 +6,6 @@ The text you type is matched against these fields, in English and Arabic:
 - product name (strongest match)
 - product slug
 - product descriptors and labels
-- product "similar words" (extra words the admin added to the product)
 - product details / description (weak match)
 - category name
 - brand name
