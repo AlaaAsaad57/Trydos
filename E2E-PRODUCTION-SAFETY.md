@@ -537,8 +537,6 @@ Stock must be above zero (`helpers.ts:912`) and is set **very high, once**.
   with `detailed_error[].code = "name"` (`:1099`). So "create the location"
   really means "find it, or create it" — a 422 on the name is success, not
   failure.
-- A known create-only backend bug applies to `custom_data.similar_words`:
-  500 on create, fine on update.
 
 ### Three conditions, and none is optional
 
@@ -944,8 +942,6 @@ in the ticket.
   (`:922`). So the seed must build a product complete enough to activate —
   images included — not a stub. **This is what will decide the ticket's real
   size.**
-- A known create-only backend bug applies: `custom_data.similar_words` returns
-  500 on create and works on update. The seed will meet it.
 
 ---
 

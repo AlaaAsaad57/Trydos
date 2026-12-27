@@ -1326,7 +1326,6 @@ describe("ProductEditor — Add with AI hand-off", () => {
     suggestion: {
       title: "White Silk Robe",
       description: "A soft robe.",
-      similar_words: ["robe"],
       meta_title: "White Silk Robe",
       meta_description: "A soft silk robe.",
       brand_id: 2,
@@ -1383,7 +1382,7 @@ describe("ProductEditor — Add with AI hand-off", () => {
     expect(h.props.form.meta_image, "the AI photo is not the meta image").toBe("a1b2c3.jpg");
     expect(h.props.form.default_language_code, "the product's default language is not the page language").toBe("ar");
     expect(h.props.form.translations, "the Arabic translation row was not filled from the AI").toEqual([
-      { language_code: "ar", name: "White Silk Robe", description: "<p>A soft robe.</p>", similar_words: ["robe"] },
+      { language_code: "ar", name: "White Silk Robe", description: "<p>A soft robe.</p>" },
     ]);
   });
 

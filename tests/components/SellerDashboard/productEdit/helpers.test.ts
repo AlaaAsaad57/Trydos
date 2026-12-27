@@ -18,7 +18,6 @@ import {
   combos,
   renderableDescriptorGroups,
   isSellerProductIdTaken,
-  parseSimilarWords,
   buildSyncColorImages,
   buildFormFromEdit,
   dedupeTranslations,
@@ -227,7 +226,7 @@ const validForm = (over: Partial<ProductForm> = {}): ProductForm => ({
   boutique_id: "2",
   description: "<p>desc</p>",
   translations: [
-    { language_code: "en", name: "Shirt", description: "<p>Nice</p>", similar_words: [] },
+    { language_code: "en", name: "Shirt", description: "<p>Nice</p>" },
   ],
   ...over,
 });
@@ -321,15 +320,6 @@ describe("small helpers — remaining branches", () => {
     expect(isSellerProductIdTaken(undefined as any, ["A"]), "a missing id was reported as taken").toBe(false);
   });
 
-  it("parseSimilarWords reads arrays, JSON strings and comma lists", () => {
-    expect(parseSimilarWords(["a", "", 3]), "an array was not kept").toEqual(["a", "3"]);
-    expect(parseSimilarWords('["x","y"]'), "a JSON array string was not parsed").toEqual(["x", "y"]);
-    expect(parseSimilarWords("red, blue ,"), "a comma list was not split").toEqual(["red", "blue"]);
-    expect(parseSimilarWords("5"), "a JSON number was read as words").toEqual([]);
-    expect(parseSimilarWords(""), "an empty string was read as words").toEqual([]);
-    expect(parseSimilarWords(null), "null was read as words").toEqual([]);
-  });
-
   it("fileName reads file_path / image objects and returns '' for nothing", () => {
     expect(fileName({ file_path: "https://x/y/p.png#frag" }), "file_path was not read").toBe("p.png");
     expect(fileName({ image: "a/b/c.jpg" }), "image was not read").toBe("c.jpg");
@@ -384,9 +374,9 @@ describe("small helpers — remaining branches", () => {
 
   it("dedupeTranslations keeps the first row per language and drops blank codes", () => {
     const out = dedupeTranslations([
-      { language_code: "en", name: "a", description: "", similar_words: [] },
-      { language_code: " EN ", name: "b", description: "", similar_words: [] },
-      { language_code: "", name: "c", description: "", similar_words: [] },
+      { language_code: "en", name: "a", description: "" },
+      { language_code: " EN ", name: "b", description: "" },
+      { language_code: "", name: "c", description: "" },
       { name: "d" } as any,
     ]);
     expect(out.map((t) => t.name), "a duplicate or blank language survived").toEqual(["a"]);
@@ -478,8 +468,8 @@ describe("buildFormFromEdit", () => {
       { name: "", url: "" },
     ]);
     expect(form.translations, "translations were not mapped and deduped").toEqual([
-      { id: 5, language_code: "en", name: "N", description: "D", similar_words: ["a", "b"] },
-      { id: undefined, language_code: "ar", name: "", description: "desc", similar_words: [] },
+      { id: 5, language_code: "en", name: "N", description: "D" },
+      { id: undefined, language_code: "ar", name: "", description: "desc" },
     ]);
     expect(form.unit_price, "a formatted price was not cleaned").toBe("1000");
     expect(form.brand_id, "brand id was not a string").toBe("4");
@@ -674,8 +664,8 @@ describe("validate — names the exact cell or language", () => {
     const e = validate(
       validForm({
         translations: [
-          { language_code: "en", name: "Boot", description: "Good", similar_words: [] },
-          { language_code: "tr", name: "Bot", description: "", similar_words: [] },
+          { language_code: "en", name: "Boot", description: "Good" },
+          { language_code: "tr", name: "Bot", description: "" },
         ],
       }),
     );
@@ -890,15 +880,15 @@ describe("validate — every rule", () => {
 
   it("on edit refuses a half-written translation", () => {
     const nameOnly = validate(
-      validForm({ translations: [{ language_code: "en", name: "Shirt", description: "<p> </p>", similar_words: [] }] }),
+      validForm({ translations: [{ language_code: "en", name: "Shirt", description: "<p> </p>" }] }),
     );
     expect(nameOnly.translations, "a name without a description was accepted").toBe("Description is required for EN");
     const descOnly = validate(
       validForm({
         translations: [
-          { language_code: "en", name: "Shirt", description: "d", similar_words: [] },
-          { language_code: "tr", name: undefined as any, description: undefined as any, similar_words: [] },
-          { language_code: "ar", name: "", description: "وصف", similar_words: [] },
+          { language_code: "en", name: "Shirt", description: "d" },
+          { language_code: "tr", name: undefined as any, description: undefined as any },
+          { language_code: "ar", name: "", description: "وصف" },
         ],
       }),
     );
@@ -917,9 +907,9 @@ describe("buildUpdateFormData", () => {
         tax_type: "weird",
         extra_price_for_country: [{ country_iso: "", extra_price: "9" }, { country_iso: "iq", extra_price: "x" }],
         translations: [
-          { id: 7, language_code: "en", name: "N", description: "<p>D</p>", similar_words: [" a ", ""] },
-          { language_code: "ar", name: "", description: "", similar_words: undefined as any },
-          { id: "", language_code: "tr", name: "T", description: "d", similar_words: [] },
+          { id: 7, language_code: "en", name: "N", description: "<p>D</p>" },
+          { language_code: "ar", name: "", description: "" },
+          { id: "", language_code: "tr", name: "T", description: "d" },
         ],
       }),
     );
@@ -937,7 +927,6 @@ describe("buildUpdateFormData", () => {
       { country_iso: "iq", extra_price: 0 },
     ]);
     expect(fd.get("custom_data[0][id]"), "the English row id was not echoed").toBe("7");
-    expect(fd.getAll("custom_data[0][similar_words][]"), "similar words were not trimmed").toEqual(["a"]);
     expect(fd.has("custom_data[1][id]"), "an id was invented for a row without one").toBe(false);
     expect(fd.get("custom_data[1][name]"), "an empty name was not sent as ''").toBe("");
     expect(fd.has("custom_data[2][id]"), "an empty id was sent").toBe(false);
@@ -1010,14 +999,13 @@ describe("buildUpdateFormData", () => {
     const withRow = buildUpdateFormData(
       validForm({
         default_language_code: "ar",
-        translations: [{ language_code: "ar", name: "", description: "", similar_words: [" w ", " "] }],
+        translations: [{ language_code: "ar", name: "", description: "" }],
       }),
       true,
     );
     expect(withRow.get("default_language_code"), "the default language was not sent").toBe("ar");
     expect(withRow.get("custom_data[0][language_code]"), "the default-language row was not used").toBe("ar");
     expect(withRow.get("custom_data[0][name]"), "an empty row name did not fall back to the form name").toBe("Shirt");
-    expect(withRow.getAll("custom_data[0][similar_words][]"), "similar words were not trimmed").toEqual(["w"]);
 
     const noRow = buildUpdateFormData(
       validForm({ default_language_code: undefined, translations: [], name: "", description: "" }),
@@ -1081,9 +1069,9 @@ describe("buildDiff", () => {
       },
       colorImages: { "#F00": ["a"] },
       translations: [
-        { language_code: "en", name: "A", description: "d", similar_words: ["x"] },
-        { language_code: "ar", name: "B", description: "", similar_words: [] },
-        { language_code: "tr", name: "T", description: "", similar_words: [] },
+        { language_code: "en", name: "A", description: "d" },
+        { language_code: "ar", name: "B", description: "" },
+        { language_code: "tr", name: "T", description: "" },
       ],
       default_language_code: "en",
     });
@@ -1119,10 +1107,10 @@ describe("buildDiff", () => {
       },
       colorImages: { "#00F": ["b"] },
       translations: [
-        { language_code: "en", name: "A2", description: "", similar_words: [] },
-        { language_code: "ku", name: "K", description: "kd", similar_words: ["k"] },
-        { language_code: "xx", name: "", description: "", similar_words: [] },
-        { language_code: "tr", name: "T", description: "", similar_words: [] },
+        { language_code: "en", name: "A2", description: "" },
+        { language_code: "ku", name: "K", description: "kd" },
+        { language_code: "xx", name: "", description: "" },
+        { language_code: "tr", name: "T", description: "" },
       ],
       default_language_code: "ar",
       cloud_video: "v.mp4",
@@ -1200,12 +1188,11 @@ describe("buildDiff", () => {
       changes: [
         { fieldLabel: "Product Name", from: "A", to: "A2" },
         { fieldLabel: "Description", from: "d", to: "—" },
-        { fieldLabel: "Keywords / Search Terms", from: "x", to: "—" },
       ],
     });
     expect(lang("ar"), "the removed Arabic row is wrong").toMatchObject({ status: "removed", changes: [{ from: "B", to: "—" }] });
     expect(lang("ku").changes.map((c) => c.fieldLabel), "the added Kurdish row does not list its fields").toEqual([
-      "Product Name", "Description", "Keywords",
+      "Product Name", "Description",
     ]);
     expect(lang("xx"), "an added row with no name is wrong").toMatchObject({ langName: "XX", changes: [{ to: "—" }] });
     expect(tr.some((x) => x.langCode === "tr"), "an unchanged language was listed").toBe(false);
@@ -1228,8 +1215,8 @@ describe("buildDiff", () => {
       sizes: [{ id: 1, name: "M" }],
       variations: { M: row({ price: "", qty: "" }), Z: row({ price: "1" }) },
       translations: [
-        { language_code: "ar", name: "", description: "", similar_words: [] },
-        { language_code: "en", name: "", description: "x", similar_words: undefined as any },
+        { language_code: "ar", name: "", description: "" },
+        { language_code: "en", name: "", description: "x" },
       ],
       default_language_code: undefined,
     });
@@ -1244,8 +1231,8 @@ describe("buildDiff", () => {
       sizes: [],
       variations: { Red: row(), Z: row({ price: "" }) },
       translations: [
-        { language_code: "en", name: "", description: "", similar_words: undefined as any },
-        { language_code: "tr", name: "", description: "", similar_words: [] },
+        { language_code: "en", name: "", description: "" },
+        { language_code: "tr", name: "", description: "" },
       ],
       default_language_code: "ku",
     });
@@ -1308,5 +1295,52 @@ describe("buildDiff", () => {
       { groupLabel: "Sub-sub Categories", added: ["#4"], removed: [] },
     ]);
     expect(diff.find((d) => d.key === "tags_ids")?.listDetails, "tags with no lookups did not show ids").toEqual({ added: ["#2"], removed: ["#1"] });
+  });
+});
+
+/* ------------------------- product similar words -------------------------- */
+
+// The app stopped using the similar words of a product
+// (_specs/remove-similar-words). The backend may still send them.
+describe("a product that has similar words in the backend", () => {
+  const loaded = (words: string[]) =>
+    buildFormFromEdit(
+      {
+        name: "Boot",
+        translations: [
+          { id: 5, language_code: "en", name: "Boot", details: "<p>Good</p>", similar_words: JSON.stringify(words) },
+          { id: 6, language_code: "ar", name: "حذاء", details: "<p>جيد</p>", similar_words: words },
+        ],
+      },
+      lookupsWith(),
+    );
+  const keysAbout = (fd: FormData) => Array.from(fd.keys()).filter((k) => /similar/i.test(k));
+
+  it("is saved without them, and still sends the row id, language, name and description (AC-4)", () => {
+    const fd = buildUpdateFormData(loaded(["shoe", "boots"]));
+
+    expect(keysAbout(fd), "an edit sent similar words to the core backend").toEqual([]);
+    expect(fd.get("custom_data[0][id]"), "the English row id was not sent").toBe("5");
+    expect(fd.get("custom_data[0][language_code]"), "the first row is not English").toBe("en");
+    expect(fd.get("custom_data[0][name]"), "the English name was not sent").toBe("Boot");
+    expect(fd.get("custom_data[0][description]"), "the English description was not sent").toBe("<p>Good</p>");
+    expect(fd.get("custom_data[1][id]"), "the Arabic row id was not sent").toBe("6");
+    expect(fd.get("custom_data[1][name]"), "the Arabic name was not sent").toBe("حذاء");
+  });
+
+  it("sends no similar words for a new product, even if the row holds some (AC-4)", () => {
+    const row = { language_code: "en", name: "Boot", description: "<p>Good</p>", similar_words: ["shoe"] };
+    const fd = buildUpdateFormData(validForm({ default_language_code: "en", translations: [row] }), true);
+
+    expect(keysAbout(fd), "a new product sent similar words to the core backend").toEqual([]);
+    expect(fd.get("custom_data[0][name]"), "the name was not sent").toBe("Boot");
+    expect(fd.get("custom_data[0][description]"), "the description was not sent").toBe("<p>Good</p>");
+  });
+
+  it("shows no change when only the similar words differ (AC-5)", () => {
+    expect(
+      buildDiff(loaded(["shoe"]), loaded(["boots"]), lookupsWith()).map((d) => d.key),
+      "similar words still appear in the list of changes",
+    ).toEqual([]);
   });
 });

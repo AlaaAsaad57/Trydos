@@ -92,6 +92,7 @@ beforeEach(() => {
                   text: JSON.stringify({
                     title: "Slim Jeans",
                     description: "Blue jeans.",
+                    // No longer asked for. The route must drop it (AC-6).
                     similar_words: ["jeans", "denim"],
                     meta_title: "Slim Jeans",
                     meta_description: "Blue slim jeans.",
@@ -132,7 +133,6 @@ describe("the AI autofill route", () => {
       data: {
         title: "Slim Jeans",
         description: "Blue jeans.",
-        similar_words: ["jeans", "denim"],
         meta_title: "Slim Jeans",
         meta_description: "Blue slim jeans.",
         brand_id: 2,

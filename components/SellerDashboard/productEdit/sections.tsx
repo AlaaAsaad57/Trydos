@@ -1720,93 +1720,14 @@ const LANGS = [
   { code: "ku", label: "Kurdî" },
 ];
 
-function SimilarWordsInput({
-  words = [],
-  disabled = false,
-  onChange,
-}: {
-  words: string[];
-  disabled?: boolean;
-  onChange: (words: string[]) => void;
-}) {
-  const [inputValue, setInputValue] = useState("");
-
-  const handleAdd = () => {
-    const trimmed = inputValue.trim();
-    if (!trimmed) return;
-    if (!words.includes(trimmed)) {
-      onChange([...words, trimmed]);
-    }
-    setInputValue("");
-  };
-
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      handleAdd();
-    }
-  };
-
-  const handleRemove = (index: number) => {
-    onChange(words.filter((_, i) => i !== index));
-  };
-
-  return (
-    <div className="mt-3" data-field="similar_words">
-      <p className="text-[13px] medium text-[#505050] mb-1.5">{t("Similar Words")}</p>
-      <div className="flex flex-wrap items-center gap-2 p-2.5 bg-[#f8f8f8] border border-[#ededed] rounded-[12px] min-h-[44px]">
-        {words.map((w, idx) => (
-          <span
-            key={idx}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white border border-[#ededed] text-[#3c3c3c] text-[12px] medium shadow-sm"
-          >
-            {w}
-            {!disabled && (
-              <button
-                type="button"
-                onClick={() => handleRemove(idx)}
-                className="w-4 h-4 rounded-full hover:bg-[#f4f4f4] flex items-center justify-center text-[#8e8e8e] hover:text-[#f85555] transition-colors text-[10px]"
-              >
-                ✕
-              </button>
-            )}
-          </span>
-        ))}
-        {!disabled && (
-          <div className="flex items-center gap-1.5 flex-1 min-w-[180px]">
-            <input
-              type="text"
-              value={inputValue}
-              disabled={disabled}
-              placeholder={t("Type a word and press Enter")}
-              onChange={(e) => setInputValue(e.target.value)}
-              onKeyDown={handleKeyDown}
-              className="flex-1 bg-transparent text-[13px] text-[#3c3c3c] outline-none px-1 h-[30px]"
-            />
-            {inputValue.trim() && (
-              <button
-                type="button"
-                onClick={handleAdd}
-                className="px-2.5 h-[28px] rounded-[8px] bg-[#5d5d5d] text-white text-[11px] medium hover:bg-[#4a4a4a] transition-colors"
-              >
-                {t("Add")}
-              </button>
-            )}
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
 export function TranslationsSection({ form, patch, errors, disabled, isCreate }: SectionProps) {
   const defaultLang = form.default_language_code || "en";
 
-  const setTr = (code: string, field: "name" | "description" | "similar_words", v: any) => {
+  const setTr = (code: string, field: "name" | "description", v: any) => {
     const exists = form.translations.some((t2) => t2.language_code === code);
     const next = exists
       ? form.translations.map((t2) => (t2.language_code === code ? { ...t2, [field]: v } : t2))
-      : [...form.translations, { language_code: code, name: "", description: "", similar_words: [], [field]: v }];
+      : [...form.translations, { language_code: code, name: "", description: "", [field]: v }];
     patch({ translations: next });
   };
 
@@ -1815,7 +1736,6 @@ export function TranslationsSection({ form, patch, errors, disabled, isCreate }:
       language_code: newCode,
       name: form.name || "",
       description: form.description || "",
-      similar_words: [],
     };
     patch({
       default_language_code: newCode,
@@ -1828,7 +1748,6 @@ export function TranslationsSection({ form, patch, errors, disabled, isCreate }:
     const tr = form.translations.find((x) => x.language_code === defaultLang) || {
       name: form.name || "",
       description: form.description || "",
-      similar_words: [],
     };
 
     return (
@@ -1877,11 +1796,6 @@ export function TranslationsSection({ form, patch, errors, disabled, isCreate }:
                 }}
               />
             </DashField>
-            <SimilarWordsInput
-              words={tr.similar_words || []}
-              disabled={disabled}
-              onChange={(words) => setTr(defaultLang, "similar_words", words)}
-            />
           </div>
         </div>
       </Section>
@@ -1896,7 +1810,6 @@ export function TranslationsSection({ form, patch, errors, disabled, isCreate }:
           const tr = form.translations.find((x) => x.language_code === l.code) || {
             name: "",
             description: "",
-            similar_words: [],
           };
           return (
             <div key={l.code} className="rounded-[12px] border border-[#ededed] p-4 space-y-4">
@@ -1910,11 +1823,6 @@ export function TranslationsSection({ form, patch, errors, disabled, isCreate }:
                   onChange={(v) => setTr(l.code, "description", v)}
                 />
               </DashField>
-              <SimilarWordsInput
-                words={tr.similar_words || []}
-                disabled={disabled}
-                onChange={(words) => setTr(l.code, "similar_words", words)}
-              />
             </div>
           );
         })}

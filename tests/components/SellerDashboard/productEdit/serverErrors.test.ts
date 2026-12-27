@@ -69,6 +69,10 @@ describe("mapping a refused save onto the form's fields (AC-1 … AC-8, AC-11 �
       result.messages,
       "an unanticipated field name was dropped instead of being shown as text — the old allowlist bug",
     ).toContain("The backend refused this");
+    expect(
+      Object.keys(result.fields),
+      "a field was marked for a name that has no input on the form",
+    ).toEqual([]);
   });
 
   it("AC-5: a code naming an item inside a list marks that list's own field", () => {
@@ -354,21 +358,6 @@ describe("the set of fields that can show a message (AC-10)", () => {
       ).toBe("The backend refused this");
     },
   );
-
-  it("does not bind similar_words, which carries an anchor but has no message slot", () => {
-    const result = mapServerErrors(
-      refusal([{ code: "similar_words", message: "Too many similar words" }]),
-    );
-
-    expect(
-      result.fields.similar_words,
-      "similar_words was marked, but it has nowhere to show a message — a silent swallow",
-    ).toBeUndefined();
-    expect(
-      result.messages,
-      "the similar_words refusal was dropped instead of being shown as text",
-    ).toContain("Too many similar words");
-  });
 });
 
 describe("the summary line shown alongside a refusal (AC-25)", () => {

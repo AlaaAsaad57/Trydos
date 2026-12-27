@@ -16,8 +16,6 @@ const MAX_IMAGE_BYTES = 7 * 1024 * 1024;
 const IMAGE_TIMEOUT_MS = 10_000;
 const AI_TIMEOUT_MS = 30_000;
 const TITLE_MAX = 255;
-const SIMILAR_WORDS_MAX = 10;
-const SIMILAR_WORD_MAX = 50;
 const AI_MODEL = "gemini-2.5-flash";
 const AI_URL = `https://generativelanguage.googleapis.com/v1beta/models/${AI_MODEL}:generateContent`;
 
@@ -62,8 +60,6 @@ export interface AutofillImage {
 export interface AutofillSuggestion {
   title: string | null;
   description: string | null;
-  /** Short search words a shopper may type, in the product language. */
-  similar_words: string[];
   meta_title: string | null;
   meta_description: string | null;
   brand_id: number | null;
@@ -307,7 +303,6 @@ export function instructionsFor(language: string): string {
     "You help a seller add a product to an online shop. Look at the product photo.",
     "Write a short, marketable product title of at most 100 characters.",
     "Write a short, factual description of 2 to 4 sentences.",
-    "Give 3 to 10 similar words: short search words a shopper may type to find this product.",
     "Write an SEO meta title of at most 60 characters and an SEO meta description of at most 160 characters.",
     `Always write in ${name}, whatever text appears in the photo.`,
     "Describe only what is visible. Never invent sizes, materials, specifications or prices.",
@@ -355,7 +350,6 @@ export function buildGeminiRequest(
         properties: {
           title: nullable("STRING"),
           description: nullable("STRING"),
-          similar_words: { type: "ARRAY", items: { type: "STRING" } },
           meta_title: nullable("STRING"),
           meta_description: nullable("STRING"),
           brand_id: nullable("INTEGER"),
@@ -366,7 +360,6 @@ export function buildGeminiRequest(
         required: [
           "title",
           "description",
-          "similar_words",
           "meta_title",
           "meta_description",
           "brand_id",
@@ -426,18 +419,6 @@ const toText = (v: unknown, max?: number): string | null => {
   return max ? t.slice(0, max) : t;
 };
 
-/** Strings only, trimmed, no blanks or repeats, capped in count and length. */
-const toWords = (v: unknown): string[] => {
-  if (!Array.isArray(v)) return [];
-  const out: string[] = [];
-  for (const w of v) {
-    const word = toText(w, SIMILAR_WORD_MAX);
-    if (word && !out.includes(word)) out.push(word);
-    if (out.length === SIMILAR_WORDS_MAX) break;
-  }
-  return out;
-};
-
 /** Every id must be one we sent, and the three levels must fit together. */
 export function checkSuggestion(raw: any, lists: AutofillLists): AutofillSuggestion {
   const brandIds = new Set(lists.brands.map((b) => b.id));
@@ -461,7 +442,6 @@ export function checkSuggestion(raw: any, lists: AutofillLists): AutofillSuggest
   return {
     title: toText(raw?.title, TITLE_MAX),
     description: toText(raw?.description),
-    similar_words: toWords(raw?.similar_words),
     meta_title: toText(raw?.meta_title, TITLE_MAX),
     meta_description: toText(raw?.meta_description),
     brand_id: brand !== null && brandIds.has(brand) ? brand : null,

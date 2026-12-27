@@ -23,7 +23,6 @@ export function productLanguage(local: string | undefined): string {
 export interface AiSuggestion {
   title: string | null;
   description: string | null;
-  similar_words: string[];
   meta_title: string | null;
   meta_description: string | null;
   brand_id: number | null;
@@ -106,7 +105,6 @@ export function applyAiSuggestion(form: ProductForm, prefill: AiPrefill): Produc
         language_code: language,
         name,
         description,
-        similar_words: Array.isArray(s.similar_words) ? s.similar_words : [],
       },
     ],
   };

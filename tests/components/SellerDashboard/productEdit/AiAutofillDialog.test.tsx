@@ -23,7 +23,6 @@ import { act, fireEvent, renderWithProviders, screen, waitFor } from "../../../r
 const SUGGESTION = {
   title: "White Silk Robe",
   description: "A soft robe.",
-  similar_words: ["robe"],
   meta_title: "White Silk Robe",
   meta_description: "A soft silk robe.",
   brand_id: 2,

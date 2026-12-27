@@ -15,7 +15,6 @@ const prefill = (over: Partial<AiPrefill["suggestion"]> = {}, language = "en"): 
   suggestion: {
     title: "White Silk Robe",
     description: "A soft robe.\n\nIt has a belt.",
-    similar_words: ["robe", "silk robe"],
     meta_title: "White Silk Robe | Shop",
     meta_description: "A soft white silk robe.",
     brand_id: 2,
@@ -60,8 +59,10 @@ describe("applyAiSuggestion", () => {
     expect(form.meta_image_url, "the meta image has no preview").toBe("blob:preview");
   });
 
-  it("puts the name, description and similar words into the translation row of the seller's language, and makes it the product's default language", () => {
-    const form = applyAiSuggestion(emptyProductForm(), prefill({}, "ar"));
+  it("puts only the language, name and description into the translation row of the seller's language, and makes it the product's default language", () => {
+    // An answer from an older server can still hold similar words (AC-6).
+    const older = { similar_words: ["robe", "silk robe"] } as Partial<AiPrefill["suggestion"]>;
+    const form = applyAiSuggestion(emptyProductForm(), prefill(older, "ar"));
 
     expect(form.default_language_code, "the default language is not the seller's page language").toBe("ar");
     expect(form.translations, "the Arabic translation row is not the AI text").toEqual([
@@ -69,7 +70,6 @@ describe("applyAiSuggestion", () => {
         language_code: "ar",
         name: "White Silk Robe",
         description: "<p>A soft robe.</p><p>It has a belt.</p>",
-        similar_words: ["robe", "silk robe"],
       },
     ]);
     expect(form.name, "Name was not filled alongside the translation row").toBe("White Silk Robe");
@@ -92,7 +92,6 @@ describe("applyAiSuggestion", () => {
         category_id: null,
         sub_category_id: null,
         sub_sub_category_id: null,
-        similar_words: [],
         meta_title: null,
         meta_description: null,
       }),
@@ -102,7 +101,6 @@ describe("applyAiSuggestion", () => {
     expect(form.description, "an empty description filled Description").toBe("");
     expect(form.meta_title, "an empty meta title filled Meta Title").toBe("");
     expect(form.meta_description, "an empty meta description filled Meta Description").toBe("");
-    expect(form.translations[0]?.similar_words, "empty similar words became something else").toEqual([]);
     expect(form.brand_id, "an empty brand selected a brand").toBe("");
     expect(form.category_id, "an empty category selected a chip").toEqual([]);
     expect(form.images.length, "the photo was lost when the AI found nothing").toBe(1);
