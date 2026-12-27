@@ -32,10 +32,10 @@ A few cases appear in two sections, because two flows share them (for example a 
 
 | Section | ✅ | ⚠️ | ❌ | Rows |
 |---|---|---|---|---|
-| Viewing pages | 29 | 13 | 40 | 82 |
-| Search | 5 | 3 | 44 | 52 |
-| Filter | 0 | 3 | 50 | 53 |
-| Sort | 0 | 1 | 41 | 42 |
+| Viewing pages | 31 | 13 | 38 | 82 |
+| Search | 6 | 3 | 43 | 52 |
+| Filter | 2 | 7 | 44 | 53 |
+| Sort | 3 | 2 | 37 | 42 |
 | Product page actions | 13 | 1 | 41 | 55 |
 | Add to cart | 10 | 5 | 53 | 68 |
 | Cart | 17 | 13 | 38 | 68 |
@@ -47,7 +47,7 @@ A few cases appear in two sections, because two flows share them (for example a 
 | Chat | 26 | 19 | 47 | 92 |
 | Stories | 25 | 11 | 42 | 78 |
 | Locale, region, navigation and other | 36 | 11 | 58 | 105 |
-| **Shopper total** | **268** | **132** | **636** | **1036** |
+| **Shopper total** | **276** | **137** | **623** | **1036** |
 
 ### Seller dashboard
 
@@ -66,18 +66,18 @@ A few cases appear in two sections, because two flows share them (for example a 
 
 | | ✅ | ⚠️ | ❌ | Rows |
 |---|---|---|---|---|
-| **All sections** | **345 (20%)** | **174 (10%)** | **1202 (70%)** | **1721** |
+| **All sections** | **353 (21%)** | **179 (10%)** | **1189 (69%)** | **1721** |
 
 What the numbers say:
 - The e2e suite proves the **main journeys** well: sign-in to each backend, add to bag, place a cash order, chat text messages, stories upload and delete, product comments, locale routing, and the QA safety lock.
 - Most ❌ rows are **edge cases and error branches**: refusals, empty states, paging, permission gates, RTL. Most of these have a unit test, so they are not untested. They are only unproved against the real backends.
-- Four areas have almost **no browser test at all**: filter (0 ✅), sort (0 ✅), seller orders and carts (0 ✅), and boutiques and gallery (0 ✅).
+- Two areas have almost **no browser test at all**: seller orders and carts (0 ✅), and boutiques and gallery (0 ✅). Filter (2 ✅) and sort (3 ✅) have only their main path.
 
 ## The most important gaps
 
 These are the gaps with the highest risk. Each one is a main path, or a path where real money or real data is involved.
 
-1. **Filter and sort are never used in a browser** (FLT-x17, FLT-x18, SORT-x9, SORT-x10). No test checks that the results really match a filter, or that prices really go up or down after a sort. GUEST-44 to GUEST-46 are reserved for this and not written yet.
+1. **Filter and sort have only their main path in a browser.** GUEST-44, GUEST-45 and LIST-01 to LIST-04 prove one filter, both price sorts, and page 2. Two filters together (FLT-x20), the filter panel (FLT-x1 to FLT-x15), a reload or browser back (FLT-x33, FLT-x34, SORT-x25, SORT-x28), and every other sort (SORT-x6 to SORT-x8, SORT-x12, SORT-x13) are still open.
 2. **No payment other than cash on delivery runs in e2e** (ORD-x31 to ORD-x34). RDB wallet, the RDB payment modal, the cart lock sheet, and card / crypto are unit only.
 3. **The seller's order actions never run against the backend** (SDO-x40 to SDO-x43). Confirm, Packed and Cancel are unit only. BUY-01 already places a real order, so the data for a test exists.
 4. **Product create and edit through the seller editor are never driven** (SDP-x71 to SDP-x81). The QA seed uses its own API body, so a broken form body would go unseen.
@@ -96,7 +96,7 @@ These are not coverage gaps. They are possible problems in the app or in the tes
 
 ### Possible app problems
 - **Search shows raw JSON to the shopper.** `components/Home/Search/SearchIcon.tsx` calls `showSuccessNotification(JSON.stringify(res.isAnalyzed))` (SRCH-x32).
-- **A price band that starts at 0 may be dropped.** `FiltersButton.tsx` (about line 145) uses `prices[0] &&`, which treats 0 as false (FLT-x12).
+- **A price band that starts at 0 may be dropped.** `FiltersButton.tsx` (about line 145) uses `prices[0] &&`, which treats 0 as false (FLT-x12). The code confirms it; no test does yet. The same band works by its address (LIST-02).
 - **Guest wishlist may be lost on sign-in.** The gateway and core keep separate lists and the app has no merge step (WISH-x34).
 - **Five seller sections draw an empty panel instead of Access Denied** when opened by link without permission: Gallery, Stories, Comments, Excel, Shop Info (SDE-x40, SDG-x3, SDM-x5, SDS-x4, SDX-x6, SDI-x14).
 - **The Users tile shows for roles that the Users section then refuses** (SDE-x41).
@@ -164,9 +164,9 @@ This section asks whether each storefront page opens and shows its content: home
 | VIEW-L1 | Featured page shows only products the featured query returns | ✅ | listings.live.spec.ts › GUEST-48 | Asks `/api/products/featured` first. |
 | VIEW-L2 | Flash deals page shows flash-deal products | ⚠️ | listings.live.spec.ts › GUEST-49 | Skips when staging has no flash deal (200 with none). |
 | VIEW-L3 | Featured listing never shows the QA shop | ✅ | qaLock.live.spec.ts › QA-09b | |
-| VIEW-L4 | Listing empty state (no products) | ❌ | — | GUEST-48/49 skip on empty; the empty UI is never asserted. |
+| VIEW-L4 | Listing empty state (no products) | ✅ | listings.live.spec.ts › LIST-06 | A brand that does not exist. The empty block of a search or sort in the browser is other code, and is not tested. |
 | VIEW-L5 | Listing loading skeleton (`ListingSkeleton`) | ❌ | — | unit only: tests/components/Server/Skeleton.test.tsx |
-| VIEW-L6 | Infinite scroll / next page on a listing | ❌ | — | unit only: tests/components/ListingPage/ProductInfiniteScroll.test.tsx. GUEST-44..46 are reserved, not written. |
+| VIEW-L6 | Infinite scroll / next page on a listing | ✅ | listings.live.spec.ts › GUEST-46 | Page 2 loads by itself, page 3 after a scroll. |
 | VIEW-L7 | Listing card content (image, name, price) | ❌ | — | unit only: tests/components/products/ProductCard/index.test.tsx |
 | VIEW-L8 | `/filters` page base view with no filter | ❌ | — | unit only: tests/app/filters/page.test.tsx |
 | VIEW-L9 | Boutique page (boutique view of the filters page) | ❌ | — | unit only: tests/components/filterPage/SearchBoutiquePage.test.tsx. QA-02b reads the route, not the page. |
@@ -242,12 +242,12 @@ This section asks whether each storefront page opens and shows its content: home
 |---|---|---|---|---|
 | VIEW-I3 | `(special)/navigation` | ❌ | — | unit only: tests/app/special/routes.test.tsx |
 
-**Summary:** 82 rows: ✅ 29 / ⚠️ 13 / ❌ 40.
+**Summary:** 82 rows: ✅ 31 / ⚠️ 13 / ❌ 38.
 
 **Top gaps:**
 1. **VIEW-E1 / VIEW-E3** — no e2e opens the 404 page or the route error boundary. A broken page can look green: one Elasticsearch throw blanks the page.
 2. **VIEW-P5 / VIEW-P6 / VIEW-P10 / VIEW-P11** — the product page is checked only for its name. Price, gallery, description and specs are never asserted in a browser.
-3. **VIEW-L6** — no listing case scrolls to the next page. GUEST-44..46 are reserved but not written.
+3. **VIEW-L5** — the grey boxes of a loading listing are never asserted.
 4. **VIEW-P16** — a missing product should redirect to home with `?message=product_not_found`. This has a unit test only.
 5. **VIEW-SEO11 / VIEW-SEO12 / VIEW-SEO13** — OG tags, canonical/hreflang and JSON-LD are never read from a served page.
 
@@ -303,13 +303,13 @@ Scope: the nav search overlay (typing, autocomplete, history, popular words, ima
 | SRCH-x45 | A `?search=` change refetches the grid and the filter list (no stale RSC) | ❌ | — | Unit only: SortableGrid.test.tsx, FilterListReactive.test.tsx |
 | SRCH-x46 | Empty the listing box to remove `?search=`; a search cleared elsewhere empties the box | ❌ | — | Unit only: SearchBoutiquePage.test.tsx |
 | SRCH-x47 | Listing box spinner and grey-text suggestion | ❌ | — | Unit only: SearchBoutiquePage.test.tsx |
-| SRCH-x48 | Search results paging on the listing (page 2+ keeps `search_text`) | ❌ | — | Unit only: tests/components/Server/ProductListConainer.test.tsx |
+| SRCH-x48 | Search results paging on the listing (page 2+ keeps `search_text`) | ✅ | listings.live.spec.ts › LIST-05 | Skips when the AI step of search is busy. |
 | SRCH-x49 | Old path `/filters/search/<word>` redirects to `?search=` | ❌ | — | Unit only: tests/utils/searchPathRedirect.test.ts |
 | SRCH-x50 | Search on the featured / flash-deal pages | ❌ | — | GUEST-48/49 open those pages with no word typed. |
 | SRCH-x51 | The compare page's own search box fills a slot | ✅ | compare.live.spec.ts › CMP-06 | A separate surface. A nothing-found answer names the search backend. |
 | SRCH-x52 | Header "search mode" (`enable_search`) and the body scroll lock while the overlay is open | ❌ | — | Unit only: SearchIcon.test.tsx (mocked DisableScroll / setEnableSearch) |
 
-**Summary:** ✅ 5 / ⚠️ 3 / ❌ 44 (52 rows). Most ❌ rows have a unit test. The browser suite tests only "open, type, see at least one link" (GUEST-03) and QA-mode visibility (QA-01/02/10, QA-09e).
+**Summary:** ✅ 6 / ⚠️ 3 / ❌ 43 (52 rows). Most ❌ rows have a unit test. The browser suite tests only "open, type, see at least one link" (GUEST-03) and QA-mode visibility (QA-01/02/10, QA-09e).
 
 **Top gaps:**
 - **SRCH-x4**: no e2e clicks a search result and lands on the product page. This is the main search journey.
@@ -321,7 +321,7 @@ Scope: the nav search overlay (typing, autocomplete, history, popular words, ima
 ### Filter
 Scope: the filter panel, the filter chip rows and the active-filter bar on `/filters`, `/featured`, `/flashDeals` and shop (`/filters/boutiques/<slug>`) pages. Sort and search text are in their own sections.
 
-**The key fact:** no e2e test opens a filter. No spec loads `/filters/...` and none taps a filter chip. `docs/testing/E2E_SCENARIOS.md` keeps GUEST-44 to GUEST-46 for "the filter, sort and paging cases, which are not written yet". Only three cases touch filter-like paths, and only from the side.
+**The key fact:** the browser suite taps **one** chip of the filter row (a brand, a colour or a price card), checks the products, and clears it again (GUEST-44, LIST-02 to LIST-04, LIST-06). No case opens the filter panel, and none combines two filters.
 
 Rating, gender, in-stock, discount and descriptor filters do not exist in the app. The Elasticsearch query (`services/elastic/helpers.ts` `buildBaseConditions`) filters only on shop, category, brand, color, size, price (country-aware), tags, and the featured and flash-deal flags. Descriptors are only search-text match fields. So those filter types have no rows.
 
@@ -338,13 +338,13 @@ Rating, gender, in-stock, discount and descriptor filters do not exist in the ap
 | FLT-x9 | Price-only reset (price cross) keeps the other chips | ❌ | — | unit only: `FiltersWindow/index.test.tsx` "clears only the price band" |
 | FLT-x10 | Live re-count after a chip change (waits 400 ms, asks once, asks again after a busy request) | ❌ | — | unit only: `FiltersWindow/index.test.tsx` |
 | FLT-x11 | Re-count request refused → error logged, chosen chips kept | ❌ | — | unit only: `FiltersWindow/index.test.tsx` |
-| FLT-x12 | "Search (Total Products: n)" button builds the filter URL | ❌ | — | unit only: `FiltersButton.test.tsx`. Possible bug: `prices[0] &&` drops a band with min 0 |
+| FLT-x12 | "Search (Total Products: n)" button builds the filter URL | ❌ | — | unit only: `FiltersButton.test.tsx`. Confirmed in the code, not by a test: `prices[0] &&` drops a band with min 0. LIST-02 opens such a band by its address, not by this button |
 | FLT-x13 | Panel with 0 matching products hides the Search button | ❌ | — | unit only: `FiltersButton.test.tsx` |
 | FLT-x14 | Panel Reset button returns to the applied filters | ❌ | — | unit only: `FiltersWindow/index.test.tsx` |
 | FLT-x15 | Panel on featured / flash pages builds `/featured/...` or `/flashDeals/...` | ❌ | — | unit only: `FiltersButton.test.tsx` |
 | FLT-x16 | Chip rows under the listing bar (category, brand, color, size, price) | ❌ | — | unit only: `tests/components/Server/FilterList.test.tsx` |
-| FLT-x17 | Apply one filter from a row chip → path like `/filters/brands/<slug>` | ❌ | — | unit only: `FilterItem.test.tsx`, `utils/listing/filterItemState.test.ts` |
-| FLT-x18 | Results really match the filter (each card has the brand/color/size) | ❌ | — | no test reads cards against a filter |
+| FLT-x17 | Apply one filter from a row chip → path like `/filters/brands/<slug>` | ✅ | `listings.live.spec.ts` › GUEST-44 | LIST-02 does the same with a price card, LIST-04 with a brand or a colour |
+| FLT-x18 | Results really match the filter (each card has the brand/color/size) | ⚠️ | `listings.live.spec.ts` › GUEST-44, LIST-02, LIST-04 | Brand, price, and a brand or a colour. A size is not tested |
 | FLT-x19 | Tap an active chip again to remove that one filter | ❌ | — | unit only: `filterItemState.test.ts` |
 | FLT-x20 | Combine two filter types (e.g. brand + color) | ❌ | — | unit only: `filterItemState.test.ts` |
 | FLT-x21 | Several values in one type (OR inside brands) | ❌ | — | unit only: `filterItemState.test.ts` |
@@ -355,7 +355,7 @@ Rating, gender, in-stock, discount and descriptor filters do not exist in the ap
 | FLT-x26 | Row-switch button and filter count dots (`countFilters`) | ❌ | — | unit only: `SwitchFiltersButton.test.tsx`, `FilterList.test.tsx` |
 | FLT-x27 | Active-filter bar (`filterInfo`) shows a chip for each applied type | ❌ | — | unit only: `FilterList.test.tsx` |
 | FLT-x28 | Remove one chip from the active-filter bar | ❌ | — | The app has no such control. The bar chips only show; use FLT-x19 or clear all |
-| FLT-x29 | Clear all (`reset_filter_button`) → plain `/filters`, `?search=` dropped | ❌ | — | unit only: `FilterList.test.tsx` |
+| FLT-x29 | Clear all (`reset_filter_button`) → plain `/filters`, `?search=` dropped | ⚠️ | `listings.live.spec.ts` › LIST-03 | The hidden product comes back and the address is plain. No case clears with a searched word |
 | FLT-x30 | Clear all on a shop page keeps the shop and hides its chip | ❌ | — | unit only: `FilterList.test.tsx` |
 | FLT-x31 | Active bar hidden on a shop page with nothing else applied | ❌ | — | unit only: `FilterList.test.tsx` |
 | FLT-x32 | A chip tap keeps the current `?search=` and `?sort=` | ❌ | — | unit only: `filterItemState.test.ts` |
@@ -364,9 +364,9 @@ Rating, gender, in-stock, discount and descriptor filters do not exist in the ap
 | FLT-x35 | A deep link `/filters/brands/x/colors/y` opens with those filters on | ❌ | — | unit only: `tests/utils/server/helpers.test.ts` (`parseFiltersFromParams`) |
 | FLT-x36 | Unknown path segment ignored; bad URL encoding does not break the page | ❌ | — | unit only: `tests/utils/server/helpers.test.ts` |
 | FLT-x37 | Price band written as `min-max` or `min,max` keeps both bounds | ❌ | — | unit only: `tests/components/Listing/FiltersPageContent.test.tsx` |
-| FLT-x38 | No results after a filter → "No products found" | ❌ | — | unit only: `tests/components/Server/ProductList.test.tsx` |
-| FLT-x39 | Loading more filtered results keeps the filter (same PIT snapshot) | ❌ | — | unit only: `ProductInfiniteScroll.test.tsx` |
-| FLT-x40 | Price filter uses the country price (`country_offer_prices`) | ❌ | — | unit only: `tests/services/elastic/helpers.test.ts` |
+| FLT-x38 | No results after a filter → "No products found" | ✅ | `listings.live.spec.ts` › LIST-06 | Opened by the address of a brand that does not exist |
+| FLT-x39 | Loading more filtered results keeps the filter (same PIT snapshot) | ⚠️ | `listings.live.spec.ts` › LIST-04 | Page 2 keeps the filter. The snapshot itself is unit only |
+| FLT-x40 | Price filter uses the country price (`country_offer_prices`) | ⚠️ | `listings.live.spec.ts` › LIST-02 | Each product is judged by its price for `sy`. A filter on the base price fails only when a product's two prices sit on two sides of the band |
 | FLT-x41 | Price chips and slider show the country currency and decimals | ❌ | — | unit only: `FilterItem.test.tsx` (currency cases) |
 | FLT-x42 | Shop page as a filter: banner shown, only that shop's products | ❌ | — | no e2e opens `/filters/boutiques/<slug>` |
 | FLT-x43 | Missing shop → home with `message=boutique_not_found` (full page and overlay) | ❌ | — | unit only: `FiltersPageContent.test.tsx` |
@@ -381,17 +381,17 @@ Rating, gender, in-stock, discount and descriptor filters do not exist in the ap
 | FLT-x52 | RTL (ar/ku): rows and chips run right to left | ❌ | — | unit only: `FilterList.test.tsx` |
 | FLT-x53 | QA shop never appears in filter results or the shop facet | ❌ | — | QA-09 checks home, featured and search route; `/filters` not checked |
 
-**Summary:** ✅ 0 · ⚠️ 3 · ❌ 50 (53 rows).
+**Summary:** ✅ 2 · ⚠️ 7 · ❌ 44 (53 rows).
 
 **Top gaps:**
-- **FLT-x18:** no test checks that the results really match a filter. A filter that does nothing would pass every run.
-- **FLT-x17 / FLT-x20:** applying one filter and combining two have no e2e at all. These are the core shopper paths.
-- **FLT-x40:** the country price filter is checked only in the unit suite. A wrong country price shows wrong products, and only staging data can show it.
+- **FLT-x20:** combining two filters has no e2e at all. It is a core shopper path.
+- **FLT-x18:** no test checks the products of a size filter.
+- **FLT-x40:** LIST-02 checks the country price of each product, but no case picks a product whose country price and base price are far apart.
 - **FLT-x33 / FLT-x34:** no e2e checks that a filter survives a reload or browser back.
-- **FLT-x12:** the panel's Search button may drop a price band that starts at 0. In `components/ListingPage/filterComponents/FiltersWindow/FiltersButton.tsx` (around line 145), `prices[0] &&` treats 0 as false. This is a possible bug only, not confirmed by a test.
+- **FLT-x12:** the panel's Search button may drop a price band that starts at 0. In `components/ListingPage/filterComponents/FiltersWindow/FiltersButton.tsx` (around line 145), `prices[0] &&` treats 0 as false. The code confirms it; no test does yet.
 
 ### Sort
-Scope: the listing sort sheet (`components/Listing/ListingSortControl.tsx`), the `?sort=` URL param, the grid refetch (`components/Server/SortableGrid.tsx`, `ProductInfiniteScroll.tsx`), and the Elasticsearch sort clause (`services/elastic/helpers.ts` › `buildSortClause`, `sortKeys.ts`). It covers the filters, search, shop (boutique), featured and flash-deals pages. No browser test touches sort today. `docs/testing/E2E_SCENARIOS.md` holds GUEST-44 to GUEST-46 for "filter, sort and paging", and says they are "not written yet".
+Scope: the listing sort sheet (`components/Listing/ListingSortControl.tsx`), the `?sort=` URL param, the grid refetch (`components/Server/SortableGrid.tsx`, `ProductInfiniteScroll.tsx`), and the Elasticsearch sort clause (`services/elastic/helpers.ts` › `buildSortClause`, `sortKeys.ts`). It covers the filters, search, shop (boutique), featured and flash-deals pages. The browser suite tests the two price sorts on `/filters` (GUEST-45, LIST-01, LIST-04).
 
 | # | Sort option / case / sub-task | Status | E2E test (file › ID or test name) | Notes |
 |---|---|---|---|---|
@@ -403,8 +403,8 @@ Scope: the listing sort sheet (`components/Listing/ListingSortControl.tsx`), the
 | SORT-x6 | Best sellers: order really follows `orders_count` desc | ❌ | — | unit only: `tests/services/elastic/helpers.test.ts` (clause shape only) |
 | SORT-x7 | Newest: order follows `created_at` desc | ❌ | — | unit only: `helpers.test.ts`. The card does not show the date, so check it against an index read. |
 | SORT-x8 | Oldest: order follows `created_at` asc | ❌ | — | unit only: `helpers.test.ts` |
-| SORT-x9 | Price Low to High: card prices really go up | ❌ | — | unit only: `helpers.test.ts` (clause shape, not real order) |
-| SORT-x10 | Price High to Low: card prices really go down | ❌ | — | unit only: `helpers.test.ts` |
+| SORT-x9 | Price Low to High: the sort prices (root `offered_price`) really go up | ✅ | `listings.live.spec.ts` › GUEST-45 | The card can show another price, the country price: see SORT-x11 |
+| SORT-x10 | Price High to Low: the sort prices (root `offered_price`) really go down | ✅ | `listings.live.spec.ts` › LIST-01 | As SORT-x9 |
 | SORT-x11 | Price sort uses root `offered_price`; card shows the country price (known mismatch, e.g. `sy`) | ❌ | — | A locked decision, not a bug. No test pins it. Roadmap Phase 10 plans to. |
 | SORT-x12 | Name A to Z: no case split, uses the shopper's language | ❌ | — | unit only: `helpers.test.ts` |
 | SORT-x13 | Name Z to A | ❌ | — | unit only: `helpers.test.ts` |
@@ -412,7 +412,7 @@ Scope: the listing sort sheet (`components/Listing/ListingSortControl.tsx`), the
 | SORT-x15 | Field missing from the index mapping (`unmapped_type`) does not 500 the listing | ❌ | — | unit only: `helpers.test.ts` |
 | SORT-x16 | Popular / best rating / discount / has-offer options | ❌ | — | Not in the app. The design spec left them out because they need backend fields. Nothing to test yet. |
 | SORT-x17 | Tapping a row only stages a draft; the URL stays the same | ❌ | — | unit only: `ListingSortControl.test.tsx` |
-| SORT-x18 | Confirm writes `?sort=<key>` and closes the sheet | ❌ | — | unit only: `ListingSortControl.test.tsx` |
+| SORT-x18 | Confirm writes `?sort=<key>` and closes the sheet | ⚠️ | `listings.live.spec.ts` › GUEST-45, LIST-01, LIST-04 | The address is checked. That the sheet closes is unit only |
 | SORT-x19 | Confirm is disabled while the draft equals the applied sort | ❌ | — | unit only: `ListingSortControl.test.tsx` |
 | SORT-x20 | Reset stages Default; disabled at Default; confirming Default removes `?sort=` | ❌ | — | unit only: `ListingSortControl.test.tsx` |
 | SORT-x21 | Closing the sheet without Confirm drops the draft; reopening shows the applied sort | ❌ | — | unit only: `ListingSortControl.test.tsx` |
@@ -423,7 +423,7 @@ Scope: the listing sort sheet (`components/Listing/ListingSortControl.tsx`), the
 | SORT-x26 | Shared link keeps `?sort=`, and opening it shows the same order | ❌ | — | unit only: `ListingShareControl.test.tsx` (query kept). No test opens the link. |
 | SORT-x27 | Back to the unsorted URL shows the server grid again | ❌ | — | unit only: `SortableGrid.test.tsx` (address matches server) |
 | SORT-x28 | Back/forward between two sorts gives each sort's right order | ❌ | — | No test anywhere. |
-| SORT-x29 | Infinite scroll page 2+ keeps the same sort (`sort` sent to `GetProducts`) | ❌ | — | No unit test checks that the next-page call carries `sort`. |
+| SORT-x29 | Infinite scroll page 2+ keeps the same sort (`sort` sent to `GetProducts`) | ✅ | `listings.live.spec.ts` › GUEST-45, LIST-01, LIST-04 | Page 2. No unit test checks that the next-page call carries `sort`. |
 | SORT-x30 | Sorted paging has no repeats or gaps (`id` tie-breaker, `search_after`, PIT) | ❌ | — | unit only: `helpers.test.ts`, `elasticSearch.test.ts` AC-5 |
 | SORT-x31 | Changing sort resets paging to page 1 (remount keys include sort) | ❌ | — | unit only: `SortableGrid.test.tsx` |
 | SORT-x32 | Sort + filter: toggling a filter keeps `?sort=` | ❌ | — | unit only: `tests/utils/listing/filterItemState.test.ts` |
@@ -438,14 +438,14 @@ Scope: the listing sort sheet (`components/Listing/ListingSortControl.tsx`), the
 | SORT-x41 | Sorted page load fails: error toast, retry after 3 s | ❌ | — | Retry: unit only, `ProductInfiniteScroll.test.tsx`. Not checked for a sorted grid. |
 | SORT-x42 | RTL sheet layout and translated labels (ar / tr / ku) | ❌ | — | No test. Only `lint:i18n-parity` checks that the keys exist. |
 
-**Summary:** ✅ 0 / ⚠️ 1 / ❌ 41. No browser spec, action or harness file mentions sort. A grep over `tests/e2e/` finds only unrelated JS `.sort()` calls. `gridWalk.ts` is for the seller dashboard grid, not for listings.
+**Summary:** ✅ 3 / ⚠️ 2 / ❌ 37 (42 rows). The browser helpers for sort are in `tests/e2e/actions/listing.ts`. `gridWalk.ts` is for the seller dashboard grid, not for listings.
 
 **Top gaps:**
-- **SORT-x9 / SORT-x10:** no browser test checks that card prices really go up or down after Confirm.
+- **SORT-x6 / SORT-x7 / SORT-x8 / SORT-x12 / SORT-x13:** best sellers, newest, oldest and the two name sorts have no browser test.
 - **SORT-x11:** the known price-sort mismatch on country prices is not pinned by any test, so a change to it would pass without notice.
-- **SORT-x29 / SORT-x30:** no test checks that page 2+ keeps the sort with no repeats. No unit test checks that `sort` reaches the next-page `GetProducts` call either.
+- **SORT-x30:** the browser cases check the sorted order only to page 2. No unit test checks that `sort` reaches the next-page `GetProducts` call (SORT-x29).
 - **SORT-x25 / SORT-x28:** no test checks that `?sort=` survives a reload, or that back and forward give the right order.
-- **SORT-x32 / SORT-x34:** no browser test runs sort together with a filter or a search.
+- **SORT-x34:** no browser test runs sort together with a search. LIST-04 filters first and then sorts; no case toggles a filter on a sorted list (SORT-x32).
 
 ### Product page actions
 Scope: what a shopper does on `/[lang]/products/[slug]` (full page and overlay). Add to cart, the checklist and writing comments have their own sections. The app has **no** quantity picker, report button, follow/visit shop, chat-with-seller button, recently viewed list, read-more control or size guide on this page. A grep of `components/products`, `components/Server/product` and `components/Product` found none, so those have no rows.

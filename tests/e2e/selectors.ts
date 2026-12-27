@@ -187,6 +187,46 @@ export const listing = {
   /** The mark drawn inside the category entry that is open now. */
   activeCategoryMark: (scope: Locator): Locator =>
     scope.getByTestId("activeCategoryIcon"),
+  /** Every product card the guest can see. After a filter tap the old list can
+   *  stay in the document, hidden, so a read without this counts both lists. */
+  visibleCards: (page: Page): Locator =>
+    listing.cardLink(page).filter({ visible: true }),
+  /** One chip of the filter row, by the address it leads to from the full
+   *  listing. The colour has no `#` there, and the band is `min-max`. */
+  brandChip: (page: Page, slug: string): Locator =>
+    page
+      .locator(`a[data-pw="brand_filter_item"][href$="/brands/${slug}"]`)
+      .filter({ visible: true }),
+  colourChip: (page: Page, hex: string): Locator =>
+    page
+      .locator(`a[data-pw="color_filter_item"][href$="/colors/${hex}"]`)
+      .filter({ visible: true }),
+  priceChip: (page: Page, band: string): Locator =>
+    page
+      .locator(`a[data-pw="price_filter_item"][href$="/prices/${band}"]`)
+      .filter({ visible: true }),
+  /** "Clear filters" in the bar above the grid. The empty listing has its own
+   *  button, below. */
+  clearFilters: (page: Page): Locator =>
+    page.getByTestId("reset_filter_button").filter({ visible: true }),
+  /** The sort sheet (`components/Listing/ListingSortControl.tsx`). A choice has
+   *  no `data-pw`, so it is found by its label, in English. The app changes the
+   *  capitals ("Low To High"), so the search does not look at them. */
+  sortButton: (page: Page): Locator =>
+    page.getByTestId("sort_control").filter({ visible: true }),
+  sortByPrice: (page: Page, label: "Low to High" | "High to Low"): Locator =>
+    page.getByRole("radio", { name: `Price: ${label}` }),
+  sortConfirm: (page: Page): Locator => page.getByTestId("sort_confirm"),
+  /** The block "No products found", and its own "Clear filters" button. */
+  empty: (page: Page): Locator =>
+    page.getByTestId("NoProductsFound").filter({ visible: true }),
+  emptyClear: (page: Page): Locator =>
+    page.getByTestId("ClearFiltersCta").filter({ visible: true }),
+  /** A grey box in the place of a product card, while the list loads. */
+  loadingCard: (page: Page): Locator =>
+    page
+      .locator(".product-container:has(.react-loading-skeleton)")
+      .filter({ visible: true }),
   // There is deliberately no "any link containing /products/" locator here —
   // the address above is an extra condition on the card hook, never a hook of
   // its own.

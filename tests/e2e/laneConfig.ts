@@ -102,8 +102,9 @@ export const SOLO_LANE = [
   "staticPages.live.spec.ts",
   // Compare writes nothing anywhere — its whole state is two cookies.
   "compare.live.spec.ts",
-  // A category, the featured page and the flash-deal page, as a guest. Reads
-  // only; it asks the index through the app's own routes and writes nothing.
+  // A category, the featured page, the flash-deal page, and filter, sort and
+  // paging, as a guest. It asks the index through the app's own routes. It
+  // writes only a few rows to the search log (LIST-05), marked as test searches.
   "listings.live.spec.ts",
   // A throwaway guest saves one product and removes it again. It does write to
   // staging, but not to the shared account and not to anything a second worker

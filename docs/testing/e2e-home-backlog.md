@@ -74,7 +74,7 @@ not test ids:
 | 2 | Buy from a home card | 7 | Every add in the suite starts on the product page. Real shoppers add from cards. Money is involved. |
 | 3 | Home rows with real content | 10 | Today the suite checks only "something is visible". |
 | 4 | Messages, dead links, error pages | 7 | Guest-only, cheap and fast. |
-| 5 | From home into a listing | 9 | Filter and sort have **0** proved cases. |
+| 5 | From home into a listing | 9 | Filter and sort had **0** proved cases. |
 | 6 | Home in Arabic | 6 | Nothing past one page title is tested in ar / tr / ku. |
 
 ---
@@ -347,11 +347,15 @@ message link.
 
 ## Group 5 — From home into a listing (filter, sort, paging)
 
+**Written** in `tests/e2e/listings.live.spec.ts` (work item
+`e2e-listing-filter-sort-paging`, 2026-12-26). The text below is the plan from
+before the work. The cases as they run today are in
+`docs/testing/E2E_SCENARIOS.md`.
+
 **What a shopper does:** goes from home to a listing (featured, a category, a
 search), then filters, sorts and scrolls.
 
-**Today:** no test filters, sorts or pages. GUEST-44 to GUEST-46 are reserved
-for this and were never written.
+**Before this group:** no test filtered, sorted or paged.
 
 **Useful facts:**
 - **Price sort has a known gap.** The sort uses the root `offered_price`, but
@@ -364,15 +368,15 @@ for this and were never written.
 
 | Id | Case | What to check | Matrix row | Status |
 |---|---|---|---|---|
-| GUEST-44 | A filter narrows the grid | After a brand (or colour) filter, each product on the grid matches it in the index. The address holds the filter in its path (for example `/filters/brands/<slug>`). | FLT-x17, FLT-x18 | ⬜ |
-| GUEST-45 | Sort by price, low to high | The grid order is the index's order for that sort. Read the sort field from the index; see the price-sort gap above. | SORT-x9 | ⬜ |
-| GUEST-46 | Scrolling loads page 2 | A product id that was not on page 1 appears. No product shows twice. | VIEW-L6 | ⬜ |
-| LIST-01 | Sort by price, high to low | Same as GUEST-45, reversed. | SORT-x10 | ⬜ |
-| LIST-02 | A price band filter | Each product's price is inside the band. Include a band that starts at 0. | FLT-x12, FLT-x18 | ⬜ |
-| LIST-03 | Removing a filter brings the full grid back | A product that the filter hid is back on the grid. | FLT-x17 | ⬜ |
-| LIST-04 | Filter + sort + page together | Page 2 still holds only products that match the filter, in sort order. | SRCH-x48 | ⬜ |
-| LIST-05 | A search listing keeps the word on page 2 | Page 2 products still match the word (`search_text` kept). | SRCH-x48 | ⬜ |
-| LIST-06 | A listing with no products | The empty state shows, not a blank grid or a spinner that never stops. | VIEW-L4 | ⬜ |
+| GUEST-44 | A filter narrows the grid | After a brand (or colour) filter, each product on the grid matches it in the index. The address holds the filter in its path (for example `/filters/brands/<slug>`). | FLT-x17, FLT-x18 | ✅ |
+| GUEST-45 | Sort by price, low to high | The grid order is the index's order for that sort. Read the sort field from the index; see the price-sort gap above. | SORT-x9 | ✅ |
+| GUEST-46 | Scrolling loads page 2 | A product id that was not on page 1 appears. No product shows twice. | VIEW-L6 | ✅ |
+| LIST-01 | Sort by price, high to low | Same as GUEST-45, reversed. | SORT-x10 | ✅ |
+| LIST-02 | A price band filter | Each product's price is inside the band. Include a band that starts at 0. | FLT-x12, FLT-x18 | ✅ |
+| LIST-03 | Removing a filter brings the full grid back | A product that the filter hid is back on the grid. | FLT-x17 | ✅ |
+| LIST-04 | Filter + sort + page together | Page 2 still holds only products that match the filter, in sort order. | SRCH-x48 | ✅ |
+| LIST-05 | A search listing keeps the word on page 2 | Page 2 products still match the word (`search_text` kept). | SRCH-x48 | ✅ |
+| LIST-06 | A listing with no products | The empty state shows, not a blank grid or a spinner that never stops. | VIEW-L4 | ✅ |
 
 ---
 

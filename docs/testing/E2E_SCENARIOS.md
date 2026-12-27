@@ -1,11 +1,11 @@
 # E2E scenarios
 
-Every case the browser suite runs — **185** of them today. Add a row whenever a
+Every case the browser suite runs — **194** of them today. Add a row whenever a
 case is added, and keep the count above in step.
 
 | Section | Cases | Signs in? | Writes to staging? |
 |---------|-------|-----------|--------------------|
-| Guest journeys | GUEST-01 to GUEST-43, GUEST-47 to GUEST-51, AUTH-04 | no | only the guest registrations in GUEST-32 to GUEST-34 |
+| Guest journeys | GUEST-01 to GUEST-51, LIST-01 to LIST-06, AUTH-04 | no | only the guest registrations in GUEST-32 to GUEST-34, and a few test searches from LIST-05 in the shared search log, marked as test searches |
 | Search from home, as a guest | SRCH-01 to SRCH-16 (SRCH-17 is a check inside them) | no | only search words in the shared search log, marked as test searches, and one new guest per case that opens a page |
 | Signed-in journeys | AUTH-01 to AUTH-03 | yes, once, shared | no |
 | Signed-in profile journeys | PROF-01 to PROF-08 | yes, twice, shared | yes — the shared test account |
@@ -80,15 +80,25 @@ test — about five per run, and they are not cleaned up (see rule 6 in
 | GUEST-41 | The back button on a static page keeps the visitor in the app | `staticPages.live.spec.ts:61` | The back bar goes to settings rather than dead-ending or leaving the site |
 | GUEST-42 | The home page comes back where it was after a product opens and closes | `guest.live.spec.ts:93` | An intercepted overlay shares one window scroll with the page under it, so the page's position is saved and put back by hand — the fixed bug in `components/ModalRoute/overlayScroll.ts`, where it was saved after the page body was already hidden and read back as 2px |
 | GUEST-43 | The home page comes back where it was after a product opens and closes | `guest.live.spec.ts:94` | The intercepted product overlay restores the home page's scroll position, guarding `components/ModalRoute/overlayScroll.ts` against the browser overwriting it |
-| GUEST-47 | A category in the bar opens its own page, marked open, and leads back home | `listings.live.spec.ts:26` | The tap moves the address to `/categories/{slug}`, the entry carries the "open" mark and moves to the front of the bar, and the open entry links back to the home page. Only the **visible** bar is read: the app keeps the previous page in the document, hidden, and the hidden copy was matched first. The second tap is read, not pressed — see the note below the table |
-| GUEST-48 | The featured page shows products the index holds for it | `listings.live.spec.ts:67` | The index is asked first, through `/api/products/featured` — the route that runs the page's own query. A good `200` with no products skips the case; any other answer fails it. Every card on the page must be one of the products that query returned |
-| GUEST-49 | The flash-deal page shows products the index holds for it | `listings.live.spec.ts:67` | The same, through `/api/products/searchInCatalog?flash-deal=true`. On 2026-09-25 the index held one flash deal in `iq`, so it ran rather than skipped |
+| GUEST-44 | A brand filter shows only that brand | `listings.live.spec.ts:144` | The brand is picked from the index at run time. At least one of the first 10 products is of another brand, so a filter that does nothing shows it. After a tap on the brand's chip, every card's own brand is checked, and the address is `/filters/brands/{slug}` |
+| GUEST-45 | Sort by price, low to high | `listings.live.spec.ts:205` | After "Low to High" and Confirm, the cards of page 1 and page 2 follow the index's sorted list. Then the **base** price of each product only goes up. The card can show another price: the country price. The base price is the number the app sorts by |
+| GUEST-46 | A scroll loads more products, and none repeats or is lost | `listings.live.spec.ts:256` | Page 2 loads by itself. Page 3 stays away for 10 seconds, then comes after a scroll. No product shows twice, and none of the index's first 30 is missing: the app hides a repeated product, so a repeat shows up as a missing one |
+| GUEST-47 | A category in the bar opens its own page, marked open, and leads back home | `listings.live.spec.ts:66` | The tap moves the address to `/categories/{slug}`, the entry carries the "open" mark and moves to the front of the bar, and the open entry links back to the home page. Only the **visible** bar is read: the app keeps the previous page in the document, hidden, and the hidden copy was matched first. The second tap is read, not pressed — see the note below the table |
+| GUEST-48 | The featured page shows products the index holds for it | `listings.live.spec.ts:107` | The index is asked first, through `/api/products/featured` — the route that runs the page's own query. A good `200` with no products skips the case; any other answer fails it. Every card on the page must be one of the products that query returned |
+| GUEST-49 | The flash-deal page shows products the index holds for it | `listings.live.spec.ts:107` | The same, through `/api/products/searchInCatalog?flash-deal=true`. On 2026-09-25 the index held one flash deal in `iq`, so it ran rather than skipped |
 | GUEST-50 | A language picked in settings becomes the address, the saved choice and the page's language, and back | `locale.live.spec.ts:601` | Three layers checked apart: the address (`/iq-ar/settings`), the saved `language` cookie, and the server-rendered `<html lang>` plus a title in Arabic script. Then back to English, the same three ways |
 | GUEST-51 | A country picked in settings becomes the address, the saved choice and the flag, and back | `locale.live.spec.ts:654` | The confirm step is pressed, then the address, the saved `country` cookie and the flag on the settings page are checked apart. The country rows are matched without regard to case: the backend's `iso` arrives as `LB` beside `sy` in one list |
+| LIST-01 | Sort by price, high to low | `listings.live.spec.ts:205` | The same as GUEST-45, the other way round |
+| LIST-02 | A price band shows only products inside it | `listings.live.spec.ts:322` | Two parts. A band that starts at 0, opened by its address: 0 is easy to lose in code, and then the filter does nothing. Then a tapped price card. The price of each product in the index must be inside the band |
+| LIST-03 | "Clear filters" brings a hidden product back | `listings.live.spec.ts:368` | A product of another brand is on the full listing, the brand filter hides it, and "Clear filters" brings the same product back. The address is plain `/filters` again |
+| LIST-04 | Filter, sort and page 2 work together | `listings.live.spec.ts:413` | A brand or a colour with more than 10 products, then "Low to High", then a scroll. Page 2 still fits the filter and follows the sorted list. The product is checked by its own brand or colour |
+| LIST-05 | Page 2 keeps the searched word | `listings.live.spec.ts:474` | The word comes from product names, and the search cases never use it. Every product on pages 1 and 2 must be in the index's answer for that word. A busy AI step skips the case; a broken one fails it |
+| LIST-06 | An empty listing says so and leads back to products | `listings.live.spec.ts:522` | A brand that does not exist. The page says "No products found", with no card and no grey loading box. Its own "Clear filters" button leads to products |
 | AUTH-04 | The proxy refuses to send a one-time code, however the address is written | `session.live.spec.ts:295` | `/api/proxy` answers its own `403` for `send_otp` as a POST, as a POST with `send%5Fotp`, and in the GET form. The phone in the body cannot receive a code, so a broken block could never text a stranger. No account, no code spent |
 
-GUEST-44 to GUEST-46 are kept for the filter, sort and paging cases, which are
-not written yet.
+**The filter, sort and paging cases** (GUEST-44 to GUEST-46, LIST-01 to LIST-06)
+pick a brand, colour, price card or word that can show the fault. When staging has
+no such data that night, the case skips and prints the numbers it saw.
 
 **The category bar's first entry sits under the search box.** When a category is
 open it moves to the front of the bar, and the nav bar's search input covers the

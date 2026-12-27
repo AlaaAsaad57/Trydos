@@ -112,7 +112,7 @@ const plainWords = (value: unknown): string[] =>
  *  never takes this call for a guest's. */
 const callRoute = async (
   request: APIRequestContext,
-  options: { route: string; text: string; limit?: number },
+  options: { route: string; text: string; limit?: number; timeout?: number },
 ): Promise<RouteAnswer> => {
   const query = new URLSearchParams({ limit: String(options.limit ?? BOX_ROWS) });
   if (options.text) query.set("search_text", options.text);
@@ -124,7 +124,7 @@ const callRoute = async (
       "user-agent": "trydos-qa-route",
     },
     // The first query of a run can take over 20 seconds.
-    timeout: 60_000,
+    timeout: options.timeout ?? 60_000,
   });
   const body = await response.json().catch(() => null);
   const data = body?.data ?? {};
@@ -274,22 +274,24 @@ const stoppedByBusyAi = (answer: RouteAnswer, slug: string): boolean =>
 
 /** The products a text can be made from: a name the box can hold, and no other
  *  product with the same name. */
-const nameableProducts = async (
-  request: APIRequestContext,
-): Promise<{ first: RouteAnswer; products: RouteProduct[] }> => {
-  const first = await askOnce(request, { text: "" });
-  const products = first.products.filter(
+const nameable = <T extends { slug: string; name: string }>(products: T[]): T[] =>
+  products.filter(
     (product) =>
       product.slug &&
       product.name &&
       product.name.length <= LONGEST_TEXT &&
-      first.products.filter((other) => other.name === product.name).length === 1,
+      products.filter((other) => other.name === product.name).length === 1,
   );
-  return { first, products };
+
+const nameableProducts = async (
+  request: APIRequestContext,
+): Promise<{ first: RouteAnswer; products: RouteProduct[] }> => {
+  const first = await askOnce(request, { text: "" });
+  return { first, products: nameable(first.products) };
 };
 
 /** The anchor, and 5 other products whose full names can be searched. */
-const anchorAndNames = (products: RouteProduct[]) => {
+const anchorAndNames = <T extends { name: string }>(products: T[]) => {
   const anchor = products.find((product) => wordsOf(product.name).length > 0);
   return {
     anchor,
@@ -446,6 +448,110 @@ export const chooseMeaningText = async (
   }
   if (tried.length > 0) return { kind: "not-marked", tried };
   return busy ? { kind: "busy", value: busy } : { kind: "none-close" };
+};
+
+// ---------------------------------------------------------------------------
+// A word for the paging case (LIST-05, `listings.live.spec.ts`)
+//
+// That case can run beside the search cases, and the app remembers a failed AI
+// call for 60 seconds, for everybody. The same word in both files would then
+// look like a broken AI in the second one. So this word is never one that the
+// search cases can send, it goes to the route once, and its answer is not put
+// in the saved file above.
+// ---------------------------------------------------------------------------
+
+export type ListingWord =
+  | {
+      kind: "word";
+      word: string;
+      /** Every product the index finds for the word. */
+      slugs: string[];
+    }
+  /** The AI was busy. The value is the header's. */
+  | { kind: "busy"; value: string }
+  | { kind: "none"; tried: string[] };
+
+/** Ask the route for everything it finds for one word. */
+export const askListingWord = async (
+  request: APIRequestContext,
+  options: { word: string; timeout: number },
+): Promise<RouteAnswer> => {
+  const answer = await callRoute(request, {
+    route: SEARCH_ROUTE,
+    text: options.word,
+    limit: 200,
+    timeout: options.timeout,
+  }).catch((error: unknown) => {
+    throw new Error(
+      `the search backend gave no answer for the word "${options.word}" in ${Math.round(options.timeout / 1000)} seconds: ${String(error).split("\n")[0]}`,
+    );
+  });
+  expectGoodAnswer(answer);
+  return answer;
+};
+
+/** Find a word with a second page of results.
+ *
+ *  `products` is the full listing, in the order of the page. A good word finds
+ *  more than 10 products without the AI mark, so the page has a second page also
+ *  when its own AI step is too slow. And one of the first 10 products of the full
+ *  listing is not among them: if the page forgets the word, that product shows. */
+export const chooseListingWord = async (
+  request: APIRequestContext,
+  options: {
+    products: { slug: string; name: string }[];
+    /** The time limit of one call, from the clock of the case. */
+    timeout: (waitingFor: string) => number;
+  },
+): Promise<ListingWord> => {
+  const { anchor, named } = anchorAndNames(
+    nameable(options.products.slice(0, BOX_ROWS)),
+  );
+  const taken = new Set(
+    [
+      ...(anchor ? wordsOf(anchor.name) : []),
+      ...named.map((product) => product.name),
+    ].map((text) => text.toLowerCase()),
+  );
+
+  const inNames = new Map<string, number>();
+  for (const product of options.products) {
+    const words = new Set(wordsOf(product.name).map((word) => word.toLowerCase()));
+    for (const word of words) inNames.set(word, (inNames.get(word) ?? 0) + 1);
+  }
+  const words = [...inNames]
+    .filter(([word]) => !taken.has(word))
+    .sort(([, a], [, b]) => b - a)
+    .slice(0, 3)
+    .map(([word]) => word);
+
+  const tried: string[] = [];
+  const started = Date.now();
+  for (const word of words) {
+    const seconds = Math.round((Date.now() - started) / 1000);
+    if (seconds >= 50) {
+      throw new Error(
+        `the search backend is too slow: ${tried.length} word(s) took ${seconds} seconds, and none was a good choice yet:\n${tried.join("\n")}`,
+      );
+    }
+    const answer = await askListingWord(request, {
+      word,
+      timeout: options.timeout(`the search backend's answer for the word "${word}"`),
+    });
+    if (isMeaningBusy(answer.meaning)) {
+      return { kind: "busy", value: `${answer.meaning}, for the word "${word}"` };
+    }
+    const slugs = answer.products.map((product) => product.slug);
+    const unmarked = answer.products.filter((product) => !product.marked).length;
+    const outside = options.products
+      .slice(0, 10)
+      .filter((product) => !slugs.includes(product.slug)).length;
+    if (unmarked > 10 && outside > 0) return { kind: "word", word, slugs };
+    tried.push(
+      `"${word}" finds ${slugs.length} products, ${unmarked} of them with no AI mark; ${outside} of the first 10 products of the full listing are not among them`,
+    );
+  }
+  return { kind: "none", tried };
 };
 
 /** Ask the route again for a text that got `used`. The AI is not asked again:
