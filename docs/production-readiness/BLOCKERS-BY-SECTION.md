@@ -625,13 +625,13 @@ No open launch blockers.
 | W-16 | Seller builds variants: colours × sizes, each row with price, discount, luck price, quantity, SKU, barcode and location. |
 | W-17 | Seller adds product images from the device (media server bulk upload) or from the shop gallery (with `READ_PRODUCT_IMAGES`), and links images to colours. |
 | W-18 | SEO: seller sets meta title, meta description and meta image (upload or gallery). |
-| W-19 | Translations (custom data): a default language, then name, description and similar words per language (en / ar / tr / ku). On edit, each row is sent with its own id. |
+| W-19 | Translations (custom data): a default language, then name and description per language (en / ar / tr / ku). On edit, each row is sent with its own id. |
 | W-20 | Countries: origin country, restricted countries and an extra price per country. Also labels (max 3) and tags. |
 | W-21 | Seller uploads or removes a product video (edit screen). |
 | W-22 | Seller with `CHANGE_PRODUCT_STATUS` presses "Allow Purchase" / "Disable" → dialog → the status changes. When the backend refuses (422), the dialog lists its reasons. |
 | W-23 | Seller not approved for new products → every price except Purchase Price is hidden and not required. |
 | W-24 | Money inputs refuse more decimal digits than the shop currency allows, with a short tooltip. |
-| W-25 | "Add with AI": seller picks one JPEG / PNG / WebP photo → three steps show (choose, upload, analyze) → the photo goes to the media server → the AI route answers → the create form opens filled (name, description, similar words, meta title and description, brand, three category levels, photo as image and meta image), in the seller's page language. A message asks the seller to check the values. Nothing is saved until the seller presses Create. |
+| W-25 | "Add with AI": seller picks one JPEG / PNG / WebP photo → three steps show (choose, upload, analyze) → the photo goes to the media server → the AI route answers → the create form opens filled (name, description, meta title and description, brand, three category levels, photo as image and meta image), in the seller's page language. A message asks the seller to check the values. Nothing is saved until the seller presses Create. |
 | W-26 | AI route safety: it needs the market cookie. It checks shop membership and `CREATE_PRODUCT` / `SUPER_ADMIN` on the core backend. It accepts only a bare file name from our media host (max 7 MB). It allows 10 calls per minute per shop (Redis). Every returned brand or category id must be one it sent, and the three levels must fit together. The Gemini key travels only in a header. |
 | W-27 | AI failures are named: 401 / 403 no permission, 422 bad image, 429 too many, 503 AI busy (also when Redis is down), 500 analysis failed. The dialog lets the seller try again. |
 | W-28 | Seller opens the Boutiques tab → cards with icon, name, Active / Inactive, description and slug. Empty state with "Add your first boutique" (`CREATE_BUTIKS`). Error with Retry. |

@@ -40,13 +40,11 @@ requires `CREATE_PRODUCT` — the "+ Add Product" button is hidden without it.
   quantity/SKU/barcode, **per-variant location**, and colour→image mapping); multi-image upload/
   reorder/delete (first image = cover); main/sub/sub-sub categories; **product attributes**; up to 3
   labels + tags; country of origin, restricted countries and per-country extra price; SEO meta
-  title/description/image; per-language name, description and search keywords; and product video
+  title/description/image; per-language name and description; and product video
   upload/removal.
 - **Rich-text descriptions.** Descriptions are written in a small formatting editor (bold, italic,
   underline, H2) instead of a plain textarea, and the HTML is **sanitised at save time** before it is
   sent. The editor itself is lazy-loaded, so it costs nothing until the form is opened.
-- **Search keywords ("similar words").** Each language row accepts a list of extra words shoppers
-  might search for, saved alongside that language's name and description.
 - **Product attributes.** An **Attributes** section renders the attribute groups that belong to the
   chosen categories (single-select option lists or numeric inputs). Changing categories re-fetches the
   matching attribute groups and prunes any values that no longer apply. Attributes are saved through
@@ -76,8 +74,8 @@ requires `CREATE_PRODUCT` — the "+ Add Product" button is hidden without it.
   a colour; every variant needs a quantity and a **unique SKU**. On **edit**, an English name is
   required and each language must have **either both name and description or neither** — a half-filled
   language is rejected. On **add**, only the chosen default language's name is required.
-- **Add uses one language.** The add form asks for a **default language** and captures name,
-  description and keywords for that language only — the backend translates the rest.
+- **Add uses one language.** The add form asks for a **default language** and captures name
+  and description for that language only — the backend translates the rest.
 - **Drafts.** "Save Draft" / "Load Draft" keep a copy of the whole form in the browser's local storage
   (per shop and product), so a half-finished product survives a reload. Drafts are local to that
   browser — they are not stored on the server or shared with other staff.
@@ -104,7 +102,7 @@ requires `CREATE_PRODUCT` — the "+ Add Product" button is hidden without it.
 | Routes | `…/products/[productId]/page.tsx` (edit) · `…/products/new/page.tsx` (create) → `<ProductEditor mode="edit" \| "create">` |
 | Editor | `components/SellerDashboard/productEdit/ProductEditor.tsx` |
 | Sections | `sections.tsx` — General, Pricing & Stock, Categories, **Attributes**, Labels & Tags, Origin & Countries, SEO/Meta, Images, Variants, Translations, Video |
-| Form logic | `helpers.ts` (`buildFormFromEdit`, `buildDiff`, `validate`, `buildUpdateFormData`, `buildDescriptorSyncPayload`, `parseSimilarWords`) |
+| Form logic | `helpers.ts` (`buildFormFromEdit`, `buildDiff`, `validate`, `buildUpdateFormData`, `buildDescriptorSyncPayload`) |
 | Rich text | `components/SellerDashboard/ui/RichTextEditor.tsx` (TipTap; lazy-loaded with a skeleton), sanitised via `utils/sanitizeHtml` |
 | Draft storage | `localStorage` key `trydos_product_editor_draft_<sellerId>_<productId\|new>` |
 | Gates | `UPDATE_PRODUCT` (edit) · `CREATE_PRODUCT` (add) · `READ_SHOP_INFO` (needed by the add path) · or `SUPER_ADMIN` |

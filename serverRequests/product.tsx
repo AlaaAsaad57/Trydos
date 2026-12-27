@@ -382,7 +382,6 @@ export async function GetProductMeta({
         product?.brand,
         product?.category,
         product?.boutique,
-        ...(product?.similar_words || []),
       ],
     };
     // Same lifetime as the product details and prices (PRODUCT_REDIS_TTL_SECONDS),

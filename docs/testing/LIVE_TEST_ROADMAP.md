@@ -788,10 +788,9 @@ single-select, numeric is an input, and `options` arrives as a JSON string). The
 save payload is not wired yet because the backend key is unknown: this phase pins
 what the code sends today and records the gap; it does not invent a key.
 
-Two known backend defects belong here as recorded findings, not as fixes:
-`custom_data.similar_words` returns `500` on **create** only (the backend skips
-the array cast on insert; update is fine), and boutique banners are folded into
-`custom_data` per language because there is no dedicated field.
+One known backend defect belongs here as a recorded finding, not as a fix:
+boutique banners are folded into `custom_data` per language because there is no
+dedicated field.
 
 ---
 

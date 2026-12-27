@@ -2117,3 +2117,66 @@ describe("the words clause with the analyser's extras and the meaning list", () 
     }
   });
 });
+
+// ===========================================================================
+// Which fields the words search reads (_specs/remove-similar-words).
+// The lists are written by hand: a lost field or a changed weight goes red.
+// ===========================================================================
+
+describe("the fields the words search reads", () => {
+  /** Every multi_match under `node`, in order. */
+  const matches = (node: any): { query: string; fields: string[] }[] => {
+    if (Array.isArray(node)) return node.flatMap(matches);
+    if (!node || typeof node !== "object") return [];
+    return [...(node.multi_match ? [node.multi_match] : []), ...Object.values(node).flatMap(matches)];
+  };
+  const fieldLists = (text: string, prefix: string) =>
+    matches(buildBaseConditions({ search_text: text }, "sy").must)
+      .filter((m) => m.fields.some((f) => f.startsWith(prefix)))
+      .map((m) => ({ query: m.query, fields: m.fields }));
+  const product = (...fields: string[]) => fields.map((f) => `custom_products.${f}`);
+
+  const PHRASE_LATIN = product("name.exact^4", "slug.english^3", "descriptors_names.english^2", "label_names.english^2.5", "label_names.exact^2");
+  const PHRASE_ARABIC = product("name.arabic^4", "slug.arabic^3", "descriptors_names.arabic^2", "label_names.arabic^2.5", "label_names.exact^2");
+  const FUZZY_LATIN = product("details^1", "name.english^2", "slug.english^1", "descriptors_names.english", "label_names.english^1.5");
+  const FUZZY_ARABIC = product("details.arabic^1", "name.arabic^2", "slug.arabic^1", "descriptors_names.arabic", "label_names.arabic^1.5");
+  const WHOLE_TEXT = [PHRASE_LATIN, PHRASE_LATIN, PHRASE_ARABIC, FUZZY_LATIN, FUZZY_ARABIC];
+  // Two words: each word must match.
+  const EACH_OF_TWO = [
+    product("details^1", "name.english^2", "label_names.english^2", "label_names.exact^1.5"),
+    product("details.arabic^1", "name.arabic^2", "label_names.arabic^2", "label_names.exact^1.5"),
+  ];
+  // Three words or more: enough of the words must match.
+  const EACH_OF_MANY = [product("details^1", "name.english^2"), product("details.arabic^1", "name.arabic^2")];
+
+  const CASES: [string, string[][]][] = [
+    ["dress", []],
+    ["red dress", EACH_OF_TWO],
+    ["long red dress", EACH_OF_MANY],
+    ["long red summer dress", EACH_OF_MANY],
+  ];
+
+  it.each(CASES)("AC-1: '%s' never looks in a product's similar words, and keeps every other field and weight", (text, perWord) => {
+    const expected = [
+      ...WHOLE_TEXT.map((fields) => ({ query: text, fields })),
+      ...(perWord.length ? text.split(" ") : []).flatMap((word) => perWord.map((fields) => ({ query: word, fields }))),
+    ];
+    expect(
+      JSON.stringify(buildBaseConditions({ search_text: text }, "sy")),
+      "the search query still names the similar words of a product",
+    ).not.toContain("custom_products.similar_words");
+    expect(fieldLists(text, "custom_products."), "a product field or its weight changed").toEqual(expected);
+  });
+
+  it.each(CASES)("AC-2: '%s' still looks in the similar words of colours, with the same weights", (text) => {
+    expect(
+      fieldLists(text, "similar_words_colors"),
+      "the colour words left the search: 'blue' would find 6 products instead of 34",
+    ).toEqual([
+      {
+        query: text,
+        fields: ["similar_words_colors^3", "similar_words_colors.arabic^2", "similar_words_colors.english^2"],
+      },
+    ]);
+  });
+});

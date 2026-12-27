@@ -596,7 +596,7 @@ describe("DescriptorsSection", () => {
     expect(screen.queryByText("Hidden group"), "a group with no usable descriptor must be hidden").toBeNull();
     const imgs = Array.from(container.querySelectorAll("img")).map((i) => i.getAttribute("src"));
     expect(imgs, "the group icon must come from the media server folder").toContain(
-      "https://example.com/descriptors/descriptor_groups/group.svg",
+      "https://example.com/image/upload/descriptors/descriptor_groups/group.svg",
     );
     expect(imgs, "an absolute descriptor icon must be used as-is").toContain(
       "https://cdn.example.com/luster.svg",
@@ -1180,6 +1180,16 @@ describe("VariantsSection", () => {
 
 /* ------------------------------ Translations ----------------------------- */
 
+/** The box had a title, an input and its own scroll anchor. None may be left. */
+function expectNoSimilarWords(container: HTMLElement, where: string) {
+  expect(container.querySelector('[data-field="similar_words"]'), `${where} still has the similar-words box`).toBeNull();
+  expect(screen.queryByText("Similar Words"), `${where} still shows the title "Similar Words"`).toBeNull();
+  expect(
+    screen.queryByPlaceholderText("Type A Word And Press Enter"),
+    `${where} still has the input for a similar word`,
+  ).toBeNull();
+}
+
 describe("TranslationsSection (create)", () => {
   it("fills the default-language name and description and copies them to the product", async () => {
     const { container } = await mount(TranslationsSection, {}, { isCreate: true, errors: { translations: "Need en" } });
@@ -1190,7 +1200,7 @@ describe("TranslationsSection (create)", () => {
     });
     expect(latest.name, "the first name typed must also become the product name").toBe("Scarf");
     expect(latest.translations, "an en row must be created").toEqual([
-      { language_code: "en", name: "Scarf", description: "", similar_words: [] },
+      { language_code: "en", name: "Scarf", description: "" },
     ]);
 
     const rte = await screen.findByTestId("rte");
@@ -1202,7 +1212,7 @@ describe("TranslationsSection (create)", () => {
   it("does not overwrite an existing product name or description", async () => {
     const { container } = await mount(
       TranslationsSection,
-      { name: "Kept", description: "Kept d", translations: [{ language_code: "en", name: "Kept", description: "Kept d", similar_words: [] }] },
+      { name: "Kept", description: "Kept d", translations: [{ language_code: "en", name: "Kept", description: "Kept d" }] },
       { isCreate: true },
     );
     fireEvent.change(container.querySelector('[data-field="translations"] input[type="text"]') as HTMLElement, {
@@ -1219,7 +1229,7 @@ describe("TranslationsSection (create)", () => {
       {
         name: "N",
         default_language_code: "xx",
-        translations: [{ language_code: "tr", name: "Atki", description: "", similar_words: [] }],
+        translations: [{ language_code: "tr", name: "Atki", description: "" }],
       },
       { isCreate: true },
     );
@@ -1230,46 +1240,26 @@ describe("TranslationsSection (create)", () => {
     fireEvent.click(screen.getByText("Türkçe (tr)"));
     expect(latest.default_language_code, "the default language must change").toBe("tr");
     expect(latest.translations, "the tr row must be reused").toEqual([
-      { language_code: "tr", name: "Atki", description: "", similar_words: [] },
+      { language_code: "tr", name: "Atki", description: "" },
     ]);
 
     fireEvent.click(box);
     fireEvent.click(screen.getByText("Kurdî (ku)"));
     expect(latest.translations, "a new ku row starts from the product name").toEqual([
-      { language_code: "ku", name: "N", description: "", similar_words: [] },
+      { language_code: "ku", name: "N", description: "" },
     ]);
   });
 
-  it("adds similar words by button and Enter, skips a repeat, and removes one", async () => {
+  it("shows no similar-words box when adding a product (AC-3)", async () => {
     const { container } = await mount(TranslationsSection, {}, { isCreate: true });
-    const input = screen.getByPlaceholderText("Type A Word And Press Enter");
-
-    fireEvent.change(input, { target: { value: "  " } });
-    fireEvent.keyDown(input, { key: "Enter" });
-    expect(patchSpy, "a blank word must be ignored").not.toHaveBeenCalled();
-
-    fireEvent.change(input, { target: { value: "wrap" } });
-    fireEvent.click(within(field(container, "similar_words")).getByRole("button", { name: "Add" }));
-    fireEvent.change(input, { target: { value: "shawl" } });
-    fireEvent.keyDown(input, { key: "a" });
-    fireEvent.keyDown(input, { key: "Enter" });
-    expect(latest.translations[0].similar_words, "both words must be stored").toEqual(["wrap", "shawl"]);
-
-    patchSpy.mockClear();
-    fireEvent.change(input, { target: { value: "wrap" } });
-    fireEvent.keyDown(input, { key: "Enter" });
-    expect(patchSpy, "a repeated word must not be added").not.toHaveBeenCalled();
-    expect((input as HTMLInputElement).value, "the box must clear anyway").toBe("");
-
-    fireEvent.click(within(field(container, "similar_words")).getAllByRole("button", { name: "✕" })[0]);
-    expect(latest.translations[0].similar_words, "removing must drop wrap").toEqual(["shawl"]);
+    expectNoSimilarWords(container, "the add form");
   });
 });
 
 describe("TranslationsSection (edit)", () => {
   it("shows all four languages and writes into existing or new rows", async () => {
     const { container } = await mount(TranslationsSection, {
-      translations: [{ language_code: "en", name: "Scarf", description: "", similar_words: undefined as any }],
+      translations: [{ language_code: "en", name: "Scarf", description: "" }],
     });
     for (const l of ["English", "العربية", "Türkçe", "Kurdî"]) {
       expect(screen.getByText(l), `the ${l} block must show`).toBeInTheDocument();
@@ -1284,24 +1274,18 @@ describe("TranslationsSection (edit)", () => {
       language_code: "ar",
       name: "",
       description: "<p>ar</p>",
-      similar_words: [],
     });
-
-    const words = screen.getAllByPlaceholderText("Type A Word And Press Enter");
-    fireEvent.change(words[2], { target: { value: "atki" } });
-    fireEvent.keyDown(words[2], { key: "Enter" });
-    expect(latest.translations.find((t) => t.language_code === "tr")?.similar_words, "tr words").toEqual(["atki"]);
   });
 
-  it("has no word controls in view mode", async () => {
-    await mount(
-      TranslationsSection,
-      { translations: [{ language_code: "en", name: "S", description: "", similar_words: ["w"] }] },
-      { disabled: true },
-    );
-    expect(screen.queryByPlaceholderText("Type A Word And Press Enter"), "view mode has no word box").toBeNull();
-    expect(screen.queryByRole("button", { name: "✕" }), "view mode cannot remove words").toBeNull();
-    expect(screen.getByText("w"), "the word itself still shows").toBeInTheDocument();
+  it("shows no similar-words box when editing or viewing a product that has some (AC-3)", async () => {
+    const row = { language_code: "en", name: "S", description: "", similar_words: ["shawl"] };
+    for (const disabled of [false, true]) {
+      const { container, unmount } = await mount(TranslationsSection, { translations: [row] }, { disabled });
+      const where = disabled ? "the view page" : "the edit form";
+      expectNoSimilarWords(container, where);
+      expect(screen.queryByText("shawl"), `${where} still shows a saved similar word`).toBeNull();
+      unmount();
+    }
   });
 });
 

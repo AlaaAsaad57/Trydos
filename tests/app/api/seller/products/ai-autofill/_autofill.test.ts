@@ -186,11 +186,10 @@ describe("the request sent to the AI model", () => {
 
     expect(
       Object.keys(body.generationConfig.responseSchema.properties),
-      "the answer format is not the nine fields",
+      "the answer format is not the eight fields",
     ).toEqual([
       "title",
       "description",
-      "similar_words",
       "meta_title",
       "meta_description",
       "brand_id",
@@ -198,6 +197,10 @@ describe("the request sent to the AI model", () => {
       "sub_category_id",
       "sub_sub_category_id",
     ]);
+    expect(
+      [...body.generationConfig.responseSchema.required].sort(),
+      "the required fields are not the fields of the answer format",
+    ).toEqual(Object.keys(body.generationConfig.responseSchema.properties).sort());
     expect(body.generationConfig.responseMimeType, "structured output is not requested").toBe("application/json");
 
     const fetchMock = vi.fn().mockResolvedValue(
@@ -210,12 +213,11 @@ describe("the request sent to the AI model", () => {
     );
   });
 
-  it("writes the text in the seller's language, and asks for similar words and the SEO meta text in it", () => {
+  it("writes the text in the seller's language, and asks for the SEO meta text in it", () => {
     const text: string = buildGeminiRequest(image, lists(), "ar").contents[0].parts[1].text;
 
     expect(text, "the model is not told to write in Arabic").toContain("Always write in Arabic");
     expect(text, "the model is still told to write in English").not.toContain("Always write in English");
-    expect(text, "the model is not asked for similar words").toContain("similar words");
     expect(text, "the model is not asked for a meta title").toContain("meta title");
     expect(text, "the model is not asked for a meta description").toContain("meta description");
     expect(
@@ -225,6 +227,15 @@ describe("the request sent to the AI model", () => {
     expect(buildGeminiRequest(image, lists()).contents[0].parts[1].text, "the default is not English").toContain(
       "Always write in English",
     );
+  });
+
+  it("does not ask the model for similar words (AC-6)", () => {
+    for (const code of ["en", "ar", "tr", "ku"]) {
+      expect(
+        JSON.stringify(buildGeminiRequest(image, lists(), code)),
+        `the request for ${code} still mentions similar words`,
+      ).not.toMatch(/similar[ _]words/i);
+    }
   });
 
   it("accepts only the four product languages, and falls back to English for anything else", () => {
@@ -297,7 +308,6 @@ describe("the check every AI answer goes through (AC-8)", () => {
   const good = {
     title: "White Silk Robe",
     description: "A white robe.",
-    similar_words: ["robe", "silk robe"],
     meta_title: "White Silk Robe | Shop",
     meta_description: "A white silk robe.",
     brand_id: 2,
@@ -363,23 +373,10 @@ describe("the check every AI answer goes through (AC-8)", () => {
     expect(out.meta_title?.length, "the meta title was not cut to the field's limit").toBe(255);
   });
 
-  it("keeps only clean similar words: strings, trimmed, no blanks or repeats, at most 10, each at most 50 characters", () => {
-    const out = checkSuggestion(
-      {
-        ...good,
-        similar_words: [" robe ", "robe", "", 5, null, "w".repeat(60), ...Array.from({ length: 12 }, (_, i) => `word${i}`)],
-      },
-      lists(),
-    );
-
-    expect(out.similar_words.slice(0, 2), "the words were not trimmed and de-duplicated").toEqual(["robe", "w".repeat(50)]);
-    expect(out.similar_words, "a blank word was kept").not.toContain("");
-    expect(out.similar_words.length, "more than 10 similar words were kept").toBe(10);
-  });
-
-  it("returns no similar words when the model sends none or something that is not a list", () => {
-    expect(checkSuggestion({ ...good, similar_words: null }, lists()).similar_words, "null was not an empty list").toEqual([]);
-    expect(checkSuggestion({ ...good, similar_words: "robe" }, lists()).similar_words, "a string was not an empty list").toEqual([]);
-    expect(checkSuggestion({ ...good, similar_words: undefined }, lists()).similar_words, "a missing field was not an empty list").toEqual([]);
+  it("drops similar words the model sends anyway (AC-6)", () => {
+    expect(
+      checkSuggestion({ ...good, similar_words: ["robe", "silk robe"] }, lists()),
+      "the checked answer is not the known fields only",
+    ).toEqual(good);
   });
 });

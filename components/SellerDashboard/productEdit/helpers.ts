@@ -316,20 +316,6 @@ export interface Translation {
   language_code: string;
   name: string;
   description: string;
-  similar_words: string[];
-}
-
-export function parseSimilarWords(raw: any): string[] {
-  if (Array.isArray(raw)) return raw.map(String).filter(Boolean);
-  if (typeof raw === "string" && raw.trim()) {
-    try {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) return parsed.map(String).filter(Boolean);
-    } catch {
-      return raw.split(",").map((s) => s.trim()).filter(Boolean);
-    }
-  }
-  return [];
 }
 
 export interface ProductForm {
@@ -897,7 +883,6 @@ export function buildFormFromEdit(
       language_code: t.language_code,
       name: t.name ?? "",
       description: t.details ?? t.description ?? "",
-      similar_words: parseSimilarWords(t.similar_words),
     }),
   );
   const translations = dedupeTranslations(rawTranslations);
@@ -1253,7 +1238,7 @@ export function validate(
 
     // A language is either filled in or left alone: entering only one of
     // name/description leaves a half-written translation row. Both blank is
-    // valid (untouched language); similar_words plays no part in the pairing.
+    // valid (untouched language).
     if (!e.translations) {
       for (const t of form.translations) {
         const hasName = !!(t.name || "").trim();
@@ -1306,10 +1291,7 @@ const ASSERT_MESSAGE_FIELDS: [string, string][] = [
  *  Every name is also a key of `ProductForm`, which is what lets
  *  `clearServerFieldErrors` clear by patched key with no name-to-name map.
  *
- *  `return_days` was added later, together with its input.
- *
- *  `similar_words` is deliberately absent. It carries an anchor but has no
- *  message slot, so binding to it would mark a field that shows nothing. */
+ *  `return_days` was added later, together with its input. */
 const DISPLAYABLE_FIELDS = new Set([
   // already complete before this change
   "name",
@@ -1623,14 +1605,10 @@ export function buildUpdateFormData(form: ProductForm, isCreate = false): FormDa
       language_code: langCode,
       name: form.name || "",
       description: form.description || "",
-      similar_words: [],
     };
     fd.append(`custom_data[0][language_code]`, targetTr.language_code);
     fd.append(`custom_data[0][name]`, targetTr.name || form.name || "");
     fd.append(`custom_data[0][description]`, sanitizeHtml(targetTr.description || form.description || ""));
-    (targetTr.similar_words || []).forEach((w) => {
-      if (w && w.trim()) fd.append(`custom_data[0][similar_words][]`, w.trim());
-    });
   } else {
     dedupeTranslations(form.translations).forEach((t, i) => {
       // The backend matches translation rows with updateOrCreate(['id' => …])
@@ -1642,9 +1620,6 @@ export function buildUpdateFormData(form: ProductForm, isCreate = false): FormDa
       fd.append(`custom_data[${i}][language_code]`, t.language_code);
       fd.append(`custom_data[${i}][name]`, t.name || "");
       fd.append(`custom_data[${i}][description]`, sanitizeHtml(t.description || ""));
-      (t.similar_words || []).forEach((w) => {
-        if (w && w.trim()) fd.append(`custom_data[${i}][similar_words][]`, w.trim());
-      });
     });
   }
 
@@ -2299,7 +2274,6 @@ export function buildDiff(
         changes: [
           { fieldLabel: tx("Product Name"), from: "—", to: newTr.name || "—" },
           ...(newTr.description ? [{ fieldLabel: tx("Description"), from: "—", to: newTr.description }] : []),
-          ...(newTr.similar_words?.length ? [{ fieldLabel: tx("Keywords"), from: "—", to: newTr.similar_words.join(", ") }] : []),
         ],
       });
     } else if (oldTr && !newTr) {
@@ -2316,11 +2290,6 @@ export function buildDiff(
       }
       if (oldTr.description !== newTr.description) {
         changes.push({ fieldLabel: tx("Description"), from: oldTr.description || "—", to: newTr.description || "—" });
-      }
-      const oldSim = (oldTr.similar_words || []).join(", ");
-      const newSim = (newTr.similar_words || []).join(", ");
-      if (oldSim !== newSim) {
-        changes.push({ fieldLabel: tx("Keywords / Search Terms"), from: oldSim || "—", to: newSim || "—" });
       }
 
       if (changes.length > 0) {

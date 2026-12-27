@@ -676,6 +676,29 @@ describe("GetProductMeta", () => {
     ).toBe(real);
   });
 
+  it("uses only the name, brand, category and boutique as keywords, even if the backend sends similar words", async () => {
+    fetchServerData.mockResolvedValueOnce({
+      data: {
+        data: metaProduct({
+          brand: "Test Brand",
+          category: "Shoes",
+          boutique: "Test Shop",
+          similar_words: ["sneaker", "trainer"],
+        }),
+      },
+    } as any);
+
+    const { GetProductMeta } = await load();
+    const result = await GetProductMeta(args);
+
+    expect((result as any)?.keywords, "the page keywords are not the four product facts").toEqual([
+      "Test Product",
+      "Test Brand",
+      "Shoes",
+      "Test Shop",
+    ]);
+  });
+
   it("AC-18 falls back to the site image when the product has no picture", async () => {
     fetchServerData.mockResolvedValueOnce({
       data: { data: metaProduct({ images: [] }) },

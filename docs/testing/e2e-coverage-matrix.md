@@ -55,18 +55,18 @@ A few cases appear in two sections, because two flows share them (for example a 
 |---|---|---|---|---|
 | Entry, permissions and staff | 8 | 10 | 73 | 91 |
 | Shop info and locations | 21 | 7 | 65 | 93 |
-| Products and the product editor | 5 | 2 | 88 | 95 |
+| Products and the product editor | 5 | 2 | 87 | 94 |
 | Boutiques and image gallery | 0 | 8 | 104 | 112 |
 | Excel import and export | 5 | 5 | 55 | 65 |
 | Orders, product orders and carts | 0 | 3 | 94 | 97 |
 | Seller comments and seller stories | 38 | 7 | 87 | 132 |
-| **Seller total** | **77** | **42** | **566** | **685** |
+| **Seller total** | **77** | **42** | **565** | **684** |
 
 ### Whole site
 
 | | ✅ | ⚠️ | ❌ | Rows |
 |---|---|---|---|---|
-| **All sections** | **353 (21%)** | **179 (10%)** | **1189 (69%)** | **1721** |
+| **All sections** | **353 (21%)** | **179 (10%)** | **1188 (69%)** | **1720** |
 
 What the numbers say:
 - The e2e suite proves the **main journeys** well: sign-in to each backend, add to bag, place a cash order, chat text messages, stories upload and delete, product comments, locale routing, and the QA safety lock.
@@ -1829,7 +1829,6 @@ The browser suite never opens the add or edit page. The grid is covered only by 
 | SDP-x40 | Pieces must be a whole number 1–100; at most 3 labels | ❌ | — | unit only: helpers.test.ts |
 | SDP-x41 | Create translations: Default Language picker, one block, copied to name / description | ❌ | — | unit only: sections.test.tsx |
 | SDP-x42 | Edit translations: en/ar/tr/ku; en name required; name and description in pairs | ❌ | — | unit only: sections.test.tsx, helpers.test.ts |
-| SDP-x43 | Similar words: add by button or Enter, skip a repeat, remove; sent in `custom_data` | ❌ | — | unit only: sections.test.tsx, helpers.test.ts. Known core fault: these answer 500 on create. |
 | SDP-x44 | SEO: meta title, description, meta image (device or gallery) | ❌ | — | unit only: sections.test.tsx |
 | SDP-x45 | Categories: main / sub / sub-sub chips, search, branch lookups, spinner, Save disabled while loading | ❌ | — | unit only: sections.test.tsx, ProductEditor.test.tsx |
 | SDP-x46 | Removing a category prunes children; a failed branch keeps the selection; the latest selection wins | ❌ | — | unit only: ProductEditor.test.tsx |
@@ -1895,7 +1894,7 @@ The browser suite never opens the add or edit page. The grid is covered only by 
 | SDP-x94 | Core backend's own refusal of create / update / status for a small role | ❌ | — | No real small-role seller account exists. |
 | SDP-x95 | Delete a product | ❌ | — | Not in the app. There is no delete control and no service call. |
 
-**Summary:** ✅ 5 · ⚠️ 2 · ❌ 88 (95 rows). 5 of the ❌ rows are features that are not in the app or cannot be reached: SDP-x21, x53, x54, x82, x95.
+**Summary:** ✅ 5 · ⚠️ 2 · ❌ 87 (94 rows). 5 of the ❌ rows are features that are not in the app or cannot be reached: SDP-x21, x53, x54, x82, x95.
 
 Changes from the first pass:
 - Paging (SDP-x14) moved from ⚠️ to ❌, because Next is never pressed live.
