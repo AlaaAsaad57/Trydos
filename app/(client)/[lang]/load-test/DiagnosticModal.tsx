@@ -189,13 +189,19 @@ export function DiagnosticModal({
           </div>
           <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
             <div className="text-xs text-slate-400">مدة التنفيذ</div>
-            <div className="mt-1 font-mono text-lg font-bold text-sky-400">
+            <div
+              dir="ltr"
+              className="mt-1 text-right font-mono text-lg font-bold text-sky-400"
+            >
               {result?.durationMs != null ? `${result.durationMs} ms` : "—"}
             </div>
           </div>
           <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
             <div className="text-xs text-slate-400">توقيت الطلب من البدء</div>
-            <div className="mt-1 font-mono text-lg font-bold text-amber-300">
+            <div
+              dir="ltr"
+              className="mt-1 text-right font-mono text-lg font-bold text-amber-300"
+            >
               {result?.offsetFromStartMs != null
                 ? `+${result.offsetFromStartMs} ms`
                 : "—"}

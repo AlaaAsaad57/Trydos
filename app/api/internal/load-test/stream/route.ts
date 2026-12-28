@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import {
+  encodeRoomSseEvent,
   getRoomState,
   registerParticipantStream,
   subscribeToRoom,
@@ -20,11 +21,10 @@ export async function GET(request: NextRequest) {
 
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
-      const sendEvent = (eventName: string, payload: unknown) => {
+      const enqueueFrame = (frame: Uint8Array) => {
         if (closed) return;
         try {
-          const chunk = `event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`;
-          controller.enqueue(encoder.encode(chunk));
+          controller.enqueue(frame);
         } catch {
           cleanup();
         }
@@ -57,16 +57,11 @@ export async function GET(request: NextRequest) {
       }
 
       // Initial snapshot + server clock for millisecond countdown sync
-      sendEvent("state", {
-        serverTime: Date.now(),
-        room: initialRoom,
-      });
+      enqueueFrame(encodeRoomSseEvent(initialRoom));
 
-      unsubscribe = subscribeToRoom((room) => {
-        sendEvent("state", {
-          serverTime: Date.now(),
-          room,
-        });
+      // Receives pre-serialized UTF-8 SSE frames shared across all 31 streams
+      unsubscribe = subscribeToRoom((encodedFrame) => {
+        enqueueFrame(encodedFrame);
       });
 
       // Keepalive comment every 15s for nginx / Cloudflare idle timeouts

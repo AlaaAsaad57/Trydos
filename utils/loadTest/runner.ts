@@ -5,6 +5,11 @@ import { getProductDataForAddToCart } from "serverRequests/products";
 import { toServiceToken } from "utils/serviceTokens";
 import { readRdbLock } from "services/rdbPayment";
 import {
+  COOKIE_NAMES,
+  setCookie,
+  setLocaizationCookies,
+} from "utils/cookies/cookie-manager";
+import {
   extractProductSlug,
   pickVariantForAddToCart,
   type ResolvedAddToCartSelection,
@@ -45,6 +50,7 @@ interface HttpCallOutcome {
   httpStatus: number;
   durationMs: number;
   requestId: string | null;
+  marketBackend: string | null;
   data: any;
   rawText: string;
   networkError?: string;
@@ -86,6 +92,7 @@ async function timedFetch(
     });
     const durationMs = Math.round(performance.now() - started);
     const requestId = res.headers.get("x-request-id");
+    const marketBackend = res.headers.get("x-market-backend");
     const rawText = await res.text().catch(() => "");
     let data: any = null;
     try {
@@ -98,6 +105,7 @@ async function timedFetch(
       httpStatus: res.status,
       durationMs,
       requestId,
+      marketBackend,
       data,
       rawText: truncateText(rawText),
     };
@@ -109,6 +117,7 @@ async function timedFetch(
       httpStatus: 0,
       durationMs,
       requestId: null,
+      marketBackend: null,
       data: null,
       rawText: "",
       networkError: isAbort
@@ -218,7 +227,9 @@ function classifyAddToCartFailure(params: {
     };
   }
 
-  const rdbLock = readRdbLock(data);
+  const rdbLock = readRdbLock(
+    data && typeof data === "object" ? { ...data, httpStatus } : { httpStatus },
+  );
   if (rdbLock) {
     return {
       category: "RDB_LOCK",
@@ -261,11 +272,18 @@ function classifyAddToCartFailure(params: {
     };
   }
 
+  if (/price|showed_price|سعر/i.test(backendMsg)) {
+    return {
+      category: "PRICE_MISMATCH",
+      message: `رفض بسبب تعارض السعر المعروض (HTTP ${httpStatus}): ${backendMsg}`,
+    };
+  }
+
   // Stock / out-of-stock / race condition detection (HTTP 200 with status=0, or 400/422 stock refusal)
   const looksLikeStockRefusal =
     innerStatus === 0 ||
     innerStatus === "0" ||
-    /stock|qty|quantity|available|out of|sold out|limit|نفد|غير متوفر|كمية|مخزون/i.test(
+    /stock|qty|quantity|available|out of|out_of_stock|sold out|not enough|insufficient|unavailable|limit|max.*qty|نفد|غير متوفر|كمية|مخزون|الحد الأقصى/i.test(
       backendMsg,
     );
 
@@ -309,9 +327,9 @@ async function readAuthMe(): Promise<{
   const user = res.data?.user ?? null;
   const isVerified = Boolean(
     user?.is_verified ||
-      user?.is_phone_verified === 1 ||
-      (typeof user?.phone === "string" &&
-        user.phone.replace(/[^0-9]/g, "").length >= 6),
+      Number(user?.is_phone_verified) === 1 ||
+      (user?.phone != null &&
+        String(user.phone).replace(/[^0-9]/g, "").length >= 6),
   );
   return {
     ok: true,
@@ -324,12 +342,19 @@ async function readAuthMe(): Promise<{
 /**
  * Guarantee a valid guest MARKET-TOKEN cookie before sendOtpAction + /api/auth/login.
  * Mirrors services/home.ts RegisterDevice() -> POST /api/auth/register-device.
+ *
+ * When 30 testers share one office NAT IP, `/api/auth/register-device`'s 30/10m
+ * per-IP rate limit can return 429 on Step 6 or Run #2+. In that case we fall
+ * through cleanly to `sendOtpAction`, whose `resolveOtpIdentity({ ensureUserId: true })`
+ * calls `GO_BACKEND_URL/auth/register-guest` directly and sets the exact same
+ * HttpOnly `MARKET-TOKEN` / `MARKET-REFRESH-TOKEN` / `User-Data` cookies.
  */
 async function ensureGuestSession(params: {
   locale: string;
   country: string;
   language: string;
   forceFresh?: boolean;
+  clearLogoutGuard?: boolean;
 }): Promise<{
   ok: boolean;
   registered: boolean;
@@ -353,8 +378,15 @@ async function ensureGuestSession(params: {
     }
   }
 
-  // Clear LOGOUT-GUARD (if set) and ensure LOCAL cookie matches active locale
-  const guardClear = await timedFetch(`/${params.locale}`, { method: "GET" });
+  // Only hit GET /${locale} to clear LOGOUT-GUARD when we actually just logged out
+  let guardClearStatus: number | null = null;
+  if (params.clearLogoutGuard) {
+    let guardClear = await timedFetch(`/${params.locale}`, { method: "GET" });
+    if (!guardClear.ok) {
+      guardClear = await timedFetch(`/${params.locale}`, { method: "GET" });
+    }
+    guardClearStatus = guardClear.httpStatus;
+  }
 
   const callRegister = () =>
     timedFetch("/api/auth/register-device", {
@@ -369,13 +401,35 @@ async function ensureGuestSession(params: {
 
   let regRes = await callRegister();
 
-  // If LOGOUT-GUARD was still racing, clear once more and retry register-device
+  // If LOGOUT-GUARD was still set (e.g. Step 1 home failed after pre-flight logout),
+  // clear it via proxy.ts and retry register-device once.
   if (regRes.ok && regRes.data?.loggingOut === true) {
-    await timedFetch(`/${params.locale}`, { method: "GET" });
+    const retryGuard = await timedFetch(`/${params.locale}`, { method: "GET" });
+    guardClearStatus = retryGuard.httpStatus;
     regRes = await callRegister();
   }
 
   const durationMs = Math.round(performance.now() - started);
+
+  // Shared office IP hit register-device's 30 req / 10 min cap:
+  // fall through cleanly to sendOtpAction's built-in registerGuestForOtp()!
+  if (regRes.httpStatus === 429) {
+    return {
+      ok: true,
+      registered: false,
+      durationMs,
+      httpStatus: 429,
+      requestId: regRes.requestId,
+      diagnostics: {
+        registerDeviceRateLimited: true,
+        fallbackToSendOtpGuestRegistration: true,
+        guardClearStatus,
+        registerDeviceMs: regRes.durationMs,
+        requestId: regRes.requestId,
+      },
+    };
+  }
+
   const ok =
     regRes.ok &&
     regRes.data?.loggingOut !== true &&
@@ -394,7 +448,7 @@ async function ensureGuestSession(params: {
       }`,
       diagnostics: {
         phase: "register-device",
-        guardClearStatus: guardClear.httpStatus,
+        guardClearStatus,
         httpStatus: regRes.httpStatus,
         requestId: regRes.requestId,
         response: regRes.data ?? regRes.rawText,
@@ -410,6 +464,7 @@ async function ensureGuestSession(params: {
     requestId: regRes.requestId,
     diagnostics: {
       registeredGuest: true,
+      guardClearStatus,
       guestRegisterMs: regRes.durationMs,
       guestUserId: regRes.data?.data?.user?.id ?? null,
     },
@@ -422,6 +477,7 @@ async function performOtpLogin(params: {
   country: string;
   language: string;
   forceFreshGuest?: boolean;
+  clearLogoutGuard?: boolean;
 }): Promise<{
   ok: boolean;
   guestMs: number;
@@ -439,6 +495,7 @@ async function performOtpLogin(params: {
     country: params.country,
     language: params.language,
     forceFresh: params.forceFreshGuest,
+    clearLogoutGuard: params.clearLogoutGuard,
   });
   if (!guestRes.ok) {
     return {
@@ -522,6 +579,7 @@ async function performOtpLogin(params: {
 
   const loginSucceeded =
     verifyRes.ok &&
+    verifyRes.data?.isSuccessful !== false &&
     Boolean(
       verifyRes.data?.original_user_id || verifyRes.data?.data?.user?.id,
     );
@@ -583,10 +641,24 @@ export async function runLoadTestJourney(params: RunJourneyParams): Promise<{
 }> {
   const { locale, country, language } = normalizeLocale(params.locale);
 
+  // Align client locale cookies (`local`, `country`, `lang`, `language`) so
+  // `sendOtpAction`, `otpIdentity`, `authRefresh`, and `proxy.ts` all see the
+  // exact active locale (instead of defaulting to `gb-en` or redirecting).
+  try {
+    setLocaizationCookies(country, language);
+    setCookie(COOKIE_NAMES.LOCAL, locale, {
+      path: "/",
+      sameSite: "lax",
+      secure: window.location.protocol === "https:",
+    });
+  } catch {
+    // Non-fatal in non-browser contexts
+  }
+
   // Pre-flight clean guest check (NOT counted in Step 1 timing):
-  // On Run #2+ (or if the tester was already signed in), log out cleanly and
-  // mint a fresh guest session via POST /api/auth/register-device so Step 1
-  // visits home as a clean guest and Step 2 verifies OTP with a real guest token.
+  // On Run #2+ (or if the tester was already signed in), log out cleanly so
+  // Step 1 visits home as a clean visitor (which also clears LOGOUT-GUARD via
+  // proxy.ts) and Step 2 mints a fresh guest session before OTP.
   try {
     const me = await readAuthMe();
     if (me.isVerified) {
@@ -599,19 +671,6 @@ export async function runLoadTestJourney(params: RunJourneyParams): Promise<{
         },
         body: JSON.stringify({}),
       });
-      await ensureGuestSession({
-        locale,
-        country,
-        language,
-        forceFresh: true,
-      });
-    } else if (!me.hasMarketToken) {
-      await ensureGuestSession({
-        locale,
-        country,
-        language,
-        forceFresh: true,
-      });
     }
   } catch {
     // Non-fatal; Step 2 also verifies guest session before OTP
@@ -620,6 +679,7 @@ export async function runLoadTestJourney(params: RunJourneyParams): Promise<{
   const journeyStart = performance.now();
   let selectedProduct: SelectedProductSummary | null = null;
   let addToCartSucceeded = false;
+  let cartItemIdToDelete: number | string | null = null;
   let allStepsPassed = true;
 
   const emitStep = async (
@@ -879,6 +939,7 @@ export async function runLoadTestJourney(params: RunJourneyParams): Promise<{
 
       if (ok) {
         addToCartSucceeded = true;
+        cartItemIdToDelete = idCart;
         selectedProduct = { ...selectedProduct, cartItemId: idCart };
         const variantLabel = VARIANT_KIND_LABELS[selectedProduct.variantKind];
         await emitStep(
@@ -902,9 +963,12 @@ export async function runLoadTestJourney(params: RunJourneyParams): Promise<{
               apiDurationMs: addOutcome.durationMs,
               offsetFromStartMs: addOffsetMs,
               requestId: addOutcome.requestId,
+              marketBackend: addOutcome.marketBackend,
               product: selectedProduct,
               requestPayload: resolved.payload,
-              backendResponse: addOutcome.data ?? addOutcome.rawText,
+              backendStatus,
+              remainingQty:
+                addOutcome.data?.data?.qty ?? addOutcome.data?.qty ?? null,
             },
           },
           selectedProduct,
@@ -933,8 +997,11 @@ export async function runLoadTestJourney(params: RunJourneyParams): Promise<{
               how: `POST /api/proxy -> /cart/add عند +${addOffsetMs}ms من بدء الاختبار (استغرق ${addOutcome.durationMs}ms)`,
               httpStatus: addOutcome.httpStatus,
               requestId: addOutcome.requestId,
+              marketBackend: addOutcome.marketBackend,
               stockBeforeAdd: selectedProduct.stockBeforeAdd,
               packedAfterOrdering: selectedProduct.packedAfterOrdering,
+              isActive: resolved.isActive,
+              isCountryRestricted: resolved.isCountryRestricted,
               totalVariations: resolved.totalVariations,
               inStockVariations: resolved.inStockVariations,
               product: selectedProduct,
@@ -1103,7 +1170,8 @@ export async function runLoadTestJourney(params: RunJourneyParams): Promise<{
         },
       });
     } else {
-      // Clear LOGOUT-GUARD + mint a fresh guest MARKET-TOKEN via register-device,
+      // Clear LOGOUT-GUARD + mint a fresh guest MARKET-TOKEN via register-device
+      // (with clean 429 fallback to sendOtpAction's registerGuestForOtp on shared office IP),
       // then run sendOtpAction + /api/auth/login (exact real app logout->login flow).
       const reLoginRes = await performOtpLogin({
         phone: params.phone,
@@ -1111,6 +1179,7 @@ export async function runLoadTestJourney(params: RunJourneyParams): Promise<{
         country,
         language,
         forceFreshGuest: true,
+        clearLogoutGuard: true,
       });
       const durationMs = Math.round(performance.now() - t0);
 
@@ -1190,19 +1259,29 @@ export async function runLoadTestJourney(params: RunJourneyParams): Promise<{
         cartRes.data?.cart ??
         (Array.isArray(cartRes.data?.data) ? cartRes.data.data : []);
 
-      const foundAddedItem =
+      const matchedCartRow =
         selectedProduct &&
-        cartItems.some((item) => {
-          const sameProduct =
-            String(item?.product_id ?? item?.id) ===
-            String(selectedProduct!.id);
-          if (!sameProduct) return false;
-          if (selectedProduct!.variationId == null) return true;
-          return (
-            String(item?.product_variation_id ?? "") ===
-            String(selectedProduct!.variationId)
-          );
-        });
+        ((cartItemIdToDelete != null
+          ? cartItems.find(
+              (item) => String(item?.id) === String(cartItemIdToDelete),
+            )
+          : undefined) ??
+          cartItems.find((item) => {
+            const sameProduct =
+              String(item?.product_id ?? item?.id) ===
+              String(selectedProduct!.id);
+            if (!sameProduct) return false;
+            if (selectedProduct!.variationId == null) return true;
+            return (
+              String(
+                item?.product_variation_id ?? item?.variation_id ?? "",
+              ) === String(selectedProduct!.variationId)
+            );
+          }));
+      const foundAddedItem = Boolean(matchedCartRow);
+      if (matchedCartRow?.id != null) {
+        cartItemIdToDelete = matchedCartRow.id;
+      }
 
       if (addToCartSucceeded && !foundAddedItem) {
         allStepsPassed = false;
@@ -1246,9 +1325,116 @@ export async function runLoadTestJourney(params: RunJourneyParams): Promise<{
             : `السلة فتحت (${cartItems.length} عنصر) — الإضافة كانت مرفوضة مسبقاً`,
           diagnostics: {
             cartItemCount: cartItems.length,
-            verifiedAddedProduct: Boolean(foundAddedItem),
+            verifiedAddedProduct: foundAddedItem,
+            matchedCartItemId: matchedCartRow?.id ?? null,
             addToCartSucceeded,
             requestId: cartRes.requestId,
+          },
+        });
+      }
+    }
+  }
+
+  // =========================================================================
+  // STEP 8: حذف المنتج من السلة (تنظيف السلة + اختبار /cart/remove تحت الضغط)
+  // =========================================================================
+  {
+    const startedAt = Date.now();
+    const offsetFromStartMs = nowOffset();
+    await emitStep("remove_from_cart", {
+      stepId: "remove_from_cart",
+      status: "running",
+      startedAt,
+      offsetFromStartMs,
+    });
+
+    if (!addToCartSucceeded || cartItemIdToDelete == null) {
+      await emitStep("remove_from_cart", {
+        stepId: "remove_from_cart",
+        status: "success",
+        startedAt,
+        finishedAt: Date.now(),
+        durationMs: 0,
+        offsetFromStartMs,
+        summary: "لا يوجد منتج مضاف لحذفه (الإضافة كانت مرفوضة مسبقاً)",
+        diagnostics: {
+          skipped: true,
+          addToCartSucceeded,
+          cartItemIdToDelete,
+        },
+      });
+    } else {
+      const removePayload = { key: cartItemIdToDelete };
+      const removeRes = await proxyMarketCall({
+        method: "POST",
+        targetUrl: "/cart/remove",
+        body: removePayload,
+        country,
+        language,
+      });
+
+      const rdbLock = readRdbLock(
+        removeRes.data && typeof removeRes.data === "object"
+          ? { ...removeRes.data, httpStatus: removeRes.httpStatus }
+          : { httpStatus: removeRes.httpStatus },
+      );
+      const innerStatus =
+        removeRes.data?.data?.status ?? removeRes.data?.status;
+      const ok =
+        removeRes.ok &&
+        !rdbLock &&
+        innerStatus !== 0 &&
+        innerStatus !== "0";
+
+      if (!ok) {
+        allStepsPassed = false;
+        const backendMsg = extractBackendMessage(
+          removeRes.data,
+          removeRes.rawText,
+        );
+        const category: ErrorCategory = rdbLock
+          ? "RDB_LOCK"
+          : classifyHttpError(removeRes.httpStatus, backendMsg);
+
+        await emitStep("remove_from_cart", {
+          stepId: "remove_from_cart",
+          status: "failed",
+          startedAt,
+          finishedAt: Date.now(),
+          durationMs: removeRes.durationMs,
+          offsetFromStartMs,
+          httpStatus: removeRes.httpStatus,
+          requestId: removeRes.requestId,
+          errorCategory: category,
+          errorMessage: rdbLock
+            ? `تعذر حذف المنتج بسبب قفل دفع RDB: ${JSON.stringify(rdbLock)}`
+            : `فشل حذف المنتج من السلة (HTTP ${removeRes.httpStatus}): ${backendMsg}`,
+          diagnostics: {
+            requestPayload: removePayload,
+            httpStatus: removeRes.httpStatus,
+            requestId: removeRes.requestId,
+            marketBackend: removeRes.marketBackend,
+            refreshedToken: Boolean(removeRes.refreshedToken),
+            backendResponse: removeRes.data ?? removeRes.rawText,
+          },
+        });
+      } else {
+        await emitStep("remove_from_cart", {
+          stepId: "remove_from_cart",
+          status: "success",
+          startedAt,
+          finishedAt: Date.now(),
+          durationMs: removeRes.durationMs,
+          offsetFromStartMs,
+          httpStatus: removeRes.httpStatus,
+          requestId: removeRes.requestId,
+          summary: `تم حذف المنتج من السلة بنجاح (key: ${cartItemIdToDelete}) ✓`,
+          diagnostics: {
+            requestPayload: removePayload,
+            httpStatus: removeRes.httpStatus,
+            requestId: removeRes.requestId,
+            marketBackend: removeRes.marketBackend,
+            refreshedToken: Boolean(removeRes.refreshedToken),
           },
         });
       }

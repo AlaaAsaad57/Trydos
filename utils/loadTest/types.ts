@@ -5,7 +5,8 @@ export type StepId =
   | "product_page"
   | "home_return"
   | "logout_login"
-  | "open_cart";
+  | "open_cart"
+  | "remove_from_cart";
 
 export interface StepDefinition {
   id: StepId;
@@ -56,6 +57,12 @@ export const LOAD_TEST_STEPS: StepDefinition[] = [
     order: 7,
     label: "فتح السلة والتحقق",
     shortLabel: "فتح السلة",
+  },
+  {
+    id: "remove_from_cart",
+    order: 8,
+    label: "حذف المنتج من السلة",
+    shortLabel: "حذف من السلة",
   },
 ];
 
@@ -182,11 +189,13 @@ export interface MetricsPoint {
   rssMb: number;
   heapUsedMb: number;
   heapTotalMb: number;
+  memScope?: "container" | "host";
   hostMemUsedPct: number;
   hostMemUsedGb: number;
   hostMemTotalGb: number;
   loadAvg1m: number;
   eventLoopLagMs: number;
+  eventLoopLagMeanMs: number;
   httpRps: number;
   httpAvgMs: number;
   httpP95Ms: number;
@@ -201,6 +210,7 @@ export interface BackendEndpointMetric {
   path: string;
   calls: number;
   errors: number;
+  networkErrors?: number;
   status4xx: number;
   status5xx: number;
   avgMs: number;
@@ -217,7 +227,11 @@ export interface RunServerDelta {
   backendTotal: number;
   backendCoreCalls: number;
   backendGatewayCalls: number;
+  backendOtherCalls?: number;
   backendErrors: number;
+  backend4xx?: number;
+  backend5xx?: number;
+  backendNetworkErrors?: number;
   topEndpoints: BackendEndpointMetric[];
 }
 
@@ -252,5 +266,6 @@ export function createEmptySteps(): Record<StepId, StepResult> {
     home_return: { stepId: "home_return", status: "pending" },
     logout_login: { stepId: "logout_login", status: "pending" },
     open_cart: { stepId: "open_cart", status: "pending" },
+    remove_from_cart: { stepId: "remove_from_cart", status: "pending" },
   };
 }

@@ -62,6 +62,8 @@ export interface ResolvedAddToCartSelection {
     showed_price?: number;
   };
   hasStock: boolean;
+  isActive: boolean;
+  isCountryRestricted: boolean;
   totalVariations: number;
   inStockVariations: number;
 }
@@ -85,6 +87,8 @@ export function pickVariantForAddToCart(
   const slug = productData?.slug || fallbackSlug || String(productId);
   const name = productData?.name || productData?.title || slug;
   const packedAfterOrdering = Number(productData?.packed_after_ordering) === 1;
+  const isActive = productData?.is_active !== false;
+  const isCountryRestricted = Boolean(productData?.is_country_restricted);
 
   const variations: any[] = Array.isArray(productData?.variation)
     ? productData.variation
@@ -107,7 +111,12 @@ export function pickVariantForAddToCart(
     : [];
 
   const variationColors = variations
-    .map((v) => v?.color?.name || v?.color_name || (typeof v?.color === "string" ? v.color : null))
+    .map(
+      (v) =>
+        v?.color?.name ||
+        v?.color_name ||
+        (typeof v?.color === "string" ? v.color : null),
+    )
     .filter(Boolean);
 
   const variationSizes = variations
@@ -146,24 +155,31 @@ export function pickVariantForAddToCart(
     selectedVariant = inStockList[0] ?? variations[0];
   }
 
+  // Real Trydos ProductData (AddToCartComponent.tsx + serverRequests/products.ts)
+  // uses `available_quantity` as the live stock field for simple products.
   const productStock = parseQty(
-    productData?.current_stock ??
+    productData?.available_quantity ??
+      productData?.current_stock ??
       productData?.qty ??
-      productData?.quantity ??
-      productData?.available_quantity,
+      productData?.quantity,
   );
 
   const stockBeforeAdd = selectedVariant
     ? variantQty(selectedVariant)
     : productStock;
 
-  const hasStock = packedAfterOrdering
-    ? true
-    : selectedVariant
-      ? isVariantInStock(selectedVariant)
-      : productStock !== null
-        ? productStock > 0
-        : true;
+  // Match AddToCartComponent.tsx:591 — inactive or country-restricted products
+  // show NotifyButton and cannot be added to cart.
+  const hasStock =
+    !isActive || isCountryRestricted
+      ? false
+      : packedAfterOrdering
+        ? true
+        : selectedVariant
+          ? isVariantInStock(selectedVariant)
+          : productStock !== null
+            ? productStock > 0
+            : true;
 
   const variationId = selectedVariant
     ? (selectedVariant.product_variation_id ??
@@ -175,7 +191,9 @@ export function pickVariantForAddToCart(
   const colorName: string | null =
     selectedVariant?.color?.name ??
     selectedVariant?.color_name ??
-    (typeof selectedVariant?.color === "string" ? selectedVariant.color : null) ??
+    (typeof selectedVariant?.color === "string"
+      ? selectedVariant.color
+      : null) ??
     syncColorImages[0]?.color_name ??
     syncColorImages[0]?.color_option ??
     null;
@@ -196,7 +214,9 @@ export function pickVariantForAddToCart(
 
   const rawImage =
     matchedColorObj?.images?.[0] ??
+    syncColorImages[0]?.images?.[0] ??
     productData?.images?.[0] ??
+    productData?.image ??
     productData?.thumbnail ??
     null;
   const image = extractImageFilename(rawImage);
@@ -237,6 +257,8 @@ export function pickVariantForAddToCart(
     },
     payload,
     hasStock,
+    isActive,
+    isCountryRestricted,
     totalVariations: variations.length,
     inStockVariations,
   };

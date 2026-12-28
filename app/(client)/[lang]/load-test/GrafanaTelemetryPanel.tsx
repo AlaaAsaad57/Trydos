@@ -119,6 +119,11 @@ export function GrafanaTelemetryPanel({ room }: GrafanaTelemetryPanelProps) {
   const rssSeries = timeline.map((p) => p.rssMb);
   const rpsSeries = timeline.map((p) => p.httpRps);
 
+  const memScopeLabel =
+    (current?.memScope ?? baseline?.memScope) === "container"
+      ? "Container RAM (cgroup)"
+      : "Host RAM (MemAvailable)";
+
   const fmtDiff = (
     a: number | null | undefined,
     b: number | null | undefined,
@@ -135,25 +140,37 @@ export function GrafanaTelemetryPanel({ room }: GrafanaTelemetryPanelProps) {
       label: "استهلاك المعالج (Node CPU %)",
       before: baseline ? `${baseline.cpuPct}%` : "—",
       peak: peak ? `${peak.cpuPct}%` : "—",
-      after: after ? `${after.cpuPct}%` : current && baseline ? `${current.cpuPct}% (حي)` : "—",
+      after: after
+        ? `${after.cpuPct}%`
+        : current && baseline
+          ? `${current.cpuPct}%`
+          : "—",
+      isLiveAfter: !after && Boolean(current && baseline),
       deltaStr: fmtDiff(baseline?.cpuPct, (after ?? peak)?.cpuPct, "%"),
       warn: (peak?.cpuPct ?? 0) >= 80,
     },
     {
-      label: "تأخر Event Loop p99 (ms)",
-      before: baseline ? `${baseline.eventLoopLagMs} ms` : "—",
-      peak: peak ? `${peak.eventLoopLagMs} ms` : "—",
+      label: "تأخر Event Loop الحقيقي (Mean / p99)",
+      before: baseline
+        ? `${baseline.eventLoopLagMeanMs ?? 0} / ${baseline.eventLoopLagMs} ms`
+        : "—",
+      peak: peak
+        ? `${peak.eventLoopLagMeanMs ?? 0} / ${peak.eventLoopLagMs} ms`
+        : "—",
       after: after
-        ? `${after.eventLoopLagMs} ms`
+        ? `${after.eventLoopLagMeanMs ?? 0} / ${after.eventLoopLagMs} ms`
         : current && baseline
-          ? `${current.eventLoopLagMs} ms (حي)`
+          ? `${current.eventLoopLagMeanMs ?? 0} / ${current.eventLoopLagMs} ms`
           : "—",
+      isLiveAfter: !after && Boolean(current && baseline),
       deltaStr: fmtDiff(
         baseline?.eventLoopLagMs,
         peak?.eventLoopLagMs,
         " ms",
       ),
-      warn: (peak?.eventLoopLagMs ?? 0) >= 100,
+      warn:
+        (peak?.eventLoopLagMeanMs ?? 0) >= 30 ||
+        (peak?.eventLoopLagMs ?? 0) >= 150,
     },
     {
       label: "ذاكرة السيرفر RSS (MB)",
@@ -162,8 +179,9 @@ export function GrafanaTelemetryPanel({ room }: GrafanaTelemetryPanelProps) {
       after: after
         ? `${after.rssMb} MB`
         : current && baseline
-          ? `${current.rssMb} MB (حي)`
+          ? `${current.rssMb} MB`
           : "—",
+      isLiveAfter: !after && Boolean(current && baseline),
       deltaStr: fmtDiff(baseline?.rssMb, (after ?? current)?.rssMb, " MB"),
       warn: (peak?.rssMb ?? 0) >= 2048,
     },
@@ -174,8 +192,9 @@ export function GrafanaTelemetryPanel({ room }: GrafanaTelemetryPanelProps) {
       after: after
         ? `${after.heapUsedMb} MB`
         : current && baseline
-          ? `${current.heapUsedMb} MB (حي)`
+          ? `${current.heapUsedMb} MB`
           : "—",
+      isLiveAfter: !after && Boolean(current && baseline),
       deltaStr: fmtDiff(
         baseline?.heapUsedMb,
         (after ?? current)?.heapUsedMb,
@@ -184,7 +203,7 @@ export function GrafanaTelemetryPanel({ room }: GrafanaTelemetryPanelProps) {
       warn: false,
     },
     {
-      label: "ذاكرة الاستضافة الكلية (Host RAM)",
+      label: `الذاكرة الكلية (${memScopeLabel})`,
       before: baseline
         ? `${baseline.hostMemUsedPct}% (${baseline.hostMemUsedGb}/${baseline.hostMemTotalGb} GB)`
         : "—",
@@ -192,8 +211,9 @@ export function GrafanaTelemetryPanel({ room }: GrafanaTelemetryPanelProps) {
       after: after
         ? `${after.hostMemUsedPct}%`
         : current && baseline
-          ? `${current.hostMemUsedPct}% (حي)`
+          ? `${current.hostMemUsedPct}%`
           : "—",
+      isLiveAfter: !after && Boolean(current && baseline),
       deltaStr: fmtDiff(
         baseline?.hostMemUsedPct,
         (after ?? peak)?.hostMemUsedPct,
@@ -208,8 +228,9 @@ export function GrafanaTelemetryPanel({ room }: GrafanaTelemetryPanelProps) {
       after: after
         ? `${after.httpRps} req/s`
         : current && baseline
-          ? `${current.httpRps} req/s (حي)`
+          ? `${current.httpRps} req/s`
           : "—",
+      isLiveAfter: !after && Boolean(current && baseline),
       deltaStr: fmtDiff(baseline?.httpRps, peak?.httpRps, " req/s"),
       warn: false,
     },
@@ -220,12 +241,18 @@ export function GrafanaTelemetryPanel({ room }: GrafanaTelemetryPanelProps) {
       after: after
         ? `${after.httpP95Ms} ms`
         : current && baseline
-          ? `${current.httpP95Ms} ms (حي)`
+          ? `${current.httpP95Ms} ms`
           : "—",
+      isLiveAfter: !after && Boolean(current && baseline),
       deltaStr: fmtDiff(baseline?.httpP95Ms, peak?.httpP95Ms, " ms"),
       warn: (peak?.httpP95Ms ?? 0) >= 1500,
     },
   ];
+
+  const backend5xx = delta?.backend5xx ?? 0;
+  const backendNetErr = delta?.backendNetworkErrors ?? 0;
+  const backend4xx = delta?.backend4xx ?? 0;
+  const backendOther = delta?.backendOtherCalls ?? 0;
 
   return (
     <section className="rounded-2xl border border-slate-800 bg-slate-900/85 p-5 shadow-xl">
@@ -250,7 +277,9 @@ export function GrafanaTelemetryPanel({ room }: GrafanaTelemetryPanelProps) {
             </span>
           </div>
           <p className="mt-0.5 text-xs text-slate-400">
-            تُسحب مباشرة من سجل Prometheus داخل <code className="font-mono">server.mjs</code> (نفس مصدر لوحات Grafana) مع أخذ لقطة «قبل» تلقائياً عند البدء و«الذروة» أثناء الضغط و«بعد» فور الانتهاء.
+            تُسحب مباشرة من سجل Prometheus داخل{" "}
+            <code className="font-mono">server.mjs</code> (بدون إعادة تصفير عدادات
+            Grafana) مع لقطة «قبل» عند البدء و«الذروة» أثناء الضغط و«بعد» فور الانتهاء.
           </p>
         </div>
 
@@ -275,7 +304,8 @@ export function GrafanaTelemetryPanel({ room }: GrafanaTelemetryPanelProps) {
           </div>
           <div className="mt-1 flex items-baseline justify-between">
             <span
-              className={`font-mono text-2xl font-black ${
+              dir="ltr"
+              className={`inline-block font-mono text-2xl font-black ${
                 (current?.cpuPct ?? 0) >= 80
                   ? "text-rose-400"
                   : (current?.cpuPct ?? 0) >= 50
@@ -287,7 +317,10 @@ export function GrafanaTelemetryPanel({ room }: GrafanaTelemetryPanelProps) {
             </span>
             {peak && (
               <span className="font-mono text-[11px] text-amber-300">
-                الذروة: {peak.cpuPct}%
+                الذروة:{" "}
+                <span dir="ltr" className="inline-block">
+                  {peak.cpuPct}%
+                </span>
               </span>
             )}
           </div>
@@ -301,24 +334,31 @@ export function GrafanaTelemetryPanel({ room }: GrafanaTelemetryPanelProps) {
         {/* Event Loop Lag */}
         <div className="rounded-xl border border-slate-800 bg-slate-950/75 p-3.5">
           <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>Event Loop Lag (p99)</span>
-            <span className="text-[11px] text-slate-500">اختناق Node</span>
+            <span>Event Loop Lag (صافي)</span>
+            <span className="font-mono text-[11px] text-slate-500" dir="ltr">
+              Mean: {current ? `${current.eventLoopLagMeanMs ?? 0}ms` : "—"}
+            </span>
           </div>
           <div className="mt-1 flex items-baseline justify-between">
             <span
-              className={`font-mono text-2xl font-black ${
-                (current?.eventLoopLagMs ?? 0) >= 100
+              dir="ltr"
+              className={`inline-flex items-baseline gap-1 font-mono text-2xl font-black ${
+                (current?.eventLoopLagMs ?? 0) >= 150
                   ? "text-rose-400"
-                  : (current?.eventLoopLagMs ?? 0) >= 40
+                  : (current?.eventLoopLagMs ?? 0) >= 50
                     ? "text-amber-300"
                     : "text-cyan-400"
               }`}
             >
               {current ? `${current.eventLoopLagMs}ms` : "—"}
+              <span className="text-xs font-normal text-slate-500">p99</span>
             </span>
             {peak && (
               <span className="font-mono text-[11px] text-amber-300">
-                الذروة: {peak.eventLoopLagMs}ms
+                الذروة:{" "}
+                <span dir="ltr" className="inline-block">
+                  {peak.eventLoopLagMs}ms
+                </span>
               </span>
             )}
           </div>
@@ -333,15 +373,24 @@ export function GrafanaTelemetryPanel({ room }: GrafanaTelemetryPanelProps) {
         <div className="rounded-xl border border-slate-800 bg-slate-950/75 p-3.5">
           <div className="flex items-center justify-between text-xs text-slate-400">
             <span>RAM (RSS / Heap)</span>
-            <span className="font-mono text-[11px] text-slate-500">
-              Host: {current ? `${current.hostMemUsedPct}%` : "—"}
+            <span className="font-mono text-[11px] text-slate-500" dir="ltr">
+              {current?.memScope === "container" ? "Ctr" : "Host"}:{" "}
+              {current
+                ? `${current.hostMemUsedPct}% (${current.hostMemUsedGb}/${current.hostMemTotalGb}G)`
+                : "—"}
             </span>
           </div>
           <div className="mt-1 flex items-baseline justify-between">
-            <span className="font-mono text-2xl font-black text-indigo-300">
+            <span
+              dir="ltr"
+              className="inline-block font-mono text-2xl font-black text-indigo-300"
+            >
               {current ? `${current.rssMb} MB` : "—"}
             </span>
-            <span className="font-mono text-[11px] text-slate-400">
+            <span
+              dir="ltr"
+              className="inline-block font-mono text-[11px] text-slate-400"
+            >
               Heap: {current ? `${current.heapUsedMb}MB` : "—"}
             </span>
           </div>
@@ -355,21 +404,25 @@ export function GrafanaTelemetryPanel({ room }: GrafanaTelemetryPanelProps) {
         {/* HTTP RPS & Latency */}
         <div className="rounded-xl border border-slate-800 bg-slate-950/75 p-3.5">
           <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>HTTP RPS & p95</span>
-            <span className="font-mono text-[11px] text-slate-500">
+            <span>HTTP RPS &amp; p95</span>
+            <span className="font-mono text-[11px] text-slate-500" dir="ltr">
               p95: {current ? `${current.httpP95Ms}ms` : "—"}
             </span>
           </div>
           <div className="mt-1 flex items-baseline justify-between">
-            <span className="font-mono text-2xl font-black text-sky-400">
+            <span
+              dir="ltr"
+              className="inline-flex items-baseline gap-1 font-mono text-2xl font-black text-sky-400"
+            >
               {current ? `${current.httpRps}` : "—"}
-              <span className="mr-1 text-xs font-normal text-slate-400">
-                req/s
-              </span>
+              <span className="text-xs font-normal text-slate-400">req/s</span>
             </span>
             {peak && (
               <span className="font-mono text-[11px] text-amber-300">
-                الذروة: {peak.httpRps}/s
+                الذروة:{" "}
+                <span dir="ltr" className="inline-block">
+                  {peak.httpRps}/s
+                </span>
               </span>
             )}
           </div>
@@ -412,20 +465,33 @@ export function GrafanaTelemetryPanel({ room }: GrafanaTelemetryPanelProps) {
                       {row.label}
                     </td>
                     <td className="px-2 py-2 font-mono text-slate-400">
-                      {row.before}
+                      <span dir="ltr" className="inline-block">
+                        {row.before}
+                      </span>
                     </td>
                     <td
                       className={`px-2 py-2 font-mono font-bold ${
                         row.warn ? "text-rose-400" : "text-amber-300"
                       }`}
                     >
-                      {row.peak}
+                      <span dir="ltr" className="inline-block">
+                        {row.peak}
+                      </span>
                     </td>
                     <td className="px-2 py-2 font-mono text-slate-200">
-                      {row.after}
+                      <span dir="ltr" className="inline-block">
+                        {row.after}
+                      </span>
+                      {row.isLiveAfter && (
+                        <span className="mr-1 text-[10px] text-cyan-400">
+                          (حي)
+                        </span>
+                      )}
                     </td>
                     <td className="px-2 py-2 font-mono text-cyan-300">
-                      {row.deltaStr}
+                      <span dir="ltr" className="inline-block">
+                        {row.deltaStr}
+                      </span>
                     </td>
                   </tr>
                 ))}
@@ -450,48 +516,77 @@ export function GrafanaTelemetryPanel({ room }: GrafanaTelemetryPanelProps) {
                     <div className="text-[10px] text-slate-400">
                       طلبات Storefront
                     </div>
-                    <div className="mt-0.5 font-mono text-base font-black text-white">
+                    <div
+                      dir="ltr"
+                      className="mt-0.5 font-mono text-base font-black text-white"
+                    >
                       {delta.httpTotal}
-                    </div>
-                    <div className="font-mono text-[10px] text-rose-400">
-                      5xx: {delta.http5xx} • 4xx: {delta.http4xx}
-                    </div>
-                  </div>
-                  <div className="rounded-lg bg-slate-900 p-2">
-                    <div className="text-[10px] text-slate-400">
-                      Core / Gateway
                     </div>
                     <div
                       dir="ltr"
-                      className="mt-0.5 flex items-center justify-center gap-1.5 font-mono text-xs font-black"
+                      className="font-mono text-[10px] text-slate-300"
                     >
-                      <span className="text-cyan-300">
-                        Core: {delta.backendCoreCalls}
-                      </span>
-                      <span className="text-slate-600">|</span>
-                      <span className="text-indigo-300">
-                        GW: {delta.backendGatewayCalls}
-                      </span>
-                    </div>
-                    <div className="font-mono text-[10px] text-slate-400">
-                      المجموع: {delta.backendTotal}
+                      <span className="text-rose-400">5xx:{delta.http5xx}</span>
+                      {" • "}
+                      <span className="text-amber-300">4xx:{delta.http4xx}</span>
                     </div>
                   </div>
                   <div className="rounded-lg bg-slate-900 p-2">
                     <div className="text-[10px] text-slate-400">
-                      أخطاء الباكند
+                      Core / GW / Other
                     </div>
                     <div
+                      dir="ltr"
+                      className="mt-0.5 flex flex-wrap items-center justify-center gap-1 font-mono text-[11px] font-black"
+                    >
+                      <span className="text-cyan-300">
+                        Core:{delta.backendCoreCalls}
+                      </span>
+                      <span className="text-slate-600">|</span>
+                      <span className="text-indigo-300">
+                        GW:{delta.backendGatewayCalls}
+                      </span>
+                      {backendOther > 0 && (
+                        <>
+                          <span className="text-slate-600">|</span>
+                          <span className="text-sky-300">
+                            Oth:{backendOther}
+                          </span>
+                        </>
+                      )}
+                    </div>
+                    <div className="font-mono text-[10px] text-slate-400">
+                      المجموع:{" "}
+                      <span dir="ltr" className="inline-block">
+                        {delta.backendTotal}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-slate-900 p-2">
+                    <div className="text-[10px] text-slate-400">
+                      أخطاء الباكند (4xx/5xx/Net)
+                    </div>
+                    <div
+                      dir="ltr"
                       className={`mt-0.5 font-mono text-base font-black ${
                         delta.backendErrors > 0
                           ? "text-rose-400"
-                          : "text-emerald-400"
+                          : backend4xx > 0
+                            ? "text-amber-300"
+                            : "text-emerald-400"
                       }`}
                     >
                       {delta.backendErrors}
                     </div>
-                    <div className="font-mono text-[10px] text-amber-300">
-                      p95: {delta.httpP95Ms}ms
+                    <div
+                      dir="ltr"
+                      className="font-mono text-[10px] text-slate-300"
+                    >
+                      <span className="text-amber-300">4xx:{backend4xx}</span>
+                      {" • "}
+                      <span className="text-rose-400">5xx:{backend5xx}</span>
+                      {" • "}
+                      <span className="text-rose-300">Net:{backendNetErr}</span>
                     </div>
                   </div>
                 </div>
@@ -507,7 +602,8 @@ export function GrafanaTelemetryPanel({ room }: GrafanaTelemetryPanelProps) {
                           <th className="pb-1">Endpoint</th>
                           <th className="pb-1 text-center">Calls</th>
                           <th className="pb-1 text-center">4xx</th>
-                          <th className="pb-1 text-center">5xx/Err</th>
+                          <th className="pb-1 text-center">5xx</th>
+                          <th className="pb-1 text-center">Net</th>
                           <th className="pb-1 text-left">Avg / p95</th>
                         </tr>
                       </thead>
@@ -516,14 +612,21 @@ export function GrafanaTelemetryPanel({ room }: GrafanaTelemetryPanelProps) {
                           <tr
                             key={`${ep.service}-${ep.backend}-${ep.method}-${ep.path}`}
                           >
-                            <td className="max-w-[150px] truncate py-1.5 text-slate-200" dir="ltr">
+                            <td
+                              className="max-w-[140px] truncate py-1.5 text-slate-200"
+                              dir="ltr"
+                            >
                               <span className="mr-1 rounded bg-slate-800 px-1 text-[10px] text-cyan-300">
-                                {ep.backend !== "none" ? ep.backend : ep.service}
+                                {ep.backend !== "none"
+                                  ? ep.backend
+                                  : ep.service}
                               </span>
                               {ep.path}
                             </td>
                             <td className="py-1.5 text-center text-slate-300">
-                              {ep.calls}
+                              <span dir="ltr" className="inline-block">
+                                {ep.calls}
+                              </span>
                             </td>
                             <td
                               className={`py-1.5 text-center font-bold ${
@@ -532,19 +635,36 @@ export function GrafanaTelemetryPanel({ room }: GrafanaTelemetryPanelProps) {
                                   : "text-slate-600"
                               }`}
                             >
-                              {ep.status4xx}
+                              <span dir="ltr" className="inline-block">
+                                {ep.status4xx}
+                              </span>
                             </td>
                             <td
                               className={`py-1.5 text-center font-bold ${
-                                ep.errors > 0
+                                ep.status5xx > 0
                                   ? "text-rose-400"
                                   : "text-slate-600"
                               }`}
                             >
-                              {ep.errors}
+                              <span dir="ltr" className="inline-block">
+                                {ep.status5xx}
+                              </span>
+                            </td>
+                            <td
+                              className={`py-1.5 text-center font-bold ${
+                                (ep.networkErrors ?? 0) > 0
+                                  ? "text-rose-300"
+                                  : "text-slate-600"
+                              }`}
+                            >
+                              <span dir="ltr" className="inline-block">
+                                {ep.networkErrors ?? 0}
+                              </span>
                             </td>
                             <td className="py-1.5 text-left text-amber-300">
-                              {ep.avgMs}/{ep.p95Ms}ms
+                              <span dir="ltr" className="inline-block">
+                                {ep.avgMs}/{ep.p95Ms}ms
+                              </span>
                             </td>
                           </tr>
                         ))}

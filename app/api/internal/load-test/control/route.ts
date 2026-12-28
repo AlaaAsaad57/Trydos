@@ -34,7 +34,7 @@ export async function POST(request: NextRequest) {
           room: result.room,
         },
         {
-          status: result.ok ? 200 : 400,
+          status: result.statusCode ?? (result.ok ? 200 : 400),
           headers: { "Cache-Control": "no-store" },
         },
       );

@@ -1,8 +1,21 @@
 /* eslint-disable i18next/no-literal-string */
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useParams } from "next/navigation";
+import { useAppStore } from "store";
+import {
+  COOKIE_NAMES,
+  setCookie,
+  setLocaizationCookies,
+} from "utils/cookies/cookie-manager";
 import {
   ERROR_CATEGORY_LABELS,
   LOAD_TEST_STEPS,
@@ -106,8 +119,35 @@ export default function LoadTestClient() {
 
   // Track which runId this employee tab already executed so we never double-run
   const launchedRunIdRef = useRef<string | null>(null);
+  const lastUpdatedAtRef = useRef<number>(0);
   const roomRef = useRef<RoomState | null>(null);
   roomRef.current = room;
+
+  // Isolate the load-test route from background layout-mounted components
+  // (Init.tsx CheckLogin/RegisterDevice, CartProvider.tsx getClientData/chat.getChats,
+  // NavbarClient SessionExpiredWidget). Runs in useLayoutEffect BEFORE sibling
+  // layout effects fire, preventing stray 401 -> /api/auth/expire cookie nukes
+  // and preventing Init from consuming register-device IP quota on page open.
+  useLayoutEffect(() => {
+    const store = useAppStore.getState();
+    store.setLoggingOut(true);
+    store.setIsRegisteringReady(false);
+    try {
+      setLocaizationCookies(activeCountry, activeLanguage);
+      setCookie(COOKIE_NAMES.LOCAL, activeLocale, {
+        path: "/",
+        sameSite: "lax",
+        secure: window.location.protocol === "https:",
+      });
+    } catch {
+      // non-fatal
+    }
+    return () => {
+      const s = useAppStore.getState();
+      s.setLoggingOut(false);
+      s.setIsRegisteringReady(true);
+    };
+  }, [activeCountry, activeLanguage, activeLocale]);
 
   // Hydrate saved participant identity
   useEffect(() => {
@@ -118,13 +158,29 @@ export default function LoadTestClient() {
     if (savedPhone) setEmpPhone(savedPhone);
   }, []);
 
-  // Apply room snapshot + calibrate server clock offset
+  // Apply room snapshot + calibrate server clock offset (ignoring stale out-of-order frames)
   const applySnapshot = useCallback(
-    (payload: { serverTime?: number; room?: RoomState }) => {
+    (
+      payload: { serverTime?: number; room?: RoomState },
+      clientReferenceNowMs?: number,
+    ) => {
       if (typeof payload.serverTime === "number") {
-        serverOffsetRef.current = payload.serverTime - Date.now();
+        const refNow = clientReferenceNowMs ?? Date.now();
+        serverOffsetRef.current = payload.serverTime - refNow;
       }
       if (payload.room) {
+        const incomingTs = payload.room.updatedAt ?? 0;
+        const isResetToLobby =
+          payload.room.status === "lobby" &&
+          roomRef.current?.status !== "lobby";
+        if (
+          !isResetToLobby &&
+          incomingTs > 0 &&
+          incomingTs < lastUpdatedAtRef.current
+        ) {
+          return;
+        }
+        lastUpdatedAtRef.current = incomingTs;
         setRoom(payload.room);
       }
     },
@@ -139,12 +195,15 @@ export default function LoadTestClient() {
 
     const fetchStateFallback = async () => {
       try {
+        const t0 = Date.now();
         const res = await fetch("/api/internal/load-test/state", {
           cache: "no-store",
         });
         if (!res.ok) return;
         const json = await res.json();
-        if (!closed) applySnapshot(json);
+        const t1 = Date.now();
+        // NTP midpoint clock estimation removes RTT bias on slow mobile links
+        if (!closed) applySnapshot(json, Math.round((t0 + t1) / 2));
       } catch {
         // retry on next tick
       }
@@ -210,11 +269,17 @@ export default function LoadTestClient() {
     };
   }, [applySnapshot, participantId, role]);
 
-  // Immediately notify server when an employee closes the tab or leaves the page
+  // Immediately notify server when an employee closes the tab or leaves the page.
+  // Avoid firing on mobile `pagehide` backgrounding during active runs (let the
+  // server's 10s SSE grace period distinguish brief app-switches from real drops),
+  // and deduplicate `beforeunload` + `pagehide` on desktop browsers.
   useEffect(() => {
     if (role !== "employee" || !participantId) return;
 
+    let sent = false;
     const sendDisconnect = () => {
+      if (sent) return;
+      sent = true;
       const payload = JSON.stringify({
         action: "disconnect",
         participantId,
@@ -236,11 +301,18 @@ export default function LoadTestClient() {
       }).catch(() => {});
     };
 
-    window.addEventListener("pagehide", sendDisconnect);
+    const onPageHide = (ev: PageTransitionEvent) => {
+      if (ev.persisted) return;
+      const st = roomRef.current?.status;
+      if (st === "running" || st === "countdown") return;
+      sendDisconnect();
+    };
+
     window.addEventListener("beforeunload", sendDisconnect);
+    window.addEventListener("pagehide", onPageHide);
     return () => {
-      window.removeEventListener("pagehide", sendDisconnect);
       window.removeEventListener("beforeunload", sendDisconnect);
+      window.removeEventListener("pagehide", onPageHide);
     };
   }, [role, participantId]);
 
@@ -270,7 +342,7 @@ export default function LoadTestClient() {
   const myRunId = myParticipant?.runId ?? null;
   const myId = myParticipant?.id ?? "";
 
-  // Automatically execute the 7-step journey on Employee devices when Manager launches!
+  // Automatically execute the 8-step journey on Employee devices when Manager launches!
   // Uses roomRef so SSE updates during the countdown never cancel the scheduled timer.
   useEffect(() => {
     if (role !== "employee") return;
@@ -314,7 +386,7 @@ export default function LoadTestClient() {
       participantStatus?: ParticipantState["status"];
       totalDurationMs?: number;
     }) => {
-      // Ordered, non-blocking background report queue so reporting never slows down the 7-step journey
+      // Ordered, non-blocking background report queue so reporting never slows down the 8-step journey
       reportQueue = reportQueue
         .then(async () => {
           await fetch("/api/internal/load-test/report", {
@@ -333,37 +405,73 @@ export default function LoadTestClient() {
       return reportQueue;
     };
 
-    const timer = setTimeout(async () => {
+    const launchJourney = async () => {
+      if (started) return;
       started = true;
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisibilityWake);
+
+      const startedAtPerf = performance.now();
       enqueueReport({ participantStatus: "running" });
 
-      const outcome = await runLoadTestJourney({
-        participantId: myId,
-        participantIndex,
-        phone: myPhone,
-        locale: activeLocale,
-        runId: currentRunId,
-        runStartEpochMs: targetStartAt - serverOffsetRef.current,
-        productMode: runProductMode,
-        specificProductSlug: runSpecificSlug,
-        onStepUpdate: ({ stepId, result, product }) => {
-          enqueueReport({
-            stepId,
-            stepResult: result,
-            ...(product !== undefined ? { product } : {}),
-            participantStatus: "running",
-          });
-        },
-      });
+      try {
+        const outcome = await runLoadTestJourney({
+          participantId: myId,
+          participantIndex,
+          phone: myPhone,
+          locale: activeLocale,
+          runId: currentRunId,
+          runStartEpochMs: targetStartAt - serverOffsetRef.current,
+          productMode: runProductMode,
+          specificProductSlug: runSpecificSlug,
+          onStepUpdate: ({ stepId, result, product }) => {
+            enqueueReport({
+              stepId,
+              stepResult: result,
+              ...(product !== undefined ? { product } : {}),
+              participantStatus: "running",
+            });
+          },
+        });
 
-      await enqueueReport({
-        participantStatus: outcome.passed ? "passed" : "failed",
-        totalDurationMs: outcome.totalDurationMs,
-        product: outcome.product,
-      });
+        await enqueueReport({
+          participantStatus: outcome.passed ? "passed" : "failed",
+          totalDurationMs: outcome.totalDurationMs,
+          product: outcome.product,
+        });
+      } catch (err: any) {
+        await enqueueReport({
+          stepId: "home",
+          stepResult: {
+            stepId: "home",
+            status: "failed",
+            finishedAt: Date.now(),
+            durationMs: Math.round(performance.now() - startedAtPerf),
+            errorCategory: "UNKNOWN",
+            errorMessage: `خطأ غير متوقع أثناء تشغيل الرحلة: ${err?.message || String(err)}`,
+          },
+          participantStatus: "failed",
+          totalDurationMs: Math.round(performance.now() - startedAtPerf),
+        });
+      }
+    };
+
+    // Wake immediately if mobile tab throttling delayed setTimeout past targetStartAt
+    const onVisibilityWake = () => {
+      if (started || document.visibilityState !== "visible") return;
+      if (Date.now() + serverOffsetRef.current >= targetStartAt) {
+        void launchJourney();
+      }
+    };
+
+    const timer = setTimeout(() => {
+      void launchJourney();
     }, waitMs);
 
+    document.addEventListener("visibilitychange", onVisibilityWake);
+
     return () => {
+      document.removeEventListener("visibilitychange", onVisibilityWake);
       if (!started) {
         clearTimeout(timer);
         if (launchedRunIdRef.current === currentRunId) {
@@ -400,6 +508,7 @@ export default function LoadTestClient() {
 
     setJoinBusy(true);
     try {
+      const t0 = Date.now();
       const res = await fetch("/api/internal/load-test/join", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -412,11 +521,12 @@ export default function LoadTestClient() {
         }),
       });
       const json = await res.json();
+      const t1 = Date.now();
       if (!res.ok || !json.ok) {
         setJoinError(json.error || "تعذر التسجيل بالغرفة");
       } else {
         setOtpAllowlisted(Boolean(json.otpAllowlisted));
-        applySnapshot(json);
+        applySnapshot(json, Math.round((t0 + t1) / 2));
       }
     } catch {
       setJoinError("فشل الاتصال بالسيرفر، حاول مرة أخرى.");
@@ -750,7 +860,7 @@ export default function LoadTestClient() {
           <div className="mx-auto mt-6 max-w-4xl">
             <div className="text-center">
               <div className="inline-flex items-center gap-2 rounded-full border border-cyan-500/30 bg-cyan-500/10 px-4 py-1 text-xs font-bold text-cyan-300">
-                محاكاة متزامنة لرحلة المستخدم الكاملة (7 خطوات • OTP 999999)
+                محاكاة متزامنة لرحلة المستخدم الكاملة (8 خطوات • OTP 999999)
               </div>
               <h2 className="mt-4 text-2xl font-black text-white sm:text-4xl">
                 اختر دورك للدخول إلى غرفة الاختبار
@@ -807,7 +917,7 @@ export default function LoadTestClient() {
             {/* Journey Preview */}
             <div className="mt-8 rounded-2xl border border-slate-800/80 bg-slate-900/50 p-5">
               <div className="text-xs font-bold text-slate-400">
-                الرحلة التلقائية التي سيجريها كل جهاز (7 خطوات):
+                الرحلة التلقائية التي سيجريها كل جهاز (8 خطوات):
               </div>
               <div className="mt-3 flex flex-wrap gap-2">
                 {LOAD_TEST_STEPS.map((s) => (
@@ -969,7 +1079,7 @@ export default function LoadTestClient() {
               <section className="rounded-2xl border border-slate-800 bg-slate-900/80 p-6">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-base font-extrabold text-white">
-                    تقدم رحلتك المباشر (7 خطوات)
+                    تقدم رحلتك المباشر (8 خطوات)
                   </h3>
                   {myParticipant.totalDurationMs != null && (
                     <span className="rounded-full bg-slate-800 px-3 py-1 font-mono text-xs font-bold text-cyan-300">
@@ -1116,7 +1226,12 @@ export default function LoadTestClient() {
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    disabled={controlBusy || analytics.readyCount === 0}
+                    disabled={
+                      controlBusy ||
+                      analytics.readyCount === 0 ||
+                      room?.status === "countdown" ||
+                      room?.status === "running"
+                    }
                     onClick={() =>
                       callManagerControl({
                         action: "start",
@@ -1127,7 +1242,9 @@ export default function LoadTestClient() {
                     }
                     className="rounded-xl bg-gradient-to-l from-cyan-500 via-sky-500 to-indigo-500 px-6 py-3 text-sm font-black text-white shadow-lg shadow-cyan-500/25 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
                   >
-                    🚀 بدء الاختبار للجميع ({analytics.readyCount} جاهز)
+                    {room?.status === "countdown" || room?.status === "running"
+                      ? "⏳ الاختبار قيد التنفيذ..."
+                      : `🚀 بدء الاختبار للجميع (${analytics.readyCount} جاهز)`}
                   </button>
 
                   <button
@@ -1423,11 +1540,11 @@ export default function LoadTestClient() {
               </section>
             )}
 
-            {/* 7-Step Performance Summary Table */}
+            {/* 8-Step Performance Summary Table */}
             <section className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-base font-extrabold text-white">
-                  ملخص أداء الخطوات السبع
+                  ملخص أداء الخطوات الثماني
                 </h3>
                 {room && (
                   <div className="flex gap-2">

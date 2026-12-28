@@ -21,8 +21,13 @@ interface PromMetricJson {
   values: PromMetricValue[];
 }
 
+interface PromSingleMetricLike {
+  get: () => Promise<PromMetricJson> | PromMetricJson;
+}
+
 interface PromRegistryLike {
-  getMetricsAsJSON: () => Promise<PromMetricJson[]>;
+  getSingleMetric?: (name: string) => PromSingleMetricLike | undefined;
+  getMetricsAsJSON?: () => Promise<PromMetricJson[]>;
 }
 
 interface RawPromSnapshot {
@@ -41,6 +46,7 @@ interface RawPromSnapshot {
       path: string;
       calls: number;
       errors: number;
+      networkErrors: number;
       status4xx: number;
       status5xx: number;
     }
@@ -55,6 +61,13 @@ interface RawPromSnapshot {
   >;
 }
 
+interface SampleResult {
+  current: MetricsPoint;
+  timeline: MetricsPoint[];
+  telemetry: RunTelemetry | null;
+  raw: RawPromSnapshot;
+}
+
 interface GlobalMetricsState {
   elMonitor: IntervalHistogram | null;
   cpuCoresTotal: number;
@@ -62,6 +75,7 @@ interface GlobalMetricsState {
   lastProm: RawPromSnapshot | null;
   lastPoint: MetricsPoint | null;
   lastSampleTs: number;
+  inflightSample: Promise<SampleResult> | null;
   timeline: MetricsPoint[];
   runBaselineRaw: RawPromSnapshot | null;
   activeTelemetry: RunTelemetry | null;
@@ -71,9 +85,17 @@ interface GlobalMetricsState {
 
 // Minimum interval between real CPU/RPS/EventLoop delta computations.
 // Prevents concurrent callers (Manager 2s poll, 1.5s peakTimer, baseline/after)
-// from stealing samples from each other over tiny 50ms slices and causing spikes
-// or bogus 0 req/s baseline readings!
+// from stealing samples from each other over tiny slices and causing spikes
+// or bogus 0 req/s / 0% CPU readings!
 const MIN_SAMPLE_WINDOW_MS = 1000;
+const EVENT_LOOP_RESOLUTION_MS = 10;
+
+const TARGET_PROM_METRICS = [
+  "http_requests_total",
+  "http_request_duration_seconds",
+  "backend_requests_total",
+  "backend_request_duration_seconds",
+] as const;
 
 const g = globalThis as typeof globalThis & {
   __trydosPromMetrics?: { register?: PromRegistryLike };
@@ -83,10 +105,15 @@ const g = globalThis as typeof globalThis & {
 /**
  * Determine effective CPU core budget for this process:
  * honors Docker cgroup v2 (`cpu.max`) and v1 (`cpu.cfs_quota_us`) limits,
- * falling back to `os.cpus().length`.
+ * falling back to `os.availableParallelism?.() ?? os.cpus().length`.
  */
-function detectEffectiveCpuCores(): number {
-  const hostCores = Math.max(1, os.cpus().length);
+export function detectEffectiveCpuCores(): number {
+  const hostCores = Math.max(
+    1,
+    typeof os.availableParallelism === "function"
+      ? os.availableParallelism()
+      : os.cpus().length,
+  );
   try {
     // Linux cgroup v2: "<quota> <period>" e.g. "200000 100000" or "max 100000"
     if (fs.existsSync("/sys/fs/cgroup/cpu.max")) {
@@ -121,11 +148,149 @@ function detectEffectiveCpuCores(): number {
   return hostCores;
 }
 
+/**
+ * Read effective RAM usage & limit:
+ * 1. If Docker cgroup v2 or v1 enforces a container memory cap (< host RAM),
+ *    report container working-set memory (subtracting reclaimable inactive file
+ *    cache, matching `docker stats` / cAdvisor).
+ * 2. Otherwise on Linux, read `/proc/meminfo` (`MemTotal - MemAvailable`) so
+ *    reclaimable Linux page cache is NOT falsely counted as used RAM (unlike
+ *    `os.totalmem() - os.freemem()` which routinely reports 85-95% on idle hosts).
+ * 3. Fallback on Windows/macOS dev: `os.totalmem()` / `os.freemem()`.
+ */
+export function readSystemMemoryStats(): {
+  scope: "container" | "host";
+  usedBytes: number;
+  totalBytes: number;
+  usedPct: number;
+} {
+  const hostTotal = os.totalmem();
+
+  try {
+    // 1a) Linux cgroup v2 container memory cap
+    if (
+      fs.existsSync("/sys/fs/cgroup/memory.max") &&
+      fs.existsSync("/sys/fs/cgroup/memory.current")
+    ) {
+      const maxStr = fs.readFileSync("/sys/fs/cgroup/memory.max", "utf8").trim();
+      if (maxStr !== "max") {
+        const limitBytes = Number(maxStr);
+        if (
+          Number.isFinite(limitBytes) &&
+          limitBytes > 0 &&
+          limitBytes < hostTotal
+        ) {
+          const currentBytes = Number(
+            fs.readFileSync("/sys/fs/cgroup/memory.current", "utf8").trim(),
+          );
+          let inactiveFile = 0;
+          if (fs.existsSync("/sys/fs/cgroup/memory.stat")) {
+            const statText = fs.readFileSync("/sys/fs/cgroup/memory.stat", "utf8");
+            const match = statText.match(/^inactive_file\s+(\d+)/m);
+            if (match) inactiveFile = Number(match[1]) || 0;
+          }
+          if (Number.isFinite(currentBytes) && currentBytes >= 0) {
+            const workingSet = Math.max(0, currentBytes - inactiveFile);
+            return {
+              scope: "container",
+              usedBytes: workingSet,
+              totalBytes: limitBytes,
+              usedPct: Math.min(
+                100,
+                Math.round((workingSet / limitBytes) * 1000) / 10,
+              ),
+            };
+          }
+        }
+      }
+    }
+
+    // 1b) Linux cgroup v1 container memory cap
+    if (
+      fs.existsSync("/sys/fs/cgroup/memory/memory.limit_in_bytes") &&
+      fs.existsSync("/sys/fs/cgroup/memory/memory.usage_in_bytes")
+    ) {
+      const limitBytes = Number(
+        fs
+          .readFileSync("/sys/fs/cgroup/memory/memory.limit_in_bytes", "utf8")
+          .trim(),
+      );
+      if (
+        Number.isFinite(limitBytes) &&
+        limitBytes > 0 &&
+        limitBytes < hostTotal
+      ) {
+        const usageBytes = Number(
+          fs
+            .readFileSync("/sys/fs/cgroup/memory/memory.usage_in_bytes", "utf8")
+            .trim(),
+        );
+        let inactiveFile = 0;
+        if (fs.existsSync("/sys/fs/cgroup/memory/memory.stat")) {
+          const statText = fs.readFileSync(
+            "/sys/fs/cgroup/memory/memory.stat",
+            "utf8",
+          );
+          const match = statText.match(/^total_inactive_file\s+(\d+)/m);
+          if (match) inactiveFile = Number(match[1]) || 0;
+        }
+        if (Number.isFinite(usageBytes) && usageBytes >= 0) {
+          const workingSet = Math.max(0, usageBytes - inactiveFile);
+          return {
+            scope: "container",
+            usedBytes: workingSet,
+            totalBytes: limitBytes,
+            usedPct: Math.min(
+              100,
+              Math.round((workingSet / limitBytes) * 1000) / 10,
+            ),
+          };
+        }
+      }
+    }
+
+    // 2) Linux host `/proc/meminfo` using MemAvailable (matches Grafana node_exporter)
+    if (fs.existsSync("/proc/meminfo")) {
+      const meminfo = fs.readFileSync("/proc/meminfo", "utf8");
+      const totalMatch = meminfo.match(/^MemTotal:\s+(\d+)\s+kB/m);
+      const availMatch = meminfo.match(/^MemAvailable:\s+(\d+)\s+kB/m);
+      if (totalMatch && availMatch) {
+        const totalBytes = Number(totalMatch[1]) * 1024;
+        const availBytes = Number(availMatch[1]) * 1024;
+        if (totalBytes > 0 && Number.isFinite(availBytes)) {
+          const usedBytes = Math.max(0, totalBytes - availBytes);
+          return {
+            scope: "host",
+            usedBytes,
+            totalBytes,
+            usedPct: Math.min(
+              100,
+              Math.round((usedBytes / totalBytes) * 1000) / 10,
+            ),
+          };
+        }
+      }
+    }
+  } catch {
+    // Non-Linux or unreadable proc/cgroup; fall back to Node os module
+  }
+
+  const freeMem = os.freemem();
+  const usedBytes = Math.max(0, hostTotal - freeMem);
+  return {
+    scope: "host",
+    usedBytes,
+    totalBytes: hostTotal,
+    usedPct:
+      hostTotal > 0 ? Math.round((usedBytes / hostTotal) * 1000) / 10 : 0,
+  };
+}
+
 function getMetricsState(): GlobalMetricsState {
   if (!g.__trydosLoadTestMetrics) {
     let elMonitor: IntervalHistogram | null = null;
     try {
-      elMonitor = monitorEventLoopDelay({ resolution: 20 });
+      elMonitor = monitorEventLoopDelay({ resolution: EVENT_LOOP_RESOLUTION_MS });
       elMonitor.enable();
     } catch {
       elMonitor = null;
@@ -140,6 +305,7 @@ function getMetricsState(): GlobalMetricsState {
       lastProm: null,
       lastPoint: null,
       lastSampleTs: 0,
+      inflightSample: null,
       timeline: [],
       runBaselineRaw: null,
       activeTelemetry: null,
@@ -152,13 +318,15 @@ function getMetricsState(): GlobalMetricsState {
 
 /**
  * Exclude internal load-test routes, observability probes, analytics beacons,
- * image optimizer, and unmatched/load-test page routes so Storefront HTTP RPS
+ * image optimizer, and load-test page routes so Storefront HTTP RPS
  * and totals reflect genuine storefront pages & APIs.
  */
-function isExcludedStorefrontRoute(route?: string): boolean {
+export function isExcludedStorefrontRoute(route?: string): boolean {
   if (!route) return true;
   return (
     route.startsWith("/api/internal/load-test") ||
+    route === "/:locale/load-test" ||
+    route.endsWith("/load-test") ||
     route === "/metrics" ||
     route === "/health" ||
     route === "/vitals" ||
@@ -170,8 +338,9 @@ function isExcludedStorefrontRoute(route?: string): boolean {
 
 /**
  * Standard Prometheus histogram_quantile(q, buckets) interpolation on delta buckets.
+ * Enforces cumulative monotonicity so counter resets can never produce negative fractions.
  */
-function histogramQuantile(
+export function histogramQuantile(
   buckets: Map<string, number>,
   quantile: number,
 ): number {
@@ -179,23 +348,33 @@ function histogramQuantile(
   let total = 0;
 
   for (const [leStr, count] of buckets.entries()) {
+    const safeCount = Number.isFinite(count) ? Math.max(0, count) : 0;
     if (leStr === "+Inf") {
-      total = count;
+      total = safeCount;
     } else {
       const le = Number(leStr);
       if (Number.isFinite(le)) {
-        entries.push({ le, count });
+        entries.push({ le, count: safeCount });
       }
     }
   }
 
   entries.sort((a, b) => a.le - b.le);
-  if (total <= 0) {
-    total = entries.length ? entries[entries.length - 1].count : 0;
+
+  // Enforce non-decreasing cumulative counts
+  let runningMax = 0;
+  for (const b of entries) {
+    if (b.count < runningMax) b.count = runningMax;
+    else runningMax = b.count;
+  }
+
+  if (total < runningMax) {
+    total = runningMax;
   }
   if (total <= 0 || entries.length === 0) return 0;
 
-  const rank = quantile * total;
+  const q = Math.min(1, Math.max(0, quantile));
+  const rank = q * total;
   let prevCount = 0;
   let prevLe = 0;
 
@@ -213,7 +392,7 @@ function histogramQuantile(
   return entries[entries.length - 1].le;
 }
 
-function diffBuckets(
+export function diffBuckets(
   cur: Map<string, number>,
   prev?: Map<string, number>,
 ): Map<string, number> {
@@ -225,6 +404,15 @@ function diffBuckets(
   return out;
 }
 
+/**
+ * Read ONLY the 4 custom HTTP & Backend metrics from prom-client's registry.
+ *
+ * CRITICAL: We deliberately use `register.getSingleMetric(name).get()` instead
+ * of `register.getMetricsAsJSON()`! Calling `getMetricsAsJSON()` triggers
+ * `collect()` on EVERY default metric — including `nodejs_eventloop_lag_seconds`,
+ * which calls `histogram.reset()` on prom-client's internal event-loop histogram
+ * every 1.5-2s and would silently corrupt Grafana's 15s Prometheus scrapes!
+ */
 async function readRawPromSnapshot(): Promise<RawPromSnapshot> {
   const ts = Date.now();
   const snap: RawPromSnapshot = {
@@ -239,13 +427,28 @@ async function readRawPromSnapshot(): Promise<RawPromSnapshot> {
   };
 
   const register = g.__trydosPromMetrics?.register;
-  if (!register || typeof register.getMetricsAsJSON !== "function") {
+  if (!register) {
     return snap;
   }
 
   try {
-    const metrics = await register.getMetricsAsJSON();
-    snap.prometheusConnected = true;
+    let metrics: PromMetricJson[] = [];
+    if (typeof register.getSingleMetric === "function") {
+      const fetched = await Promise.all(
+        TARGET_PROM_METRICS.map(async (name) => {
+          const m = register.getSingleMetric?.(name);
+          if (!m || typeof m.get !== "function") return null;
+          return (await m.get()) as PromMetricJson;
+        }),
+      );
+      metrics = fetched.filter((m): m is PromMetricJson => Boolean(m));
+      snap.prometheusConnected = true;
+    } else if (typeof register.getMetricsAsJSON === "function") {
+      metrics = await register.getMetricsAsJSON();
+      snap.prometheusConnected = true;
+    } else {
+      return snap;
+    }
 
     for (const metric of metrics) {
       if (metric.name === "http_requests_total") {
@@ -255,7 +458,8 @@ async function readRawPromSnapshot(): Promise<RawPromSnapshot> {
           const code = Number(v.labels?.status);
           snap.httpCountByStatus.total += count;
           if (code >= 200 && code < 400) snap.httpCountByStatus.s2xx += count;
-          else if (code >= 400 && code < 500) snap.httpCountByStatus.s4xx += count;
+          else if (code >= 400 && code < 500)
+            snap.httpCountByStatus.s4xx += count;
           else if (code >= 500) snap.httpCountByStatus.s5xx += count;
         }
       } else if (metric.name === "http_request_duration_seconds") {
@@ -288,12 +492,14 @@ async function readRawPromSnapshot(): Promise<RawPromSnapshot> {
             path,
             calls: 0,
             errors: 0,
+            networkErrors: 0,
             status4xx: 0,
             status5xx: 0,
           };
           entry.calls += count;
           const code = Number(statusStr);
           if (statusStr === "error" || !Number.isFinite(code)) {
+            entry.networkErrors += count;
             entry.errors += count;
           } else if (code >= 500) {
             entry.status5xx += count;
@@ -369,7 +575,11 @@ function computeRunDelta(
   let backendTotal = 0;
   let backendCoreCalls = 0;
   let backendGatewayCalls = 0;
+  let backendOtherCalls = 0;
   let backendErrors = 0;
+  let backend4xx = 0;
+  let backend5xx = 0;
+  let backendNetworkErrors = 0;
   const endpoints: BackendEndpointMetric[] = [];
 
   for (const [key, curEntry] of cur.backendCalls.entries()) {
@@ -378,6 +588,10 @@ function computeRunDelta(
     if (calls <= 0) continue;
 
     const errors = Math.max(0, curEntry.errors - (baseEntry?.errors ?? 0));
+    const networkErrors = Math.max(
+      0,
+      curEntry.networkErrors - (baseEntry?.networkErrors ?? 0),
+    );
     const status4xx = Math.max(
       0,
       curEntry.status4xx - (baseEntry?.status4xx ?? 0),
@@ -390,7 +604,12 @@ function computeRunDelta(
     backendTotal += calls;
     if (curEntry.backend === "core") backendCoreCalls += calls;
     else if (curEntry.backend === "gateway") backendGatewayCalls += calls;
+    else backendOtherCalls += calls;
+
     backendErrors += errors;
+    backend4xx += status4xx;
+    backend5xx += status5xx;
+    backendNetworkErrors += networkErrors;
 
     const curHist = cur.backendHist.get(key);
     const baseHist = base.backendHist.get(key);
@@ -414,6 +633,7 @@ function computeRunDelta(
       path: curEntry.path,
       calls,
       errors,
+      networkErrors,
       status4xx,
       status5xx,
       avgMs,
@@ -433,7 +653,11 @@ function computeRunDelta(
     backendTotal,
     backendCoreCalls,
     backendGatewayCalls,
+    backendOtherCalls,
     backendErrors,
+    backend4xx,
+    backend5xx,
+    backendNetworkErrors,
     topEndpoints: endpoints.slice(0, 12),
   };
 }
@@ -448,11 +672,16 @@ function mergePeak(prev: MetricsPoint | null, cur: MetricsPoint): MetricsPoint {
     rssMb: Math.max(prev.rssMb, cur.rssMb),
     heapUsedMb: Math.max(prev.heapUsedMb, cur.heapUsedMb),
     heapTotalMb: Math.max(prev.heapTotalMb, cur.heapTotalMb),
+    memScope: cur.memScope ?? prev.memScope,
     hostMemUsedPct: Math.max(prev.hostMemUsedPct, cur.hostMemUsedPct),
     hostMemUsedGb: Math.max(prev.hostMemUsedGb, cur.hostMemUsedGb),
     hostMemTotalGb: cur.hostMemTotalGb,
     loadAvg1m: Math.max(prev.loadAvg1m, cur.loadAvg1m),
     eventLoopLagMs: Math.max(prev.eventLoopLagMs, cur.eventLoopLagMs),
+    eventLoopLagMeanMs: Math.max(
+      prev.eventLoopLagMeanMs ?? 0,
+      cur.eventLoopLagMeanMs,
+    ),
     httpRps: Math.max(prev.httpRps, cur.httpRps),
     httpAvgMs: Math.max(prev.httpAvgMs, cur.httpAvgMs),
     httpP95Ms: Math.max(prev.httpP95Ms, cur.httpP95Ms),
@@ -461,20 +690,15 @@ function mergePeak(prev: MetricsPoint | null, cur: MetricsPoint): MetricsPoint {
   };
 }
 
-export async function sampleServerMetrics(options?: {
+async function performSample(options?: {
   recordPeak?: boolean;
-}): Promise<{
-  current: MetricsPoint;
-  timeline: MetricsPoint[];
-  telemetry: RunTelemetry | null;
-  raw: RawPromSnapshot;
-}> {
+}): Promise<SampleResult> {
   const state = getMetricsState();
   const now = Date.now();
   const raw = await readRawPromSnapshot();
 
   // Reuse the last valid sample if called within < 1s so concurrent callers
-  // never divide CPU/RPS/EventLoop over tiny 50ms windows or reset to 0!
+  // never divide CPU/RPS/EventLoop over tiny slices or emit bogus zeros.
   if (state.lastPoint && now - state.lastSampleTs < MIN_SAMPLE_WINDOW_MS) {
     if (state.activeTelemetry && state.runBaselineRaw) {
       if (options?.recordPeak) {
@@ -496,8 +720,8 @@ export async function sampleServerMetrics(options?: {
   const nowNs = process.hrtime.bigint();
   const cpuNow = process.cpuUsage();
 
-  let cpuCoresUsed = 0;
-  let cpuPct = 0;
+  let cpuCoresUsed = state.lastPoint?.cpuCoresUsed ?? 0;
+  let cpuPct = state.lastPoint?.cpuPct ?? 0;
   if (state.lastCpu) {
     const elapsedUs = Number(nowNs - state.lastCpu.hrtimeNs) / 1000;
     if (elapsedUs >= 200_000) {
@@ -520,26 +744,36 @@ export async function sampleServerMetrics(options?: {
     }
   }
 
-  let eventLoopLagMs = 0;
-  if (state.elMonitor) {
+  // perf_hooks.monitorEventLoopDelay includes its own `resolution` interval
+  // inside every recorded sample (~10ms floor even when 100% idle).
+  // Only read when count > 0 so an empty/just-reset histogram never emits NaN or bogus 0.
+  let eventLoopLagMs = state.lastPoint?.eventLoopLagMs ?? 0;
+  let eventLoopLagMeanMs = state.lastPoint?.eventLoopLagMeanMs ?? 0;
+  if (state.elMonitor && state.elMonitor.count > 0) {
     const p99Ns = state.elMonitor.percentile(99);
-    // perf_hooks returns NaN or very large sentinel when no samples recorded yet
-    eventLoopLagMs =
-      Number.isFinite(p99Ns) && p99Ns >= 0 && p99Ns < 60_000_000_000
-        ? Math.round((p99Ns / 1e6) * 10) / 10
-        : 0;
+    const meanNs = state.elMonitor.mean;
+    if (Number.isFinite(p99Ns) && p99Ns >= 0 && p99Ns < 60_000_000_000) {
+      eventLoopLagMs = Math.max(
+        0,
+        Math.round((p99Ns / 1e6 - EVENT_LOOP_RESOLUTION_MS) * 10) / 10,
+      );
+    }
+    if (Number.isFinite(meanNs) && meanNs >= 0 && meanNs < 60_000_000_000) {
+      eventLoopLagMeanMs = Math.max(
+        0,
+        Math.round((meanNs / 1e6 - EVENT_LOOP_RESOLUTION_MS) * 10) / 10,
+      );
+    }
     state.elMonitor.reset();
   }
 
   const mem = process.memoryUsage();
-  const totalMem = os.totalmem();
-  const freeMem = os.freemem();
-  const usedMem = Math.max(0, totalMem - freeMem);
+  const sysMem = readSystemMemoryStats();
 
-  let httpRps = 0;
-  let httpAvgMs = 0;
-  let httpP95Ms = 0;
-  let http5xxRate = 0;
+  let httpRps = state.lastPoint?.httpRps ?? 0;
+  let httpAvgMs = state.lastPoint?.httpAvgMs ?? 0;
+  let httpP95Ms = state.lastPoint?.httpP95Ms ?? 0;
+  let http5xxRate = state.lastPoint?.http5xxRate ?? 0;
 
   if (state.lastProm && raw.prometheusConnected) {
     const dtSec = (raw.ts - state.lastProm.ts) / 1000;
@@ -582,12 +816,13 @@ export async function sampleServerMetrics(options?: {
     rssMb: Math.round(mem.rss / (1024 * 1024)),
     heapUsedMb: Math.round(mem.heapUsed / (1024 * 1024)),
     heapTotalMb: Math.round(mem.heapTotal / (1024 * 1024)),
-    hostMemUsedPct:
-      totalMem > 0 ? Math.round((usedMem / totalMem) * 1000) / 10 : 0,
-    hostMemUsedGb: Math.round((usedMem / 1024 ** 3) * 10) / 10,
-    hostMemTotalGb: Math.round((totalMem / 1024 ** 3) * 10) / 10,
+    memScope: sysMem.scope,
+    hostMemUsedPct: sysMem.usedPct,
+    hostMemUsedGb: Math.round((sysMem.usedBytes / 1024 ** 3) * 10) / 10,
+    hostMemTotalGb: Math.round((sysMem.totalBytes / 1024 ** 3) * 10) / 10,
     loadAvg1m: Math.round((os.loadavg()[0] || 0) * 100) / 100,
     eventLoopLagMs,
+    eventLoopLagMeanMs,
     httpRps,
     httpAvgMs,
     httpP95Ms,
@@ -596,7 +831,7 @@ export async function sampleServerMetrics(options?: {
   };
 
   state.lastPoint = point;
-  state.lastSampleTs = now;
+  state.lastSampleTs = Date.now();
 
   state.timeline.push(point);
   if (state.timeline.length > 60) {
@@ -616,6 +851,35 @@ export async function sampleServerMetrics(options?: {
     telemetry: state.activeTelemetry,
     raw,
   };
+}
+
+/**
+ * Single-flight metrics sampler: concurrent callers (Manager 2s poll,
+ * 1.5s peakTimer, baseline/after capture) share one in-flight sample so they
+ * can NEVER race on `lastCpu`, `elMonitor.reset()`, or `lastProm` windows.
+ */
+export async function sampleServerMetrics(options?: {
+  recordPeak?: boolean;
+}): Promise<SampleResult> {
+  const state = getMetricsState();
+  if (state.inflightSample) {
+    const result = await state.inflightSample;
+    if (options?.recordPeak && state.activeTelemetry) {
+      state.activeTelemetry.peak = mergePeak(
+        state.activeTelemetry.peak,
+        result.current,
+      );
+    }
+    return result;
+  }
+
+  const flight = performSample(options).finally(() => {
+    if (state.inflightSample === flight) {
+      state.inflightSample = null;
+    }
+  });
+  state.inflightSample = flight;
+  return flight;
 }
 
 function stopPeakSampler(state: GlobalMetricsState): void {

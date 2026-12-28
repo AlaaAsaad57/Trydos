@@ -19,7 +19,19 @@ import {
 const REDIS_ROOM_KEY = "trydos:load_test:room:v1";
 const REDIS_TTL_SECONDS = 60 * 60; // 1 hour auto-cleanup on shared Redis
 
-type RoomListener = (state: RoomState) => void;
+// Coalesce rapid step-report bursts under 30 simultaneous users:
+// - SSE fan-out coalesced to ~180ms (instant <5ms for lobby/start/completed/reset)
+// - Shared 1.5GB Redis writes throttled to max 1 per 2s during active run
+//   (instead of 540 parallel ~130KB RedisSet calls in 15s!)
+const REPORT_BROADCAST_COALESCE_MS = 180;
+const REDIS_PERSIST_THROTTLE_MS = 2_000;
+
+const LOBBY_DISCONNECT_GRACE_MS = 3_000;
+const ACTIVE_RUN_DISCONNECT_GRACE_MS = 10_000;
+
+const sseEncoder = new TextEncoder();
+
+export type RoomListener = (encodedSseFrame: Uint8Array) => void;
 
 interface GlobalLoadTestStore {
   room: RoomState | null;
@@ -27,9 +39,11 @@ interface GlobalLoadTestStore {
   listeners: Set<RoomListener>;
   activeConnections: Map<string, number>;
   disconnectTimers: Map<string, ReturnType<typeof setTimeout>>;
+  broadcastTimer: ReturnType<typeof setTimeout> | null;
+  redisTimer: ReturnType<typeof setTimeout> | null;
+  lastRedisPersistAt: number;
+  redisDirty: boolean;
 }
-
-const DISCONNECT_GRACE_MS = 3_000;
 
 const globalForLoadTest = globalThis as typeof globalThis & {
   __trydosLoadTestStore?: GlobalLoadTestStore;
@@ -43,16 +57,21 @@ function getStore(): GlobalLoadTestStore {
       listeners: new Set(),
       activeConnections: new Map(),
       disconnectTimers: new Map(),
+      broadcastTimer: null,
+      redisTimer: null,
+      lastRedisPersistAt: 0,
+      redisDirty: false,
     };
   }
+  const s = globalForLoadTest.__trydosLoadTestStore;
   // Handle HMR / older global shape safely
-  if (!globalForLoadTest.__trydosLoadTestStore.activeConnections) {
-    globalForLoadTest.__trydosLoadTestStore.activeConnections = new Map();
-  }
-  if (!globalForLoadTest.__trydosLoadTestStore.disconnectTimers) {
-    globalForLoadTest.__trydosLoadTestStore.disconnectTimers = new Map();
-  }
-  return globalForLoadTest.__trydosLoadTestStore;
+  if (!s.activeConnections) s.activeConnections = new Map();
+  if (!s.disconnectTimers) s.disconnectTimers = new Map();
+  if (s.broadcastTimer === undefined) s.broadcastTimer = null;
+  if (s.redisTimer === undefined) s.redisTimer = null;
+  if (typeof s.lastRedisPersistAt !== "number") s.lastRedisPersistAt = 0;
+  if (typeof s.redisDirty !== "boolean") s.redisDirty = false;
+  return s;
 }
 
 function createInitialRoom(): RoomState {
@@ -70,6 +89,88 @@ function createInitialRoom(): RoomState {
   };
 }
 
+/**
+ * Pre-serialize the SSE frame ONCE per broadcast so 31 connected clients
+ * share one UTF-8 buffer instead of calling JSON.stringify() 31 times!
+ */
+export function encodeRoomSseEvent(room: RoomState): Uint8Array {
+  const payload = JSON.stringify({
+    serverTime: Date.now(),
+    room,
+  });
+  return sseEncoder.encode(`event: state\ndata: ${payload}\n\n`);
+}
+
+function flushBroadcast(store: GlobalLoadTestStore): void {
+  if (store.broadcastTimer) {
+    clearTimeout(store.broadcastTimer);
+    store.broadcastTimer = null;
+  }
+  if (!store.room || store.listeners.size === 0) return;
+
+  const frame = encodeRoomSseEvent(store.room);
+  for (const listener of store.listeners) {
+    try {
+      listener(frame);
+    } catch {
+      store.listeners.delete(listener);
+    }
+  }
+}
+
+function flushRedisPersist(store: GlobalLoadTestStore): void {
+  if (store.redisTimer) {
+    clearTimeout(store.redisTimer);
+    store.redisTimer = null;
+  }
+  if (!store.room) return;
+  store.redisDirty = false;
+  store.lastRedisPersistAt = Date.now();
+  // Fire-and-forget snapshot to shared Redis (1h TTL)
+  RedisSet(REDIS_ROOM_KEY, store.room, REDIS_TTL_SECONDS).catch(() => {});
+}
+
+function persistAndBroadcast(
+  room: RoomState,
+  options: { immediate?: boolean } = { immediate: true },
+): void {
+  const immediate = options.immediate !== false;
+  room.updatedAt = Date.now();
+  const store = getStore();
+  store.room = room;
+
+  if (immediate) {
+    flushRedisPersist(store);
+    flushBroadcast(store);
+    return;
+  }
+
+  // Coalesce SSE broadcasts during high-frequency 30-user step reporting
+  if (!store.broadcastTimer) {
+    store.broadcastTimer = setTimeout(() => {
+      flushBroadcast(store);
+    }, REPORT_BROADCAST_COALESCE_MS);
+    store.broadcastTimer.unref?.();
+  }
+
+  // Throttle Redis writes to protect shared 1.5GB Redis (shared with OTP)
+  store.redisDirty = true;
+  const elapsedSincePersist = Date.now() - store.lastRedisPersistAt;
+  if (elapsedSincePersist >= REDIS_PERSIST_THROTTLE_MS) {
+    flushRedisPersist(store);
+  } else if (!store.redisTimer) {
+    const delay = Math.max(250, REDIS_PERSIST_THROTTLE_MS - elapsedSincePersist);
+    store.redisTimer = setTimeout(() => {
+      if (store.redisDirty) {
+        flushRedisPersist(store);
+      } else {
+        store.redisTimer = null;
+      }
+    }, delay);
+    store.redisTimer.unref?.();
+  }
+}
+
 async function ensureRoom(): Promise<RoomState> {
   const store = getStore();
   if (!store.hydrated) {
@@ -80,6 +181,19 @@ async function ensureRoom(): Promise<RoomState> {
         const parsed =
           typeof saved === "string" ? JSON.parse(saved) : (saved as RoomState);
         if (parsed && Array.isArray(parsed.participants)) {
+          // On cold server boot, nobody has an active SSE stream yet.
+          // Mark hydrated participants offline/unready so stale lobby entries
+          // never inflate Ready counts or wedge a mid-run state across restarts.
+          for (const p of parsed.participants) {
+            p.online = false;
+            p.ready = false;
+            if (p.status === "running" || p.status === "countdown") {
+              p.status = "failed";
+            }
+          }
+          if (parsed.status === "countdown" || parsed.status === "running") {
+            parsed.status = "completed";
+          }
           store.room = parsed;
         }
       }
@@ -93,22 +207,61 @@ async function ensureRoom(): Promise<RoomState> {
   return store.room;
 }
 
-function persistAndBroadcast(room: RoomState): void {
-  room.updatedAt = Date.now();
-  const store = getStore();
-  store.room = room;
-
-  // Fire-and-forget tiny JSON snapshot to Redis (1h TTL)
-  RedisSet(REDIS_ROOM_KEY, room, REDIS_TTL_SECONDS).catch(() => {});
-
-  // Instant (<5ms) fan-out to all connected SSE streams
-  for (const listener of store.listeners) {
-    try {
-      listener(room);
-    } catch {
-      store.listeners.delete(listener);
-    }
+async function finalizeRunIfAllDone(room: RoomState): Promise<boolean> {
+  if (!room.runId || room.status === "completed" || room.status === "lobby") {
+    return false;
   }
+
+  const inRun = room.participants.filter((p) => p.runId === room.runId);
+  const allDone =
+    inRun.length > 0 &&
+    inRun.every((p) => p.status === "passed" || p.status === "failed");
+
+  if (!allDone) return false;
+
+  room.status = "completed";
+  try {
+    room.telemetry = await captureAfterTelemetry(room.runId);
+  } catch {
+    // keep existing telemetry
+  }
+
+  const passedCount = inRun.filter((p) => p.status === "passed").length;
+  const failedCount = inRun.length - passedCount;
+  const durations = inRun
+    .map((p) => p.totalDurationMs)
+    .filter((d): d is number => typeof d === "number" && d > 0);
+  const avgTotalMs = durations.length
+    ? Math.round(durations.reduce((a, b) => a + b, 0) / durations.length)
+    : 0;
+  const addToCartPassed = inRun.filter(
+    (p) => p.steps.add_to_cart?.status === "success",
+  ).length;
+  const addToCartFailed = inRun.filter(
+    (p) => p.steps.add_to_cart?.status === "failed",
+  ).length;
+
+  const alreadyRecorded = room.history.some((h) => h.runId === room.runId);
+  if (!alreadyRecorded) {
+    room.history = [
+      {
+        runId: room.runId,
+        startedAt: room.startAt || Date.now(),
+        finishedAt: Date.now(),
+        productMode: room.productMode,
+        specificProductSlug: room.specificProductSlug,
+        totalParticipants: inRun.length,
+        passedCount,
+        failedCount,
+        avgTotalMs,
+        addToCartPassed,
+        addToCartFailed,
+      },
+      ...room.history,
+    ].slice(0, 8);
+  }
+
+  return true;
 }
 
 export async function getRoomState(): Promise<RoomState> {
@@ -120,7 +273,7 @@ export async function getRoomState(): Promise<RoomState> {
     Date.now() >= room.startAt
   ) {
     room.status = "running";
-    persistAndBroadcast(room);
+    persistAndBroadcast(room, { immediate: true });
   }
   return room;
 }
@@ -177,7 +330,7 @@ export async function upsertParticipant(input: {
     room.participants.push(fresh);
   }
 
-  persistAndBroadcast(room);
+  persistAndBroadcast(room, { immediate: true });
   return room;
 }
 
@@ -188,13 +341,41 @@ export async function disconnectParticipant(
   const participant = room.participants.find((p) => p.id === participantId);
   if (!participant) return room;
 
-  const hasVisibleRunResults =
+  const isInActiveRun =
     Boolean(room.runId && participant.runId === room.runId) &&
-    (participant.status === "passed" ||
-      participant.status === "failed" ||
-      participant.status === "running");
+    (participant.status === "running" || participant.status === "countdown");
 
-  if (hasVisibleRunResults) {
+  const hasFinishedRunResults =
+    Boolean(room.runId && participant.runId === room.runId) &&
+    (participant.status === "passed" || participant.status === "failed");
+
+  if (isInActiveRun) {
+    // Prevent a closed/crashed tab from leaving the room stuck in "running"
+    // forever and blocking captureAfterTelemetry(): mark their active/next step
+    // as failed and check if the entire run is now finished.
+    participant.online = false;
+    participant.ready = false;
+    participant.status = "failed";
+
+    const activeStepDef =
+      LOAD_TEST_STEPS.find((s) => participant.steps[s.id]?.status === "running") ??
+      LOAD_TEST_STEPS.find((s) => participant.steps[s.id]?.status === "pending");
+
+    if (activeStepDef) {
+      const prev = participant.steps[activeStepDef.id];
+      participant.steps[activeStepDef.id] = {
+        ...prev,
+        stepId: activeStepDef.id,
+        status: "failed",
+        finishedAt: Date.now(),
+        errorCategory: "NETWORK_OR_TIMEOUT",
+        errorMessage:
+          "أغلق المشارك التبويب أو انقطع اتصاله بالسيرفر أثناء تنفيذ الاختبار",
+      };
+    }
+
+    await finalizeRunIfAllDone(room);
+  } else if (hasFinishedRunResults) {
     // Keep their results visible in the Manager's report, but immediately
     // drop them from Ready count and mark offline.
     participant.online = false;
@@ -204,7 +385,7 @@ export async function disconnectParticipant(
     room.participants = room.participants.filter((p) => p.id !== participantId);
   }
 
-  persistAndBroadcast(room);
+  persistAndBroadcast(room, { immediate: true });
   return room;
 }
 
@@ -227,7 +408,7 @@ export function registerParticipantStream(participantId: string): () => void {
     if (p && p.online === false) {
       p.online = true;
       p.lastSeenAt = Date.now();
-      persistAndBroadcast(store.room);
+      persistAndBroadcast(store.room, { immediate: true });
     }
   }
 
@@ -244,21 +425,31 @@ export function registerParticipantStream(participantId: string): () => void {
 
     store.activeConnections.delete(cleanId);
 
-    // Short grace period so a fast refresh / SSE reconnect doesn't drop them
+    // Give active runners a longer grace window (10s) so brief mobile network
+    // blips or app-switches don't prematurely fail them; lobby uses a tight 3s.
+    const isActiveRun =
+      store.room?.status === "running" || store.room?.status === "countdown";
+    const graceMs = isActiveRun
+      ? ACTIVE_RUN_DISCONNECT_GRACE_MS
+      : LOBBY_DISCONNECT_GRACE_MS;
+
     const timer = setTimeout(() => {
       store.disconnectTimers.delete(cleanId);
       if ((store.activeConnections.get(cleanId) ?? 0) > 0) return;
       disconnectParticipant(cleanId).catch(() => {});
-    }, DISCONNECT_GRACE_MS);
+    }, graceMs);
     timer.unref?.();
     store.disconnectTimers.set(cleanId, timer);
   };
 }
 
-export async function removeParticipant(participantId: string): Promise<RoomState> {
+export async function removeParticipant(
+  participantId: string,
+): Promise<RoomState> {
   const room = await ensureRoom();
   room.participants = room.participants.filter((p) => p.id !== participantId);
-  persistAndBroadcast(room);
+  await finalizeRunIfAllDone(room);
+  persistAndBroadcast(room, { immediate: true });
   return room;
 }
 
@@ -267,8 +458,20 @@ export async function startRoomRun(input: {
   specificProductSlug?: string;
   countdownSeconds?: number;
   startedBy?: string;
-}): Promise<{ ok: boolean; error?: string; room: RoomState }> {
+}): Promise<{ ok: boolean; statusCode?: number; error?: string; room: RoomState }> {
   const room = await ensureRoom();
+
+  // Prevent double-launch while a countdown or active run is already underway
+  if (room.status === "countdown" || room.status === "running") {
+    return {
+      ok: false,
+      statusCode: 409,
+      error:
+        "يوجد اختبار قيد التنفيذ حالياً. انتظر انتهاءه أو اضغط «إعادة ضبط لجولة جديدة» أولاً.",
+      room,
+    };
+  }
+
   const readyParticipants = room.participants.filter(
     (p) => p.ready && p.online !== false,
   );
@@ -276,6 +479,7 @@ export async function startRoomRun(input: {
   if (readyParticipants.length === 0) {
     return {
       ok: false,
+      statusCode: 400,
       error: "لا يوجد أي موظف جاهز حالياً لبدء الاختبار.",
       room,
     };
@@ -285,12 +489,16 @@ export async function startRoomRun(input: {
   if (input.productMode === "specific" && !cleanSlug) {
     return {
       ok: false,
+      statusCode: 400,
       error: "يرجى إدخال Slug أو رابط المنتج المحدد قبل بدء الاختبار.",
       room,
     };
   }
 
-  const countdownSec = Math.min(Math.max(Number(input.countdownSeconds ?? 4), 2), 10);
+  const countdownSec = Math.min(
+    Math.max(Number(input.countdownSeconds ?? 4), 2),
+    10,
+  );
   const runId = `run_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   const startAt = Date.now() + countdownSec * 1000;
 
@@ -318,8 +526,8 @@ export async function startRoomRun(input: {
     }
   }
 
-  persistAndBroadcast(room);
-  return { ok: true, room };
+  persistAndBroadcast(room, { immediate: true });
+  return { ok: true, statusCode: 200, room };
 }
 
 export async function reportParticipantStep(input: {
@@ -342,10 +550,13 @@ export async function reportParticipantStep(input: {
   if (!participant) return room;
 
   participant.lastSeenAt = Date.now();
+  participant.online = true;
   participant.runId = input.runId;
 
+  let roomTransitioned = false;
   if (room.status === "countdown") {
     room.status = "running";
+    roomTransitioned = true;
   }
 
   if (input.product !== undefined) {
@@ -372,53 +583,13 @@ export async function reportParticipantStep(input: {
     participant.totalDurationMs = input.totalDurationMs;
   }
 
-  // Check if all participants in this run have finished
-  const inRun = room.participants.filter((p) => p.runId === room.runId);
-  const allDone =
-    inRun.length > 0 &&
-    inRun.every((p) => p.status === "passed" || p.status === "failed");
+  const completedNow = await finalizeRunIfAllDone(room);
 
-  if (allDone && room.status !== "completed") {
-    room.status = "completed";
-    try {
-      room.telemetry = await captureAfterTelemetry(room.runId);
-    } catch {
-      // keep existing telemetry
-    }
-    const passedCount = inRun.filter((p) => p.status === "passed").length;
-    const failedCount = inRun.length - passedCount;
-    const durations = inRun
-      .map((p) => p.totalDurationMs)
-      .filter((d): d is number => typeof d === "number" && d > 0);
-    const avgTotalMs = durations.length
-      ? Math.round(durations.reduce((a, b) => a + b, 0) / durations.length)
-      : 0;
-    const addToCartPassed = inRun.filter(
-      (p) => p.steps.add_to_cart?.status === "success",
-    ).length;
-    const addToCartFailed = inRun.filter(
-      (p) => p.steps.add_to_cart?.status === "failed",
-    ).length;
-
-    room.history = [
-      {
-        runId: room.runId,
-        startedAt: room.startAt || Date.now(),
-        finishedAt: Date.now(),
-        productMode: room.productMode,
-        specificProductSlug: room.specificProductSlug,
-        totalParticipants: inRun.length,
-        passedCount,
-        failedCount,
-        avgTotalMs,
-        addToCartPassed,
-        addToCartFailed,
-      },
-      ...room.history,
-    ].slice(0, 8);
-  }
-
-  persistAndBroadcast(room);
+  // Flush immediately when the run transitions to running/completed;
+  // coalesce rapid intermediate step reports to keep SSE & Redis lightweight.
+  persistAndBroadcast(room, {
+    immediate: roomTransitioned || completedNow,
+  });
   return room;
 }
 
@@ -446,6 +617,6 @@ export async function resetRoom(clearParticipants = false): Promise<RoomState> {
     }
   }
 
-  persistAndBroadcast(room);
+  persistAndBroadcast(room, { immediate: true });
   return room;
 }
