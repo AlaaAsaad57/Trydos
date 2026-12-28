@@ -266,9 +266,11 @@ export function GrafanaTelemetryPanel({ room }: GrafanaTelemetryPanelProps) {
         {/* CPU */}
         <div className="rounded-xl border border-slate-800 bg-slate-950/75 p-3.5">
           <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>Storefront CPU</span>
-            <span className="font-mono text-[11px] text-slate-500">
-              Load: {current?.loadAvg1m ?? 0}
+            <span>Storefront CPU (0–100%)</span>
+            <span className="font-mono text-[11px] text-slate-500" dir="ltr">
+              {current
+                ? `${current.cpuCoresUsed}/${current.cpuCoresTotal}c • Load ${current.loadAvg1m}`
+                : "—"}
             </span>
           </div>
           <div className="mt-1 flex items-baseline justify-between">
@@ -459,8 +461,17 @@ export function GrafanaTelemetryPanel({ room }: GrafanaTelemetryPanelProps) {
                     <div className="text-[10px] text-slate-400">
                       Core / Gateway
                     </div>
-                    <div className="mt-0.5 font-mono text-base font-black text-cyan-300">
-                      {delta.backendCoreCalls} / {delta.backendGatewayCalls}
+                    <div
+                      dir="ltr"
+                      className="mt-0.5 flex items-center justify-center gap-1.5 font-mono text-xs font-black"
+                    >
+                      <span className="text-cyan-300">
+                        Core: {delta.backendCoreCalls}
+                      </span>
+                      <span className="text-slate-600">|</span>
+                      <span className="text-indigo-300">
+                        GW: {delta.backendGatewayCalls}
+                      </span>
                     </div>
                     <div className="font-mono text-[10px] text-slate-400">
                       المجموع: {delta.backendTotal}
@@ -495,7 +506,8 @@ export function GrafanaTelemetryPanel({ room }: GrafanaTelemetryPanelProps) {
                         <tr className="border-b border-slate-800 text-slate-500">
                           <th className="pb-1">Endpoint</th>
                           <th className="pb-1 text-center">Calls</th>
-                          <th className="pb-1 text-center">Err</th>
+                          <th className="pb-1 text-center">4xx</th>
+                          <th className="pb-1 text-center">5xx/Err</th>
                           <th className="pb-1 text-left">Avg / p95</th>
                         </tr>
                       </thead>
@@ -504,7 +516,7 @@ export function GrafanaTelemetryPanel({ room }: GrafanaTelemetryPanelProps) {
                           <tr
                             key={`${ep.service}-${ep.backend}-${ep.method}-${ep.path}`}
                           >
-                            <td className="max-w-[170px] truncate py-1.5 text-slate-200" dir="ltr">
+                            <td className="max-w-[150px] truncate py-1.5 text-slate-200" dir="ltr">
                               <span className="mr-1 rounded bg-slate-800 px-1 text-[10px] text-cyan-300">
                                 {ep.backend !== "none" ? ep.backend : ep.service}
                               </span>
@@ -515,9 +527,18 @@ export function GrafanaTelemetryPanel({ room }: GrafanaTelemetryPanelProps) {
                             </td>
                             <td
                               className={`py-1.5 text-center font-bold ${
+                                ep.status4xx > 0
+                                  ? "text-amber-300"
+                                  : "text-slate-600"
+                              }`}
+                            >
+                              {ep.status4xx}
+                            </td>
+                            <td
+                              className={`py-1.5 text-center font-bold ${
                                 ep.errors > 0
                                   ? "text-rose-400"
-                                  : "text-slate-500"
+                                  : "text-slate-600"
                               }`}
                             >
                               {ep.errors}

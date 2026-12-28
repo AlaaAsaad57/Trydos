@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isAllowlistedTestPhone } from "utils/server/otpAllowlist";
-import { removeParticipant, upsertParticipant } from "utils/loadTest/roomStore";
+import {
+  disconnectParticipant,
+  removeParticipant,
+  upsertParticipant,
+} from "utils/loadTest/roomStore";
 
 export async function POST(request: NextRequest) {
   try {
@@ -17,6 +21,14 @@ export async function POST(request: NextRequest) {
 
     if (action === "leave") {
       const room = await removeParticipant(id);
+      return NextResponse.json(
+        { ok: true, serverTime: Date.now(), room },
+        { status: 200, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+
+    if (action === "disconnect") {
+      const room = await disconnectParticipant(id);
       return NextResponse.json(
         { ok: true, serverTime: Date.now(), room },
         { status: 200, headers: { "Cache-Control": "no-store" } },

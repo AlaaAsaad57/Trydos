@@ -21,6 +21,8 @@ import {
 const FIXED_TEST_OTP = "999999";
 const SUPPORTED_COUNTRIES = new Set(["sy", "lb", "tr", "iq"]);
 const STEP_TIMEOUT_MS = 25_000;
+// Match services/auth.ts (login verifies core + chat/stories/comments in parallel)
+const LOGIN_VERIFY_TIMEOUT_MS = 35_000;
 
 export interface RunJourneyParams {
   participantId: string;
@@ -69,10 +71,11 @@ function truncateText(text: string, max = 900): string {
 async function timedFetch(
   url: string,
   init: RequestInit = {},
+  timeoutMs: number = STEP_TIMEOUT_MS,
 ): Promise<HttpCallOutcome> {
   const started = performance.now();
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), STEP_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
     const res = await fetch(url, {
@@ -109,7 +112,7 @@ async function timedFetch(
       data: null,
       rawText: "",
       networkError: isAbort
-        ? `انتهت المهلة بعد ${STEP_TIMEOUT_MS / 1000} ثانية (Timeout)`
+        ? `انتهت المهلة بعد ${Math.round(timeoutMs / 1000)} ثانية (Timeout)`
         : err?.message || "فشل الاتصال بالشبكة",
     };
   } finally {
@@ -149,6 +152,7 @@ async function proxyMarketCall(params: {
   }
 
   // Access tokens have a 60s TTL; mirror utils/fetchData.ts reactive refresh on 401
+  // IMPORTANT: /api/auth/refresh requires { url, server } (bodyless is a no-op!)
   const refreshRes = await timedFetch("/api/auth/refresh", {
     method: "POST",
     headers: {
@@ -157,10 +161,13 @@ async function proxyMarketCall(params: {
       country: params.country,
       language: params.language,
     },
-    body: JSON.stringify({}),
+    body: JSON.stringify({
+      url: params.targetUrl,
+      server: "market",
+    }),
   });
 
-  if (!refreshRes.ok) {
+  if (!refreshRes.ok || refreshRes.data?.refreshed !== true) {
     return first;
   }
 
@@ -281,12 +288,143 @@ function classifyAddToCartFailure(params: {
   };
 }
 
-async function performOtpLogin(params: {
-  phone: string;
+/**
+ * Check current HttpOnly auth state using POST /api/auth/me (route only accepts POST).
+ */
+async function readAuthMe(): Promise<{
+  ok: boolean;
+  hasMarketToken: boolean;
+  isVerified: boolean;
+  userId: string | null;
+}> {
+  const res = await timedFetch("/api/auth/me", { method: "POST" });
+  if (!res.ok || !res.data) {
+    return {
+      ok: false,
+      hasMarketToken: false,
+      isVerified: false,
+      userId: null,
+    };
+  }
+  const user = res.data?.user ?? null;
+  const isVerified = Boolean(
+    user?.is_verified ||
+      user?.is_phone_verified === 1 ||
+      (typeof user?.phone === "string" &&
+        user.phone.replace(/[^0-9]/g, "").length >= 6),
+  );
+  return {
+    ok: true,
+    hasMarketToken: Boolean(res.data?.hasMarketToken),
+    isVerified,
+    userId: user?.id != null ? String(user.id) : null,
+  };
+}
+
+/**
+ * Guarantee a valid guest MARKET-TOKEN cookie before sendOtpAction + /api/auth/login.
+ * Mirrors services/home.ts RegisterDevice() -> POST /api/auth/register-device.
+ */
+async function ensureGuestSession(params: {
+  locale: string;
   country: string;
   language: string;
+  forceFresh?: boolean;
 }): Promise<{
   ok: boolean;
+  registered: boolean;
+  durationMs: number;
+  httpStatus?: number;
+  requestId?: string | null;
+  errorMessage?: string;
+  diagnostics: Record<string, unknown>;
+}> {
+  const started = performance.now();
+
+  if (!params.forceFresh) {
+    const me = await readAuthMe();
+    if (me.hasMarketToken && !me.isVerified) {
+      return {
+        ok: true,
+        registered: false,
+        durationMs: Math.round(performance.now() - started),
+        diagnostics: { reusedGuest: true, userId: me.userId },
+      };
+    }
+  }
+
+  // Clear LOGOUT-GUARD (if set) and ensure LOCAL cookie matches active locale
+  const guardClear = await timedFetch(`/${params.locale}`, { method: "GET" });
+
+  const callRegister = () =>
+    timedFetch("/api/auth/register-device", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        "x-country": params.country,
+        "x-language": params.language,
+      },
+    });
+
+  let regRes = await callRegister();
+
+  // If LOGOUT-GUARD was still racing, clear once more and retry register-device
+  if (regRes.ok && regRes.data?.loggingOut === true) {
+    await timedFetch(`/${params.locale}`, { method: "GET" });
+    regRes = await callRegister();
+  }
+
+  const durationMs = Math.round(performance.now() - started);
+  const ok =
+    regRes.ok &&
+    regRes.data?.loggingOut !== true &&
+    Boolean(regRes.data?.data?.user?.id);
+
+  if (!ok) {
+    return {
+      ok: false,
+      registered: false,
+      durationMs,
+      httpStatus: regRes.httpStatus,
+      requestId: regRes.requestId,
+      errorMessage: `فشل تسجيل جلسة ضيف (register-device HTTP ${regRes.httpStatus}): ${
+        regRes.networkError ||
+        extractBackendMessage(regRes.data, regRes.rawText)
+      }`,
+      diagnostics: {
+        phase: "register-device",
+        guardClearStatus: guardClear.httpStatus,
+        httpStatus: regRes.httpStatus,
+        requestId: regRes.requestId,
+        response: regRes.data ?? regRes.rawText,
+      },
+    };
+  }
+
+  return {
+    ok: true,
+    registered: true,
+    durationMs,
+    httpStatus: regRes.httpStatus,
+    requestId: regRes.requestId,
+    diagnostics: {
+      registeredGuest: true,
+      guestRegisterMs: regRes.durationMs,
+      guestUserId: regRes.data?.data?.user?.id ?? null,
+    },
+  };
+}
+
+async function performOtpLogin(params: {
+  phone: string;
+  locale: string;
+  country: string;
+  language: string;
+  forceFreshGuest?: boolean;
+}): Promise<{
+  ok: boolean;
+  guestMs: number;
   sendOtpMs: number;
   verifyOtpMs: number;
   httpStatus?: number;
@@ -295,6 +433,30 @@ async function performOtpLogin(params: {
   errorMessage?: string;
   diagnostics: Record<string, unknown>;
 }> {
+  // 0. Guarantee a valid guest MARKET-TOKEN exists before sendOtp + /api/auth/login
+  const guestRes = await ensureGuestSession({
+    locale: params.locale,
+    country: params.country,
+    language: params.language,
+    forceFresh: params.forceFreshGuest,
+  });
+  if (!guestRes.ok) {
+    return {
+      ok: false,
+      guestMs: guestRes.durationMs,
+      sendOtpMs: 0,
+      verifyOtpMs: 0,
+      httpStatus: guestRes.httpStatus,
+      requestId: guestRes.requestId,
+      errorCategory: classifyHttpError(
+        guestRes.httpStatus ?? 0,
+        guestRes.errorMessage,
+      ),
+      errorMessage: guestRes.errorMessage,
+      diagnostics: guestRes.diagnostics,
+    };
+  }
+
   const sendStart = performance.now();
   let otpResult: any;
   try {
@@ -305,12 +467,17 @@ async function performOtpLogin(params: {
   } catch (err: any) {
     return {
       ok: false,
+      guestMs: guestRes.durationMs,
       sendOtpMs: Math.round(performance.now() - sendStart),
       verifyOtpMs: 0,
       httpStatus: 0,
       errorCategory: "NETWORK_OR_TIMEOUT",
       errorMessage: `فشل sendOtpAction: ${err?.message || "خطأ غير متوقع"}`,
-      diagnostics: { phase: "sendOtpAction", error: String(err) },
+      diagnostics: {
+        phase: "sendOtpAction",
+        ...guestRes.diagnostics,
+        error: String(err),
+      },
     };
   }
   const sendOtpMs = Math.round(performance.now() - sendStart);
@@ -319,6 +486,7 @@ async function performOtpLogin(params: {
     const isBlocked = Boolean(otpResult?.blocked || otpResult?.lockSeconds);
     return {
       ok: false,
+      guestMs: guestRes.durationMs,
       sendOtpMs,
       verifyOtpMs: 0,
       httpStatus: isBlocked ? 429 : 400,
@@ -328,6 +496,7 @@ async function performOtpLogin(params: {
         : `فشل إرسال OTP: ${otpResult?.message || "لم يرجع verificationId"}`,
       diagnostics: {
         phase: "sendOtpAction",
+        ...guestRes.diagnostics,
         sendOtpMs,
         otpResult,
       },
@@ -337,15 +506,19 @@ async function performOtpLogin(params: {
   const verifyUrl = `/api/auth/login?verificationId=${encodeURIComponent(
     otpResult.verificationId,
   )}&otp=${FIXED_TEST_OTP}`;
-  const verifyRes = await timedFetch(verifyUrl, {
-    method: "GET",
-    headers: {
-      Accept: "application/json",
-      country: params.country,
-      language: params.language,
-      lang: params.language,
+  const verifyRes = await timedFetch(
+    verifyUrl,
+    {
+      method: "GET",
+      headers: {
+        Accept: "application/json",
+        country: params.country,
+        language: params.language,
+        lang: params.language,
+      },
     },
-  });
+    LOGIN_VERIFY_TIMEOUT_MS,
+  );
 
   const loginSucceeded =
     verifyRes.ok &&
@@ -357,6 +530,7 @@ async function performOtpLogin(params: {
     const backendMsg = extractBackendMessage(verifyRes.data, verifyRes.rawText);
     return {
       ok: false,
+      guestMs: guestRes.durationMs,
       sendOtpMs,
       verifyOtpMs: verifyRes.durationMs,
       httpStatus: verifyRes.httpStatus,
@@ -369,6 +543,7 @@ async function performOtpLogin(params: {
         : `فشل تأكيد OTP 999999 (HTTP ${verifyRes.httpStatus}): ${backendMsg}`,
       diagnostics: {
         phase: "verifyOtp",
+        ...guestRes.diagnostics,
         sendOtpMs,
         verifyOtpMs: verifyRes.durationMs,
         verificationId: otpResult.verificationId,
@@ -382,11 +557,13 @@ async function performOtpLogin(params: {
 
   return {
     ok: true,
+    guestMs: guestRes.durationMs,
     sendOtpMs,
     verifyOtpMs: verifyRes.durationMs,
     httpStatus: verifyRes.httpStatus,
     requestId: verifyRes.requestId,
     diagnostics: {
+      ...guestRes.diagnostics,
       sendOtpMs,
       verifyOtpMs: verifyRes.durationMs,
       allowlisted: otpResult.allowlisted,
@@ -407,19 +584,12 @@ export async function runLoadTestJourney(params: RunJourneyParams): Promise<{
   const { locale, country, language } = normalizeLocale(params.locale);
 
   // Pre-flight clean guest check (NOT counted in Step 1 timing):
-  // On Run #2+ (or if the tester was already signed in), clear the existing
-  // verified session first so Step 1 visits home as a clean guest (which also
-  // clears LOGOUT-GUARD via proxy.ts) and Step 2 verifies OTP cleanly.
+  // On Run #2+ (or if the tester was already signed in), log out cleanly and
+  // mint a fresh guest session via POST /api/auth/register-device so Step 1
+  // visits home as a clean guest and Step 2 verifies OTP with a real guest token.
   try {
-    const meRes = await timedFetch("/api/auth/me", { method: "GET" });
-    const meUser = meRes.data?.user ?? meRes.data?.data?.user ?? meRes.data;
-    const isAlreadyVerified = Boolean(
-      meUser?.is_verified ||
-        meUser?.is_phone_verified === 1 ||
-        (typeof meUser?.phone === "string" &&
-          meUser.phone.replace(/[^0-9]/g, "").length >= 6),
-    );
-    if (isAlreadyVerified) {
+    const me = await readAuthMe();
+    if (me.isVerified) {
       await timedFetch("/api/auth/logout", {
         method: "POST",
         headers: {
@@ -429,9 +599,22 @@ export async function runLoadTestJourney(params: RunJourneyParams): Promise<{
         },
         body: JSON.stringify({}),
       });
+      await ensureGuestSession({
+        locale,
+        country,
+        language,
+        forceFresh: true,
+      });
+    } else if (!me.hasMarketToken) {
+      await ensureGuestSession({
+        locale,
+        country,
+        language,
+        forceFresh: true,
+      });
     }
   } catch {
-    // Non-fatal; proceed with journey
+    // Non-fatal; Step 2 also verifies guest session before OTP
   }
 
   const journeyStart = performance.now();
@@ -536,8 +719,10 @@ export async function runLoadTestJourney(params: RunJourneyParams): Promise<{
     const t0 = performance.now();
     const loginRes = await performOtpLogin({
       phone: params.phone,
+      locale,
       country,
       language,
+      forceFreshGuest: false,
     });
     const durationMs = Math.round(performance.now() - t0);
 
@@ -918,12 +1103,14 @@ export async function runLoadTestJourney(params: RunJourneyParams): Promise<{
         },
       });
     } else {
-      // Clear LOGOUT-GUARD cookie via normal locale navigation through proxy.ts
-      const guardClearRes = await timedFetch(`/${locale}`, { method: "GET" });
+      // Clear LOGOUT-GUARD + mint a fresh guest MARKET-TOKEN via register-device,
+      // then run sendOtpAction + /api/auth/login (exact real app logout->login flow).
       const reLoginRes = await performOtpLogin({
         phone: params.phone,
+        locale,
         country,
         language,
+        forceFreshGuest: true,
       });
       const durationMs = Math.round(performance.now() - t0);
 
@@ -939,7 +1126,7 @@ export async function runLoadTestJourney(params: RunJourneyParams): Promise<{
         httpStatus: reLoginRes.httpStatus,
         requestId: reLoginRes.requestId || logoutRes.requestId,
         summary: reLoginRes.ok
-          ? `خروج (${logoutRes.durationMs}ms) + إعادة دخول (${
+          ? `خروج (${logoutRes.durationMs}ms) + ضيف (${reLoginRes.guestMs}ms) + إعادة دخول (${
               reLoginRes.sendOtpMs + reLoginRes.verifyOtpMs
             }ms)`
           : undefined,
@@ -948,8 +1135,6 @@ export async function runLoadTestJourney(params: RunJourneyParams): Promise<{
         diagnostics: {
           logoutMs: logoutRes.durationMs,
           logoutRequestId: logoutRes.requestId,
-          guardClearStatus: guardClearRes.httpStatus,
-          guardClearMs: guardClearRes.durationMs,
           ...reLoginRes.diagnostics,
         },
       });

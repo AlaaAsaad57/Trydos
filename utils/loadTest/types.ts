@@ -150,6 +150,7 @@ export interface ParticipantState {
   otpAllowlisted: boolean;
   joinedAt: number;
   lastSeenAt: number;
+  online: boolean;
   ready: boolean;
   runId: string | null;
   status: ParticipantStatus;
@@ -176,6 +177,8 @@ export interface RunHistoryEntry {
 export interface MetricsPoint {
   ts: number;
   cpuPct: number;
+  cpuCoresUsed: number;
+  cpuCoresTotal: number;
   rssMb: number;
   heapUsedMb: number;
   heapTotalMb: number;

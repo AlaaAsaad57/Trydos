@@ -168,7 +168,13 @@ export default function LoadTestClient() {
     fetchStateFallback();
 
     if (typeof EventSource !== "undefined") {
-      es = new EventSource("/api/internal/load-test/stream");
+      const streamUrl =
+        participantId && role === "employee"
+          ? `/api/internal/load-test/stream?participantId=${encodeURIComponent(
+              participantId,
+            )}`
+          : "/api/internal/load-test/stream";
+      es = new EventSource(streamUrl);
 
       es.addEventListener("open", () => {
         if (closed) return;
@@ -202,7 +208,41 @@ export default function LoadTestClient() {
       stopPolling();
       if (es) es.close();
     };
-  }, [applySnapshot]);
+  }, [applySnapshot, participantId, role]);
+
+  // Immediately notify server when an employee closes the tab or leaves the page
+  useEffect(() => {
+    if (role !== "employee" || !participantId) return;
+
+    const sendDisconnect = () => {
+      const payload = JSON.stringify({
+        action: "disconnect",
+        participantId,
+      });
+      try {
+        if (typeof navigator !== "undefined" && navigator.sendBeacon) {
+          const blob = new Blob([payload], { type: "application/json" });
+          navigator.sendBeacon("/api/internal/load-test/join", blob);
+          return;
+        }
+      } catch {
+        // fallback below
+      }
+      fetch("/api/internal/load-test/join", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: payload,
+        keepalive: true,
+      }).catch(() => {});
+    };
+
+    window.addEventListener("pagehide", sendDisconnect);
+    window.addEventListener("beforeunload", sendDisconnect);
+    return () => {
+      window.removeEventListener("pagehide", sendDisconnect);
+      window.removeEventListener("beforeunload", sendDisconnect);
+    };
+  }, [role, participantId]);
 
   // Synchronized countdown timer driven by server clock offset
   useEffect(() => {
@@ -468,7 +508,8 @@ export default function LoadTestClient() {
   // Computed analytics for Manager Dashboard
   const analytics = useMemo(() => {
     const participants = room?.participants || [];
-    const readyList = participants.filter((p) => p.ready);
+    const onlineParticipants = participants.filter((p) => p.online !== false);
+    const readyList = participants.filter((p) => p.ready && p.online !== false);
     const activeRunParticipants = room?.runId
       ? participants.filter((p) => p.runId === room.runId)
       : participants;
@@ -564,6 +605,7 @@ export default function LoadTestClient() {
 
     return {
       totalCount: participants.length,
+      onlineCount: onlineParticipants.length,
       readyCount: readyList.length,
       runningCount,
       passedCount,
@@ -593,15 +635,28 @@ export default function LoadTestClient() {
   return (
     <div
       dir="rtl"
-      className="fixed inset-0 z-[99999] overflow-y-auto bg-[#060913] text-slate-100 selection:bg-cyan-500/30"
+      className="fixed inset-0 z-[2147483640] overflow-y-auto bg-[#060913] text-slate-100 selection:bg-cyan-500/30"
       style={{
         backgroundImage:
           "radial-gradient(circle at 15% 10%, rgba(14,165,233,0.14), transparent 38%), radial-gradient(circle at 85% 15%, rgba(99,102,241,0.14), transparent 40%)",
       }}
     >
+      {/* Hide storefront layout chrome (.home-navbar uses z-999999996) on this page */}
+      <style>{`
+        .home-navbar,
+        [data-pw="NavLogo"],
+        .bottom-nav,
+        .mobile-bottom-nav {
+          display: none !important;
+        }
+        html, body {
+          overflow: hidden !important;
+          background: #060913 !important;
+        }
+      `}</style>
       {/* Synced Countdown Overlay */}
       {showCountdownOverlay && (
-        <div className="fixed inset-0 z-[100000] flex flex-col items-center justify-center bg-slate-950/85 backdrop-blur-md">
+        <div className="fixed inset-0 z-[2147483645] flex flex-col items-center justify-center bg-slate-950/85 backdrop-blur-md">
           <div className="text-sm font-semibold tracking-wider text-cyan-300">
             تم إطلاق الاختبار المتزامن لجميع الأجهزة
           </div>
@@ -1276,15 +1331,17 @@ export default function LoadTestClient() {
               </div>
               <div className="rounded-2xl border border-slate-800 bg-slate-900/75 p-4">
                 <div className="text-xs text-slate-400">متوسط / p95 الرحلة</div>
-                <div className="mt-1 font-mono text-lg font-black text-white">
-                  {analytics.avgJourneyMs
-                    ? `${(analytics.avgJourneyMs / 1000).toFixed(1)}s`
-                    : "—"}
-                  <span className="mr-1.5 text-xs font-semibold text-amber-300">
-                    {analytics.p95JourneyMs
-                      ? `p95: ${(analytics.p95JourneyMs / 1000).toFixed(1)}s`
-                      : ""}
+                <div className="mt-1 flex flex-wrap items-baseline gap-2 font-mono text-lg font-black text-white">
+                  <span>
+                    {analytics.avgJourneyMs
+                      ? `${(analytics.avgJourneyMs / 1000).toFixed(1)}s`
+                      : "—"}
                   </span>
+                  {analytics.p95JourneyMs > 0 && (
+                    <span className="text-xs font-semibold text-amber-300">
+                      p95: {(analytics.p95JourneyMs / 1000).toFixed(1)}s
+                    </span>
+                  )}
                 </div>
               </div>
               <div className="rounded-2xl border border-slate-800 bg-slate-900/75 p-4">
@@ -1506,8 +1563,13 @@ export default function LoadTestClient() {
                                 }`}
                               />
                               <div>
-                                <div className="font-bold text-white">
-                                  {p.name}
+                                <div className="flex items-center gap-1.5 font-bold text-white">
+                                  <span>{p.name}</span>
+                                  {p.online === false && (
+                                    <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold text-slate-400">
+                                      أغلق التاب
+                                    </span>
+                                  )}
                                 </div>
                                 <div className="font-mono text-[11px] text-slate-400" dir="ltr">
                                   {p.phone}

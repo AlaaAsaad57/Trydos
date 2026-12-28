@@ -129,7 +129,7 @@ export function DiagnosticModal({
 
   return (
     <div
-      className="fixed inset-0 z-[100001] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-[2147483647] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
       onClick={onClose}
       dir="rtl"
     >

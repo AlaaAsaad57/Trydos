@@ -1,12 +1,18 @@
 import { NextRequest } from "next/server";
-import { getRoomState, subscribeToRoom } from "utils/loadTest/roomStore";
+import {
+  getRoomState,
+  registerParticipantStream,
+  subscribeToRoom,
+} from "utils/loadTest/roomStore";
 
 export async function GET(request: NextRequest) {
-  // Touch request.url so Next.js 16 Cache Components treats this handler as dynamic.
-  void request.url;
+  const participantId = (
+    request.nextUrl.searchParams.get("participantId") || ""
+  ).trim();
 
   const encoder = new TextEncoder();
   let unsubscribe: (() => void) | null = null;
+  let releasePresence: (() => void) | null = null;
   let heartbeat: ReturnType<typeof setInterval> | null = null;
   let closed = false;
 
@@ -35,12 +41,20 @@ export async function GET(request: NextRequest) {
           unsubscribe();
           unsubscribe = null;
         }
+        if (releasePresence) {
+          releasePresence();
+          releasePresence = null;
+        }
         try {
           controller.close();
         } catch {
           // already closed
         }
       };
+
+      if (participantId) {
+        releasePresence = registerParticipantStream(participantId);
+      }
 
       // Initial snapshot + server clock for millisecond countdown sync
       sendEvent("state", {
@@ -59,9 +73,7 @@ export async function GET(request: NextRequest) {
       heartbeat = setInterval(() => {
         if (closed) return;
         try {
-          controller.enqueue(
-            encoder.encode(`: ping ${Date.now()}\n\n`),
-          );
+          controller.enqueue(encoder.encode(`: ping ${Date.now()}\n\n`));
         } catch {
           cleanup();
         }
@@ -73,6 +85,7 @@ export async function GET(request: NextRequest) {
       closed = true;
       if (heartbeat) clearInterval(heartbeat);
       if (unsubscribe) unsubscribe();
+      if (releasePresence) releasePresence();
     },
   });
 

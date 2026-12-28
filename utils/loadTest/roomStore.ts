@@ -25,7 +25,11 @@ interface GlobalLoadTestStore {
   room: RoomState | null;
   hydrated: boolean;
   listeners: Set<RoomListener>;
+  activeConnections: Map<string, number>;
+  disconnectTimers: Map<string, ReturnType<typeof setTimeout>>;
 }
+
+const DISCONNECT_GRACE_MS = 3_000;
 
 const globalForLoadTest = globalThis as typeof globalThis & {
   __trydosLoadTestStore?: GlobalLoadTestStore;
@@ -37,7 +41,16 @@ function getStore(): GlobalLoadTestStore {
       room: null,
       hydrated: false,
       listeners: new Set(),
+      activeConnections: new Map(),
+      disconnectTimers: new Map(),
     };
+  }
+  // Handle HMR / older global shape safely
+  if (!globalForLoadTest.__trydosLoadTestStore.activeConnections) {
+    globalForLoadTest.__trydosLoadTestStore.activeConnections = new Map();
+  }
+  if (!globalForLoadTest.__trydosLoadTestStore.disconnectTimers) {
+    globalForLoadTest.__trydosLoadTestStore.disconnectTimers = new Map();
   }
   return globalForLoadTest.__trydosLoadTestStore;
 }
@@ -138,6 +151,7 @@ export async function upsertParticipant(input: {
     existing.locale = input.locale || "sy-en";
     existing.otpAllowlisted = input.otpAllowlisted;
     existing.lastSeenAt = now;
+    existing.online = true;
     // Don't clobber active run status if this user is currently executing
     if (existing.status !== "running" && existing.status !== "countdown") {
       existing.ready = input.ready;
@@ -152,6 +166,7 @@ export async function upsertParticipant(input: {
       otpAllowlisted: input.otpAllowlisted,
       joinedAt: now,
       lastSeenAt: now,
+      online: true,
       ready: input.ready,
       runId: null,
       status: input.ready ? "ready" : "idle",
@@ -164,6 +179,80 @@ export async function upsertParticipant(input: {
 
   persistAndBroadcast(room);
   return room;
+}
+
+export async function disconnectParticipant(
+  participantId: string,
+): Promise<RoomState> {
+  const room = await ensureRoom();
+  const participant = room.participants.find((p) => p.id === participantId);
+  if (!participant) return room;
+
+  const hasVisibleRunResults =
+    Boolean(room.runId && participant.runId === room.runId) &&
+    (participant.status === "passed" ||
+      participant.status === "failed" ||
+      participant.status === "running");
+
+  if (hasVisibleRunResults) {
+    // Keep their results visible in the Manager's report, but immediately
+    // drop them from Ready count and mark offline.
+    participant.online = false;
+    participant.ready = false;
+  } else {
+    // In lobby / waiting: remove immediately so Ready/Connected count stays exact.
+    room.participants = room.participants.filter((p) => p.id !== participantId);
+  }
+
+  persistAndBroadcast(room);
+  return room;
+}
+
+export function registerParticipantStream(participantId: string): () => void {
+  const store = getStore();
+  const cleanId = participantId.trim();
+  if (!cleanId) return () => {};
+
+  const prevTimer = store.disconnectTimers.get(cleanId);
+  if (prevTimer) {
+    clearTimeout(prevTimer);
+    store.disconnectTimers.delete(cleanId);
+  }
+
+  const nextCount = (store.activeConnections.get(cleanId) ?? 0) + 1;
+  store.activeConnections.set(cleanId, nextCount);
+
+  if (store.room) {
+    const p = store.room.participants.find((x) => x.id === cleanId);
+    if (p && p.online === false) {
+      p.online = true;
+      p.lastSeenAt = Date.now();
+      persistAndBroadcast(store.room);
+    }
+  }
+
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+
+    const currentCount = (store.activeConnections.get(cleanId) ?? 1) - 1;
+    if (currentCount > 0) {
+      store.activeConnections.set(cleanId, currentCount);
+      return;
+    }
+
+    store.activeConnections.delete(cleanId);
+
+    // Short grace period so a fast refresh / SSE reconnect doesn't drop them
+    const timer = setTimeout(() => {
+      store.disconnectTimers.delete(cleanId);
+      if ((store.activeConnections.get(cleanId) ?? 0) > 0) return;
+      disconnectParticipant(cleanId).catch(() => {});
+    }, DISCONNECT_GRACE_MS);
+    timer.unref?.();
+    store.disconnectTimers.set(cleanId, timer);
+  };
 }
 
 export async function removeParticipant(participantId: string): Promise<RoomState> {
@@ -180,7 +269,9 @@ export async function startRoomRun(input: {
   startedBy?: string;
 }): Promise<{ ok: boolean; error?: string; room: RoomState }> {
   const room = await ensureRoom();
-  const readyParticipants = room.participants.filter((p) => p.ready);
+  const readyParticipants = room.participants.filter(
+    (p) => p.ready && p.online !== false,
+  );
 
   if (readyParticipants.length === 0) {
     return {
@@ -217,7 +308,7 @@ export async function startRoomRun(input: {
   }
 
   for (const p of room.participants) {
-    if (p.ready) {
+    if (p.ready && p.online !== false) {
       p.runId = runId;
       p.status = "countdown";
       p.currentStepIndex = 0;
@@ -343,6 +434,8 @@ export async function resetRoom(clearParticipants = false): Promise<RoomState> {
   if (clearParticipants) {
     room.participants = [];
   } else {
+    // Prune participants whose tabs were closed before starting a new round
+    room.participants = room.participants.filter((p) => p.online !== false);
     for (const p of room.participants) {
       p.runId = null;
       p.status = p.ready ? "ready" : "idle";
