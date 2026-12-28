@@ -16,6 +16,22 @@ const LIVE_BOUTIQUE_POSITION_SCRIPT = `
   else if (doc['boutique_position'].size() > 0) { emit(doc['boutique_position'].value); }
 `;
 
+/** Normalize a thumbnail field from Elasticsearch (plain string path or media
+ *  object `{ file_path, original_width, original_height }`) to `string | null`
+ *  so real categories match the string format returned by `fillBoutiqueProducts`. */
+function normalizeThumbnailPath(value: unknown): string | null {
+  if (typeof value === "string") {
+    return value.length > 0 ? value : null;
+  }
+  if (value && typeof value === "object" && "file_path" in value) {
+    const filePath = (value as { file_path?: unknown }).file_path;
+    return typeof filePath === "string" && filePath.length > 0
+      ? filePath
+      : null;
+  }
+  return null;
+}
+
 export class ElasticsearchReader {
   private client = elasticSearchClient;
 
@@ -502,8 +518,9 @@ export class ElasticsearchReader {
 
           origMap[cat.id] = {
             num_available_product: cat.num_available_product ?? 0,
-            most_viewed_product_thumbnail:
-              cat.most_viewed_product_thumbnail ?? null,
+            most_viewed_product_thumbnail: normalizeThumbnailPath(
+              cat.most_viewed_product_thumbnail,
+            ),
           };
         }
 
@@ -559,10 +576,9 @@ export class ElasticsearchReader {
               hitData.custom_categories?.position || hitData.position || 0,
             boutique_id: bid,
             most_viewed_product_thumbnail:
-              origMap[catId] &&
-              origMap[catId].most_viewed_product_thumbnail !== null
-                ? origMap[catId].most_viewed_product_thumbnail
-                : (thumbHit.thumbnail ?? productImageThumbnail),
+              origMap[catId]?.most_viewed_product_thumbnail ??
+              normalizeThumbnailPath(thumbHit.thumbnail) ??
+              productImageThumbnail,
 
             most_viewed_product_name: thumbHit.name ?? null,
           });

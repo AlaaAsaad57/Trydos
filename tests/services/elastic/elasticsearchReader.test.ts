@@ -610,6 +610,121 @@ describe("the boutique row (getBoutiques)", () => {
     expect(result.searchAfter, "a missing after_key still gave a cursor").toBeNull();
   });
 
+  it("extracts file_path as a string when Elasticsearch stores most_viewed_product_thumbnail as a media object", async () => {
+    const reader = new ElasticsearchReader();
+    routeReader({
+      boutiques: {
+        aggregations: { boutiques_composite: { buckets: [shopBucket(shopA)] } },
+      },
+      categories: {
+        aggregations: {
+          filtered_results: {
+            by_boutique: {
+              buckets: [
+                {
+                  key: 1,
+                  top_orig_categories: {
+                    orig_categories_by_id: {
+                      buckets: [
+                        {
+                          orig_category_details: {
+                            hits: {
+                              hits: [
+                                {
+                                  _source: {
+                                    id: 11,
+                                    num_available_product: 14,
+                                    most_viewed_product_thumbnail: {
+                                      original_width: "0",
+                                      file_path: "/product/bazkfjpr3x5hm5dswwbo.jpg",
+                                      original_height: "0",
+                                    },
+                                  },
+                                },
+                              ],
+                            },
+                          },
+                        },
+                        {
+                          orig_category_details: {
+                            hits: {
+                              hits: [
+                                {
+                                  _source: {
+                                    id: 12,
+                                    num_available_product: 3,
+                                    most_viewed_product_thumbnail: {
+                                      original_width: "0",
+                                      file_path: null,
+                                      original_height: "0",
+                                    },
+                                  },
+                                },
+                              ],
+                            },
+                          },
+                        },
+                      ],
+                    },
+                  },
+                  custom_categories_nested: {
+                    by_language: {
+                      by_category_id: {
+                        buckets: [
+                          {
+                            key: 11,
+                            top_category_hit: {
+                              hits: { hits: [{ _source: { slug: "Sports-31", name: "Sports", position: 0 } }] },
+                            },
+                            to_product: {
+                              product_thumbnail: { hits: { hits: [{ _source: { name: "t-real" } }] } },
+                            },
+                          },
+                          {
+                            key: 12,
+                            top_category_hit: {
+                              hits: { hits: [{ _source: { slug: "Empty-Thumb", name: "Empty Thumb", position: 0 } }] },
+                            },
+                            to_product: {
+                              product_thumbnail: {
+                                hits: {
+                                  hits: [
+                                    {
+                                      _source: {
+                                        thumbnail: { file_path: "/product/fallback-obj.jpg", original_width: "0" },
+                                        name: "Fallback Product",
+                                      },
+                                    },
+                                  ],
+                                },
+                              },
+                            },
+                          },
+                        ],
+                      },
+                    },
+                  },
+                },
+              ],
+            },
+          },
+        },
+      },
+    });
+
+    const result: any = await reader.getBoutiques({ language: "en", limit: 5 });
+    const [sports, emptyThumb] = result.boutiques[0].mainCategoriesForProductIds;
+
+    expect(
+      sports.most_viewed_product_thumbnail,
+      "an object thumbnail from Elasticsearch was not flattened to its file_path string",
+    ).toBe("/product/bazkfjpr3x5hm5dswwbo.jpg");
+    expect(
+      emptyThumb.most_viewed_product_thumbnail,
+      "an object thumbnail with a null file_path did not fall back to the product thumbnail's file_path",
+    ).toBe("/product/fallback-obj.jpg");
+  });
+
   it("fills a shop with too few categories with its most viewed products", async () => {
     vi.stubEnv("MIN_CATEGORIES_UNDER_BOUTIQUE", "5");
     const reader = new ElasticsearchReader();
