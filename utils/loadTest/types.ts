@@ -81,6 +81,8 @@ export const VARIANT_KIND_LABELS: Record<VariantKind, string> = {
 
 export type ProductMode = "auto" | "specific";
 
+export type TestMode = "full" | "api";
+
 export type StepStatus = "pending" | "running" | "success" | "failed";
 
 export type ErrorCategory =
@@ -171,6 +173,7 @@ export interface RunHistoryEntry {
   runId: string;
   startedAt: number;
   finishedAt: number;
+  testMode?: TestMode;
   productMode: ProductMode;
   specificProductSlug: string;
   totalParticipants: number;
@@ -249,6 +252,7 @@ export interface RoomState {
   runId: string | null;
   startAt: number | null;
   startedBy: string | null;
+  testMode: TestMode;
   productMode: ProductMode;
   specificProductSlug: string;
   updatedAt: number;

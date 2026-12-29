@@ -26,6 +26,7 @@ import {
   type SelectedProductSummary,
   type StepId,
   type StepResult,
+  type TestMode,
   VARIANT_KIND_LABELS,
 } from "utils/loadTest/types";
 import { runLoadTestJourney } from "utils/loadTest/runner";
@@ -96,6 +97,7 @@ export default function LoadTestClient() {
   const [otpAllowlisted, setOtpAllowlisted] = useState<boolean | null>(null);
 
   // Manager controls
+  const [testMode, setTestMode] = useState<TestMode>("full");
   const [productMode, setProductMode] = useState<ProductMode>("auto");
   const [specificSlug, setSpecificSlug] = useState<string>("");
   const [countdownSeconds, setCountdownSeconds] = useState<number>(4);
@@ -108,6 +110,16 @@ export default function LoadTestClient() {
     hasStock: true,
     totalVariations: 0,
     inStockVariations: 0,
+  });
+
+  // Live full-site browser viewport ref (always mounted in employee view)
+  const liveIframeRef = useRef<HTMLIFrameElement | null>(null);
+  const [browserStage, setBrowserStage] = useState<{
+    url: string | null;
+    label: string;
+  }>({
+    url: null,
+    label: "بانتظار إطلاق الاختبار لفتح الموقع الفعلي...",
   });
 
   // Countdown tick + diagnostic modal
@@ -368,6 +380,7 @@ export default function LoadTestClient() {
       0,
       snapshot.participants.findIndex((p) => p.id === myId),
     );
+    const runTestMode: TestMode = snapshot.testMode === "api" ? "api" : "full";
     const runProductMode = snapshot.productMode;
     const runSpecificSlug = snapshot.specificProductSlug;
     const myPhone = me.phone;
@@ -422,8 +435,13 @@ export default function LoadTestClient() {
           locale: activeLocale,
           runId: currentRunId,
           runStartEpochMs: targetStartAt - serverOffsetRef.current,
+          testMode: runTestMode,
           productMode: runProductMode,
           specificProductSlug: runSpecificSlug,
+          iframe: runTestMode === "full" ? liveIframeRef.current : null,
+          onBrowserStage: (stage) => {
+            setBrowserStage(stage);
+          },
           onStepUpdate: ({ stepId, result, product }) => {
             enqueueReport({
               stepId,
@@ -778,6 +796,11 @@ export default function LoadTestClient() {
               ? `اختبار منتج محدد: ${room.specificProductSlug}`
               : "اختبار منتجات متوفرة تلقائياً"}
           </div>
+          <div className="mt-2 rounded-full border border-cyan-500/40 bg-cyan-500/15 px-4 py-1 text-xs font-bold text-cyan-200">
+            {room?.testMode === "api"
+              ? "وضع سريع: SSR + APIs"
+              : "الوضع الكامل: فتح وتصيير الموقع الفعلي (JS + CSS + صور + Hydration)"}
+          </div>
         </div>
       )}
 
@@ -940,7 +963,8 @@ export default function LoadTestClient() {
         {/* SCREEN 2: EMPLOYEE VIEW (واجهة الموظف)                            */}
         {/* ================================================================ */}
         {role === "employee" && (
-          <div className="mx-auto max-w-2xl space-y-5">
+          <div className="mx-auto grid max-w-6xl gap-5 lg:grid-cols-12">
+            <div className="space-y-5 lg:col-span-7">
             {/* Identity & Ready Card */}
             <section className="rounded-2xl border border-slate-800 bg-slate-900/80 p-6 shadow-xl">
               <div className="flex items-center justify-between gap-2">
@@ -1203,6 +1227,70 @@ export default function LoadTestClient() {
                 </div>
               </section>
             )}
+            </div>
+
+            {/* Live Full-Site Browser Viewport (always mounted & visible so real layout/paint/images/hydration run!) */}
+            <aside className="lg:col-span-5">
+              <section className="sticky top-20 rounded-2xl border border-slate-800 bg-slate-900/85 p-4 shadow-xl">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-extrabold text-white">
+                      متصفح الموقع الحي (الوضع الكامل)
+                    </h3>
+                    <p className="text-[11px] text-slate-400">
+                      يفتح الصفحات الفعلية (الرئيسية، المنتج، السلة) مع تحميل الصور والـ JS والـ Hydration
+                    </p>
+                  </div>
+                  <span
+                    className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                      browserStage.url
+                        ? "bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40"
+                        : "bg-slate-800 text-slate-400"
+                    }`}
+                  >
+                    {browserStage.url ? "LIVE" : "IDLE"}
+                  </span>
+                </div>
+
+                {/* Simulated browser address bar */}
+                <div className="mt-3 flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-950 px-3 py-1.5 text-xs">
+                  <span className="h-2 w-2 shrink-0 rounded-full bg-cyan-400" />
+                  <span
+                    dir="ltr"
+                    className="truncate font-mono text-[11px] text-slate-300"
+                  >
+                    {browserStage.url || "about:blank"}
+                  </span>
+                </div>
+
+                <div className="mt-2 text-xs font-semibold text-cyan-300">
+                  {browserStage.label}
+                </div>
+
+                {/* Real visible mobile-width viewport frame */}
+                <div className="relative mx-auto mt-3 h-[560px] w-full max-w-[390px] overflow-hidden rounded-2xl border-2 border-slate-700 bg-white shadow-2xl">
+                  <iframe
+                    ref={liveIframeRef}
+                    title="Trydos Live Full-Site Load Test Viewport"
+                    src="about:blank"
+                    className="h-full w-full border-0 bg-white"
+                  />
+                  {!browserStage.url && (
+                    <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center bg-slate-950/85 p-6 text-center backdrop-blur-[2px]">
+                      <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-cyan-500/15 text-2xl text-cyan-300 ring-1 ring-cyan-500/30">
+                        🌐
+                      </div>
+                      <div className="mt-3 text-sm font-bold text-white">
+                        {browserStage.label}
+                      </div>
+                      <div className="mt-1.5 text-xs leading-relaxed text-slate-400">
+                        عند بدء الاختبار سيعرض هذا الإطار الموقع الحقيقي خطوة بخطوة: الرئيسية → صفحة المنتج → الرئيسية → السلة.
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </section>
+            </aside>
           </div>
         )}
 
@@ -1235,6 +1323,7 @@ export default function LoadTestClient() {
                     onClick={() =>
                       callManagerControl({
                         action: "start",
+                        testMode,
                         productMode,
                         specificProductSlug: specificSlug,
                         countdownSeconds,
@@ -1263,6 +1352,57 @@ export default function LoadTestClient() {
                     className="rounded-xl border border-rose-500/30 bg-rose-950/40 px-4 py-3 text-xs font-bold text-rose-300 hover:bg-rose-900/50"
                   >
                     تفريغ الغرفة
+                  </button>
+                </div>
+              </div>
+
+              {/* Test Mode Selector: Full Real Browser vs Fast API/SSR */}
+              <div className="mt-5 border-t border-slate-800 pt-4">
+                <div className="mb-2 text-xs font-bold text-slate-300">
+                  وضع تنفيذ الاختبار على أجهزة الموظفين:
+                </div>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    onClick={() => setTestMode("full")}
+                    className={`rounded-xl border px-3.5 py-2.5 text-right text-xs font-bold transition ${
+                      testMode === "full"
+                        ? "border-emerald-500 bg-emerald-500/15 text-emerald-200 ring-1 ring-emerald-500/30"
+                        : "border-slate-800 bg-slate-950 text-slate-400 hover:border-slate-700"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span>🌐 الوضع الكامل — الموقع الفعلي (موصى به)</span>
+                      {testMode === "full" && (
+                        <span className="rounded bg-emerald-500/25 px-1.5 py-0.5 text-[10px] text-emerald-200">
+                          مفعّل
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-1 font-normal text-[11px] opacity-85">
+                      يفتح الصفحات الحقيقية داخل المتصفح (SSR + JS + CSS + صور + Hydration + واجهة السلة + APIs)
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTestMode("api")}
+                    className={`rounded-xl border px-3.5 py-2.5 text-right text-xs font-bold transition ${
+                      testMode === "api"
+                        ? "border-cyan-500 bg-cyan-500/15 text-cyan-200 ring-1 ring-cyan-500/30"
+                        : "border-slate-800 bg-slate-950 text-slate-400 hover:border-slate-700"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span>⚡ وضع سريع — SSR + APIs فقط</span>
+                      {testMode === "api" && (
+                        <span className="rounded bg-cyan-500/25 px-1.5 py-0.5 text-[10px] text-cyan-200">
+                          مفعّل
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-1 font-normal text-[11px] opacity-85">
+                      يرسل طلبات HTTP مباشرة للسيرفر والـ APIs بدون تصيير الواجهة أو تحميل الصور
+                    </div>
                   </button>
                 </div>
               </div>
@@ -1823,10 +1963,15 @@ export default function LoadTestClient() {
                           {(h.avgTotalMs / 1000).toFixed(1)}s
                         </span>
                       </div>
-                      <div className="mt-1.5 font-bold text-white">
-                        {h.productMode === "specific"
-                          ? `منتج: ${h.specificProductSlug}`
-                          : "منتجات تلقائية"}
+                      <div className="mt-1.5 flex items-center justify-between gap-2">
+                        <span className="truncate font-bold text-white">
+                          {h.productMode === "specific"
+                            ? `منتج: ${h.specificProductSlug}`
+                            : "منتجات تلقائية"}
+                        </span>
+                        <span className="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300">
+                          {h.testMode === "api" ? "SSR+API" : "موقع كامل"}
+                        </span>
                       </div>
                       <div className="mt-1 flex gap-2 font-mono text-[11px]">
                         <span className="text-emerald-400">

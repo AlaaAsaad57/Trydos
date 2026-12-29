@@ -251,6 +251,58 @@ export function DiagnosticModal({
           </div>
         )}
 
+        {/* Real Browser Page Performance Breakdown (Full Mode) */}
+        {result?.diagnostics &&
+          typeof result.diagnostics.browserMetrics === "object" &&
+          result.diagnostics.browserMetrics !== null && (() => {
+            const bm = result.diagnostics.browserMetrics as Record<string, any>;
+            return (
+              <div className="mt-4 rounded-xl border border-cyan-500/30 bg-cyan-950/20 p-4">
+                <div className="text-xs font-bold text-cyan-300">
+                  قياسات المتصفح الحقيقي (Full-Site Render Metrics)
+                </div>
+                <div className="mt-2.5 grid grid-cols-2 gap-2.5 text-xs sm:grid-cols-3">
+                  <div className="rounded-lg bg-black/30 p-2.5">
+                    <div className="text-[11px] text-slate-400">SSR (TTFB)</div>
+                    <div className="mt-0.5 font-mono font-bold text-white">
+                      {bm.ttfbMs != null ? `${bm.ttfbMs} ms` : "—"}
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-black/30 p-2.5">
+                    <div className="text-[11px] text-slate-400">DOM Interactive</div>
+                    <div className="mt-0.5 font-mono font-bold text-white">
+                      {bm.domInteractiveMs != null ? `${bm.domInteractiveMs} ms` : "—"}
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-black/30 p-2.5">
+                    <div className="text-[11px] text-slate-400">window.load</div>
+                    <div className="mt-0.5 font-mono font-bold text-sky-300">
+                      {bm.loadEventMs != null ? `${bm.loadEventMs} ms` : "—"}
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-black/30 p-2.5">
+                    <div className="text-[11px] text-slate-400">الموارد المحمّلة</div>
+                    <div className="mt-0.5 font-mono font-bold text-emerald-300">
+                      {bm.resourcesCount ?? 0} ({bm.scriptsCount ?? 0} JS)
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-black/30 p-2.5">
+                    <div className="text-[11px] text-slate-400">الصور المحمّلة</div>
+                    <div className="mt-0.5 font-mono font-bold text-amber-300">
+                      {bm.imagesLoaded ?? 0} / {bm.imagesTotal ?? 0}
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-black/30 p-2.5">
+                    <div className="text-[11px] text-slate-400">حجم التحميل</div>
+                    <div className="mt-0.5 font-mono font-bold text-white">
+                      {bm.transferKb != null ? `${bm.transferKb} KB` : "—"}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
         {/* Product Context */}
         {participant.product && (
           <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950/60 p-4">

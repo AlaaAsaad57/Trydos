@@ -12,6 +12,7 @@ export async function POST(request: NextRequest) {
     const action = String(body?.action || "");
 
     if (action === "start") {
+      const testMode = body?.testMode === "api" ? "api" : "full";
       const productMode = body?.productMode === "specific" ? "specific" : "auto";
       const specificProductSlug = extractProductSlug(
         String(body?.specificProductSlug || ""),
@@ -20,6 +21,7 @@ export async function POST(request: NextRequest) {
       const startedBy = String(body?.startedBy || "المدير");
 
       const result = await startRoomRun({
+        testMode,
         productMode,
         specificProductSlug,
         countdownSeconds,

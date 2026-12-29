@@ -15,17 +15,24 @@ import {
   type ResolvedAddToCartSelection,
 } from "./variantPicker";
 import {
+  navigateIframe,
+  parkIframe,
+  type BrowserNavigationResult,
+} from "./browserFrame";
+import {
   type ErrorCategory,
   type ProductMode,
   type SelectedProductSummary,
   type StepId,
   type StepResult,
+  type TestMode,
   VARIANT_KIND_LABELS,
 } from "./types";
 
 const FIXED_TEST_OTP = "999999";
 const SUPPORTED_COUNTRIES = new Set(["sy", "lb", "tr", "iq"]);
 const STEP_TIMEOUT_MS = 25_000;
+const FULL_PAGE_TIMEOUT_MS = 35_000;
 // Match services/auth.ts (login verifies core + chat/stories/comments in parallel)
 const LOGIN_VERIFY_TIMEOUT_MS = 35_000;
 
@@ -36,8 +43,11 @@ export interface RunJourneyParams {
   locale: string;
   runId: string;
   runStartEpochMs: number;
+  testMode?: TestMode;
   productMode: ProductMode;
   specificProductSlug: string;
+  iframe?: HTMLIFrameElement | null;
+  onBrowserStage?: (stage: { url: string | null; label: string }) => void;
   onStepUpdate: (update: {
     stepId: StepId;
     result: StepResult;
@@ -199,6 +209,93 @@ function classifyHttpError(httpStatus: number, message = ""): ErrorCategory {
   }
   if (httpStatus === 400 || httpStatus === 422) return "VALIDATION_ERROR";
   return "UNKNOWN";
+}
+
+function classifyBrowserError(res: BrowserNavigationResult): ErrorCategory {
+  if (res.errorType === "PRODUCT_NOT_FOUND") return "PRODUCT_NOT_FOUND";
+  if (res.errorType === "TIMEOUT" || res.errorType === "READY_TIMEOUT") {
+    return "NETWORK_OR_TIMEOUT";
+  }
+  if (res.errorType === "ROUTE_ERROR" || res.errorType === "CART_ERROR") {
+    return "SERVER_ERROR";
+  }
+  if (res.errorType === "HTTP_ERROR") {
+    return classifyHttpError(res.httpStatus, res.errorMessage);
+  }
+  if (res.httpStatus >= 400) {
+    return classifyHttpError(res.httpStatus, res.errorMessage);
+  }
+  return "NETWORK_OR_TIMEOUT";
+}
+
+function formatBrowserSummary(
+  label: string,
+  res: BrowserNavigationResult,
+): string {
+  const m = res.metrics;
+  const parts: string[] = [];
+  if (m.ttfbMs !== null) parts.push(`SSR ${m.ttfbMs}ms`);
+  parts.push(`كامل ${m.totalMs}ms`);
+  if (m.resourcesCount > 0) parts.push(`${m.resourcesCount} مورد`);
+  if (m.imagesTotal > 0) parts.push(`${m.imagesLoaded}/${m.imagesTotal} صورة`);
+  if (m.transferKb > 0) parts.push(`${m.transferKb}KB`);
+  return `${label} (${parts.join(" • ")})`;
+}
+
+function checkHomeReady(doc: Document): { ready: boolean } {
+  const hasShell = Boolean(
+    doc.querySelector(".home-navbar") ||
+      doc.querySelector('[data-pw="NavLogo"]') ||
+      doc.querySelector("main") ||
+      doc.querySelector("header"),
+  );
+  const textLen = (doc.body?.innerText ?? doc.body?.textContent ?? "").trim().length;
+  return { ready: hasShell && textLen > 20 };
+}
+
+function checkProductReady(doc: Document): { ready: boolean } {
+  const hasProductDom = Boolean(
+    doc.querySelector(".product-details-container") ||
+      doc.querySelector('[data-pw="productName_productPage"]') ||
+      doc.querySelector(".product-details-body"),
+  );
+  const textLen = (doc.body?.innerText ?? doc.body?.textContent ?? "").trim().length;
+  return { ready: hasProductDom && textLen > 20 };
+}
+
+function checkCartReady(doc: Document): {
+  ready: boolean;
+  failed?: boolean;
+  errorType?: BrowserNavigationResult["errorType"];
+  errorMessage?: string;
+  extra?: Record<string, unknown>;
+} {
+  if (doc.querySelector("#cartErrorGradient")) {
+    return {
+      ready: false,
+      failed: true,
+      errorType: "CART_ERROR",
+      errorMessage: "ظهرت شاشة خطأ السلة (CartErrorComponent) داخل المتصفح",
+    };
+  }
+  const container = doc.querySelector('[data-pw="cartPage-container"]');
+  if (!container) {
+    return { ready: false };
+  }
+  const itemNodes = container.querySelectorAll('[data-pw="one-product"]');
+  const emptyIcon = container.querySelector('[data-name="Group 3178"]');
+  const lengthEl = container.querySelector('[data-pw="length-ofItems"]');
+  if (itemNodes.length > 0 || emptyIcon) {
+    return {
+      ready: true,
+      extra: {
+        renderedCartItemsCount: itemNodes.length,
+        renderedEmptyCart: Boolean(emptyIcon),
+        renderedHeaderCount: (lengthEl?.textContent || "").trim() || null,
+      },
+    };
+  }
+  return { ready: false };
 }
 
 function extractBackendMessage(data: any, rawText: string): string {
@@ -640,6 +737,8 @@ export async function runLoadTestJourney(params: RunJourneyParams): Promise<{
   product: SelectedProductSummary | null;
 }> {
   const { locale, country, language } = normalizeLocale(params.locale);
+  const useFullBrowser =
+    (params.testMode ?? "full") === "full" && Boolean(params.iframe);
 
   // Align client locale cookies (`local`, `country`, `lang`, `language`) so
   // `sendOtpAction`, `otpIdentity`, `authRefresh`, and `proxy.ts` all see the
@@ -653,6 +752,16 @@ export async function runLoadTestJourney(params: RunJourneyParams): Promise<{
     });
   } catch {
     // Non-fatal in non-browser contexts
+  }
+
+  // Park iframe before pre-flight auth check/logout so no stale page timers
+  // interfere with cookie state.
+  if (useFullBrowser && params.iframe) {
+    params.onBrowserStage?.({
+      url: null,
+      label: "تهيئة الجلسة والمتصفح...",
+    });
+    await parkIframe(params.iframe, 80);
   }
 
   // Pre-flight clean guest check (NOT counted in Step 1 timing):
@@ -696,128 +805,182 @@ export async function runLoadTestJourney(params: RunJourneyParams): Promise<{
 
   const nowOffset = () => Math.max(0, Date.now() - params.runStartEpochMs);
 
-  // =========================================================================
-  // STEP 1: زيارة الصفحة الرئيسية
-  // =========================================================================
-  {
-    const startedAt = Date.now();
-    const offsetFromStartMs = nowOffset();
-    await emitStep("home", {
-      stepId: "home",
-      status: "running",
-      startedAt,
-      offsetFromStartMs,
-    });
+  try {
+    // =========================================================================
+    // STEP 1: زيارة الصفحة الرئيسية
+    // =========================================================================
+    {
+      const startedAt = Date.now();
+      const offsetFromStartMs = nowOffset();
+      await emitStep("home", {
+        stepId: "home",
+        status: "running",
+        startedAt,
+        offsetFromStartMs,
+      });
 
-    const t0 = performance.now();
-    const [pageRes, boutiquesRes] = await Promise.all([
-      timedFetch(`/${locale}`, { method: "GET" }),
-      timedFetch(`/api/home/boutiques?limit=10`, {
-        method: "GET",
-        headers: { country, language, lang: language },
-      }),
-    ]);
-    const durationMs = Math.round(performance.now() - t0);
-    const ok = pageRes.ok && boutiquesRes.ok;
-    if (!ok) allStepsPassed = false;
-
-    const failedCall = !pageRes.ok ? pageRes : boutiquesRes;
-    const errMsg = !ok
-      ? `${!pageRes.ok ? `صفحة /${locale}` : "/api/home/boutiques"} فشل (HTTP ${failedCall.httpStatus}): ${
-          failedCall.networkError ||
-          extractBackendMessage(failedCall.data, failedCall.rawText)
-        }`
-      : undefined;
-
-    await emitStep("home", {
-      stepId: "home",
-      status: ok ? "success" : "failed",
-      startedAt,
-      finishedAt: Date.now(),
-      durationMs,
-      offsetFromStartMs,
-      httpStatus: failedCall.httpStatus,
-      requestId: pageRes.requestId || boutiquesRes.requestId,
-      summary: ok
-        ? `الرئيسية (${pageRes.durationMs}ms) + البوتيكات (${boutiquesRes.durationMs}ms)`
-        : undefined,
-      errorCategory: ok
-        ? undefined
-        : classifyHttpError(failedCall.httpStatus, errMsg),
-      errorMessage: errMsg,
-      diagnostics: {
-        homePage: {
+      if (useFullBrowser && params.iframe) {
+        params.onBrowserStage?.({
           url: `/${locale}`,
-          httpStatus: pageRes.httpStatus,
-          durationMs: pageRes.durationMs,
-          requestId: pageRes.requestId,
-        },
-        boutiquesApi: {
-          url: "/api/home/boutiques?limit=10",
-          httpStatus: boutiquesRes.httpStatus,
-          durationMs: boutiquesRes.durationMs,
-          requestId: boutiquesRes.requestId,
-          count: boutiquesRes.data?.data?.boutiques?.length ?? null,
-        },
-      },
-    });
-  }
+          label: "1. زيارة الصفحة الرئيسية (متصفح كامل)",
+        });
+        const navRes = await navigateIframe({
+          iframe: params.iframe,
+          path: `/${locale}`,
+          timeoutMs: FULL_PAGE_TIMEOUT_MS,
+          waitForReady: checkHomeReady,
+          readyTimeoutMs: 10_000,
+        });
+        if (!navRes.ok) allStepsPassed = false;
 
-  // =========================================================================
-  // STEP 2: تسجيل الدخول الأول (OTP 999999)
-  // =========================================================================
-  {
-    const startedAt = Date.now();
-    const offsetFromStartMs = nowOffset();
-    await emitStep("login1", {
-      stepId: "login1",
-      status: "running",
-      startedAt,
-      offsetFromStartMs,
-    });
+        await emitStep("home", {
+          stepId: "home",
+          status: navRes.ok ? "success" : "failed",
+          startedAt,
+          finishedAt: Date.now(),
+          durationMs: navRes.durationMs,
+          offsetFromStartMs,
+          httpStatus: navRes.httpStatus,
+          summary: navRes.ok
+            ? formatBrowserSummary("الرئيسية كاملة", navRes)
+            : undefined,
+          errorCategory: navRes.ok ? undefined : classifyBrowserError(navRes),
+          errorMessage: navRes.ok ? undefined : navRes.errorMessage,
+          diagnostics: {
+            mode: "full_browser_iframe",
+            errorType: navRes.errorType ?? null,
+            browserMetrics: navRes.metrics,
+          },
+        });
+      } else {
+        const t0 = performance.now();
+        const [pageRes, boutiquesRes] = await Promise.all([
+          timedFetch(`/${locale}`, { method: "GET" }),
+          timedFetch(`/api/home/boutiques?limit=10`, {
+            method: "GET",
+            headers: { country, language, lang: language },
+          }),
+        ]);
+        const durationMs = Math.round(performance.now() - t0);
+        const ok = pageRes.ok && boutiquesRes.ok;
+        if (!ok) allStepsPassed = false;
 
-    const t0 = performance.now();
-    const loginRes = await performOtpLogin({
-      phone: params.phone,
-      locale,
-      country,
-      language,
-      forceFreshGuest: false,
-    });
-    const durationMs = Math.round(performance.now() - t0);
+        const failedCall = !pageRes.ok ? pageRes : boutiquesRes;
+        const errMsg = !ok
+          ? `${!pageRes.ok ? `صفحة /${locale}` : "/api/home/boutiques"} فشل (HTTP ${failedCall.httpStatus}): ${
+              failedCall.networkError ||
+              extractBackendMessage(failedCall.data, failedCall.rawText)
+            }`
+          : undefined;
 
-    if (!loginRes.ok) allStepsPassed = false;
+        await emitStep("home", {
+          stepId: "home",
+          status: ok ? "success" : "failed",
+          startedAt,
+          finishedAt: Date.now(),
+          durationMs,
+          offsetFromStartMs,
+          httpStatus: failedCall.httpStatus,
+          requestId: pageRes.requestId || boutiquesRes.requestId,
+          summary: ok
+            ? `الرئيسية (${pageRes.durationMs}ms) + البوتيكات (${boutiquesRes.durationMs}ms)`
+            : undefined,
+          errorCategory: ok
+            ? undefined
+            : classifyHttpError(failedCall.httpStatus, errMsg),
+          errorMessage: errMsg,
+          diagnostics: {
+            mode: "api_ssr_fetch",
+            homePage: {
+              url: `/${locale}`,
+              httpStatus: pageRes.httpStatus,
+              durationMs: pageRes.durationMs,
+              requestId: pageRes.requestId,
+            },
+            boutiquesApi: {
+              url: "/api/home/boutiques?limit=10",
+              httpStatus: boutiquesRes.httpStatus,
+              durationMs: boutiquesRes.durationMs,
+              requestId: boutiquesRes.requestId,
+              count: boutiquesRes.data?.data?.boutiques?.length ?? null,
+            },
+          },
+        });
+      }
+    }
 
-    await emitStep("login1", {
-      stepId: "login1",
-      status: loginRes.ok ? "success" : "failed",
-      startedAt,
-      finishedAt: Date.now(),
-      durationMs,
-      offsetFromStartMs,
-      httpStatus: loginRes.httpStatus,
-      requestId: loginRes.requestId,
-      summary: loginRes.ok
-        ? `OTP (${loginRes.sendOtpMs}ms) + تحقق (${loginRes.verifyOtpMs}ms)`
-        : undefined,
-      errorCategory: loginRes.errorCategory,
-      errorMessage: loginRes.errorMessage,
-      diagnostics: loginRes.diagnostics,
-    });
-  }
+    // =========================================================================
+    // STEP 2: تسجيل الدخول الأول (OTP 999999)
+    // =========================================================================
+    {
+      const startedAt = Date.now();
+      const offsetFromStartMs = nowOffset();
+      await emitStep("login1", {
+        stepId: "login1",
+        status: "running",
+        startedAt,
+        offsetFromStartMs,
+      });
 
-  // =========================================================================
-  // STEP 3: إضافة منتج للسلة (مع معالجة الحالات الـ 4 وتشخيص مفصل للفشل)
-  // =========================================================================
-  {
-    const startedAt = Date.now();
-    const offsetFromStartMs = nowOffset();
-    await emitStep("add_to_cart", {
-      stepId: "add_to_cart",
-      status: "running",
-      startedAt,
-      offsetFromStartMs,
-    });
+      // Park iframe before mutating auth cookies so Step 1's Init/CartProvider
+      // timers cannot race with OTP login or fire 401 -> /api/auth/expire.
+      if (useFullBrowser && params.iframe) {
+        params.onBrowserStage?.({
+          url: null,
+          label: "2. تسجيل الدخول عبر OTP 999999...",
+        });
+        await parkIframe(params.iframe, 120);
+      }
+
+      const t0 = performance.now();
+      const loginRes = await performOtpLogin({
+        phone: params.phone,
+        locale,
+        country,
+        language,
+        forceFreshGuest: false,
+      });
+      const durationMs = Math.round(performance.now() - t0);
+
+      if (!loginRes.ok) allStepsPassed = false;
+
+      await emitStep("login1", {
+        stepId: "login1",
+        status: loginRes.ok ? "success" : "failed",
+        startedAt,
+        finishedAt: Date.now(),
+        durationMs,
+        offsetFromStartMs,
+        httpStatus: loginRes.httpStatus,
+        requestId: loginRes.requestId,
+        summary: loginRes.ok
+          ? `OTP (${loginRes.sendOtpMs}ms) + تحقق (${loginRes.verifyOtpMs}ms)`
+          : undefined,
+        errorCategory: loginRes.errorCategory,
+        errorMessage: loginRes.errorMessage,
+        diagnostics: loginRes.diagnostics,
+      });
+    }
+
+    // =========================================================================
+    // STEP 3: إضافة منتج للسلة (مع معالجة الحالات الـ 4 وتشخيص مفصل للفشل)
+    // =========================================================================
+    {
+      const startedAt = Date.now();
+      const offsetFromStartMs = nowOffset();
+      await emitStep("add_to_cart", {
+        stepId: "add_to_cart",
+        status: "running",
+        startedAt,
+        offsetFromStartMs,
+      });
+
+      if (useFullBrowser) {
+        params.onBrowserStage?.({
+          url: null,
+          label: "3. اختيار منتج وإضافته للسلة...",
+        });
+      }
 
     const t0 = performance.now();
     let resolved: ResolvedAddToCartSelection | null = null;
@@ -1045,36 +1208,72 @@ export async function runLoadTestJourney(params: RunJourneyParams): Promise<{
       const productPath = `/${locale}/products/${encodeURIComponent(
         selectedProduct.slug,
       )}`;
-      const res = await timedFetch(productPath, { method: "GET" });
-      if (!res.ok) allStepsPassed = false;
-
-      await emitStep("product_page", {
-        stepId: "product_page",
-        status: res.ok ? "success" : "failed",
-        startedAt,
-        finishedAt: Date.now(),
-        durationMs: res.durationMs,
-        offsetFromStartMs,
-        httpStatus: res.httpStatus,
-        requestId: res.requestId,
-        summary: res.ok
-          ? `صفحة المنتج (${res.durationMs}ms)`
-          : undefined,
-        errorCategory: res.ok
-          ? undefined
-          : classifyHttpError(res.httpStatus, res.networkError || res.rawText),
-        errorMessage: res.ok
-          ? undefined
-          : `فشل فتح ${productPath} (HTTP ${res.httpStatus}): ${
-              res.networkError || truncateText(res.rawText, 180)
-            }`,
-        diagnostics: {
+      if (useFullBrowser && params.iframe) {
+        params.onBrowserStage?.({
           url: productPath,
-          httpStatus: res.httpStatus,
+          label: "4. فتح صفحة المنتج (متصفح كامل)",
+        });
+        const navRes = await navigateIframe({
+          iframe: params.iframe,
+          path: productPath,
+          timeoutMs: FULL_PAGE_TIMEOUT_MS,
+          waitForReady: checkProductReady,
+          readyTimeoutMs: 10_000,
+        });
+        if (!navRes.ok) allStepsPassed = false;
+
+        await emitStep("product_page", {
+          stepId: "product_page",
+          status: navRes.ok ? "success" : "failed",
+          startedAt,
+          finishedAt: Date.now(),
+          durationMs: navRes.durationMs,
+          offsetFromStartMs,
+          httpStatus: navRes.httpStatus,
+          summary: navRes.ok
+            ? formatBrowserSummary("صفحة المنتج كاملة", navRes)
+            : undefined,
+          errorCategory: navRes.ok ? undefined : classifyBrowserError(navRes),
+          errorMessage: navRes.ok ? undefined : navRes.errorMessage,
+          diagnostics: {
+            mode: "full_browser_iframe",
+            errorType: navRes.errorType ?? null,
+            browserMetrics: navRes.metrics,
+          },
+        });
+      } else {
+        const res = await timedFetch(productPath, { method: "GET" });
+        if (!res.ok) allStepsPassed = false;
+
+        await emitStep("product_page", {
+          stepId: "product_page",
+          status: res.ok ? "success" : "failed",
+          startedAt,
+          finishedAt: Date.now(),
           durationMs: res.durationMs,
+          offsetFromStartMs,
+          httpStatus: res.httpStatus,
           requestId: res.requestId,
-        },
-      });
+          summary: res.ok
+            ? `صفحة المنتج (${res.durationMs}ms)`
+            : undefined,
+          errorCategory: res.ok
+            ? undefined
+            : classifyHttpError(res.httpStatus, res.networkError || res.rawText),
+          errorMessage: res.ok
+            ? undefined
+            : `فشل فتح ${productPath} (HTTP ${res.httpStatus}): ${
+                res.networkError || truncateText(res.rawText, 180)
+              }`,
+          diagnostics: {
+            mode: "api_ssr_fetch",
+            url: productPath,
+            httpStatus: res.httpStatus,
+            durationMs: res.durationMs,
+            requestId: res.requestId,
+          },
+        });
+      }
     }
   }
 
@@ -1091,34 +1290,70 @@ export async function runLoadTestJourney(params: RunJourneyParams): Promise<{
       offsetFromStartMs,
     });
 
-    const res = await timedFetch(`/${locale}`, { method: "GET" });
-    if (!res.ok) allStepsPassed = false;
-
-    await emitStep("home_return", {
-      stepId: "home_return",
-      status: res.ok ? "success" : "failed",
-      startedAt,
-      finishedAt: Date.now(),
-      durationMs: res.durationMs,
-      offsetFromStartMs,
-      httpStatus: res.httpStatus,
-      requestId: res.requestId,
-      summary: res.ok ? `رجوع للرئيسية (${res.durationMs}ms)` : undefined,
-      errorCategory: res.ok
-        ? undefined
-        : classifyHttpError(res.httpStatus, res.networkError || res.rawText),
-      errorMessage: res.ok
-        ? undefined
-        : `فشل الرجوع إلى /${locale} (HTTP ${res.httpStatus}): ${
-            res.networkError || truncateText(res.rawText, 180)
-          }`,
-      diagnostics: {
+    if (useFullBrowser && params.iframe) {
+      params.onBrowserStage?.({
         url: `/${locale}`,
-        httpStatus: res.httpStatus,
+        label: "5. رجوع للصفحة الرئيسية (متصفح كامل)",
+      });
+      const navRes = await navigateIframe({
+        iframe: params.iframe,
+        path: `/${locale}`,
+        timeoutMs: FULL_PAGE_TIMEOUT_MS,
+        waitForReady: checkHomeReady,
+        readyTimeoutMs: 10_000,
+      });
+      if (!navRes.ok) allStepsPassed = false;
+
+      await emitStep("home_return", {
+        stepId: "home_return",
+        status: navRes.ok ? "success" : "failed",
+        startedAt,
+        finishedAt: Date.now(),
+        durationMs: navRes.durationMs,
+        offsetFromStartMs,
+        httpStatus: navRes.httpStatus,
+        summary: navRes.ok
+          ? formatBrowserSummary("رجوع للرئيسية كاملة", navRes)
+          : undefined,
+        errorCategory: navRes.ok ? undefined : classifyBrowserError(navRes),
+        errorMessage: navRes.ok ? undefined : navRes.errorMessage,
+        diagnostics: {
+          mode: "full_browser_iframe",
+          errorType: navRes.errorType ?? null,
+          browserMetrics: navRes.metrics,
+        },
+      });
+    } else {
+      const res = await timedFetch(`/${locale}`, { method: "GET" });
+      if (!res.ok) allStepsPassed = false;
+
+      await emitStep("home_return", {
+        stepId: "home_return",
+        status: res.ok ? "success" : "failed",
+        startedAt,
+        finishedAt: Date.now(),
         durationMs: res.durationMs,
+        offsetFromStartMs,
+        httpStatus: res.httpStatus,
         requestId: res.requestId,
-      },
-    });
+        summary: res.ok ? `رجوع للرئيسية (${res.durationMs}ms)` : undefined,
+        errorCategory: res.ok
+          ? undefined
+          : classifyHttpError(res.httpStatus, res.networkError || res.rawText),
+        errorMessage: res.ok
+          ? undefined
+          : `فشل الرجوع إلى /${locale} (HTTP ${res.httpStatus}): ${
+              res.networkError || truncateText(res.rawText, 180)
+            }`,
+        diagnostics: {
+          mode: "api_ssr_fetch",
+          url: `/${locale}`,
+          httpStatus: res.httpStatus,
+          durationMs: res.durationMs,
+          requestId: res.requestId,
+        },
+      });
+    }
   }
 
   // =========================================================================
@@ -1133,6 +1368,16 @@ export async function runLoadTestJourney(params: RunJourneyParams): Promise<{
       startedAt,
       offsetFromStartMs,
     });
+
+    // Tear down authenticated iframe before logout so its background timers
+    // cannot get 401 and call /api/auth/expire over the new session.
+    if (useFullBrowser && params.iframe) {
+      params.onBrowserStage?.({
+        url: null,
+        label: "6. تسجيل خروج ثم إعادة دخول (OTP 999999)...",
+      });
+      await parkIframe(params.iframe, 120);
+    }
 
     const t0 = performance.now();
     const logoutRes = await timedFetch("/api/auth/logout", {
@@ -1223,114 +1468,175 @@ export async function runLoadTestJourney(params: RunJourneyParams): Promise<{
       offsetFromStartMs,
     });
 
-    const cartRes = await proxyMarketCall({
-      method: "GET",
-      targetUrl: "/cart/cart_shipping",
-      country,
-      language,
-    });
+    const stepT0 = performance.now();
+    let cartUiNav: BrowserNavigationResult | null = null;
 
-    if (!cartRes.ok) {
-      allStepsPassed = false;
-      const errMsg = `فشل فتح السلة (HTTP ${cartRes.httpStatus}): ${
-        cartRes.networkError ||
-        extractBackendMessage(cartRes.data, cartRes.rawText)
-      }`;
-      await emitStep("open_cart", {
-        stepId: "open_cart",
-        status: "failed",
-        startedAt,
-        finishedAt: Date.now(),
-        durationMs: cartRes.durationMs,
-        offsetFromStartMs,
-        httpStatus: cartRes.httpStatus,
-        requestId: cartRes.requestId,
-        errorCategory: classifyHttpError(cartRes.httpStatus, errMsg),
-        errorMessage: errMsg,
-        diagnostics: {
-          httpStatus: cartRes.httpStatus,
-          requestId: cartRes.requestId,
-          backendResponse: cartRes.data ?? cartRes.rawText,
-        },
+    if (useFullBrowser && params.iframe) {
+      const cartPath = `/${locale}?cart=true`;
+      params.onBrowserStage?.({
+        url: cartPath,
+        label: "7. فتح واجهة السلة في المتصفح والتحقق...",
       });
-    } else {
-      const cartItems: any[] =
-        cartRes.data?.data?.cart ??
-        cartRes.data?.cart ??
-        (Array.isArray(cartRes.data?.data) ? cartRes.data.data : []);
+      cartUiNav = await navigateIframe({
+        iframe: params.iframe,
+        path: cartPath,
+        timeoutMs: FULL_PAGE_TIMEOUT_MS,
+        waitForReady: checkCartReady,
+        readyTimeoutMs: 12_000,
+      });
 
-      const matchedCartRow =
-        selectedProduct &&
-        ((cartItemIdToDelete != null
-          ? cartItems.find(
-              (item) => String(item?.id) === String(cartItemIdToDelete),
-            )
-          : undefined) ??
-          cartItems.find((item) => {
-            const sameProduct =
-              String(item?.product_id ?? item?.id) ===
-              String(selectedProduct!.id);
-            if (!sameProduct) return false;
-            if (selectedProduct!.variationId == null) return true;
-            return (
-              String(
-                item?.product_variation_id ?? item?.variation_id ?? "",
-              ) === String(selectedProduct!.variationId)
-            );
-          }));
-      const foundAddedItem = Boolean(matchedCartRow);
-      if (matchedCartRow?.id != null) {
-        cartItemIdToDelete = matchedCartRow.id;
-      }
-
-      if (addToCartSucceeded && !foundAddedItem) {
+      if (!cartUiNav.ok) {
         allStepsPassed = false;
         await emitStep("open_cart", {
           stepId: "open_cart",
           status: "failed",
           startedAt,
           finishedAt: Date.now(),
-          durationMs: cartRes.durationMs,
+          durationMs: Math.round(performance.now() - stepT0),
+          offsetFromStartMs,
+          httpStatus: cartUiNav.httpStatus,
+          errorCategory: classifyBrowserError(cartUiNav),
+          errorMessage: cartUiNav.errorMessage,
+          diagnostics: {
+            mode: "full_browser_iframe",
+            errorType: cartUiNav.errorType ?? null,
+            browserMetrics: cartUiNav.metrics,
+            uiState: cartUiNav.extra ?? null,
+          },
+        });
+      }
+    }
+
+    if (!cartUiNav || cartUiNav.ok) {
+      const cartRes = await proxyMarketCall({
+        method: "GET",
+        targetUrl: "/cart/cart_shipping",
+        country,
+        language,
+      });
+      const totalStepMs = Math.round(performance.now() - stepT0);
+
+      if (!cartRes.ok) {
+        allStepsPassed = false;
+        const errMsg = `فشل فتح السلة (HTTP ${cartRes.httpStatus}): ${
+          cartRes.networkError ||
+          extractBackendMessage(cartRes.data, cartRes.rawText)
+        }`;
+        await emitStep("open_cart", {
+          stepId: "open_cart",
+          status: "failed",
+          startedAt,
+          finishedAt: Date.now(),
+          durationMs: totalStepMs,
           offsetFromStartMs,
           httpStatus: cartRes.httpStatus,
           requestId: cartRes.requestId,
-          errorCategory: "CART_VERIFICATION_FAILED",
-          errorMessage: `السلة فتحت (${cartItems.length} عناصر) لكن المنتج المضاف (ID: ${selectedProduct?.id}) غير موجود بعد إعادة الدخول!`,
+          errorCategory: classifyHttpError(cartRes.httpStatus, errMsg),
+          errorMessage: errMsg,
           diagnostics: {
-            expectedProductId: selectedProduct?.id,
-            expectedVariationId: selectedProduct?.variationId,
-            cartItemCount: cartItems.length,
-            cartItemsPreview: cartItems.slice(0, 10).map((i) => ({
-              id: i?.id,
-              product_id: i?.product_id,
-              product_variation_id: i?.product_variation_id,
-              quantity: i?.quantity,
-              name: i?.name,
-            })),
+            mode: useFullBrowser ? "full_browser_iframe" : "api_ssr_fetch",
+            httpStatus: cartRes.httpStatus,
             requestId: cartRes.requestId,
+            browserMetrics: cartUiNav?.metrics ?? null,
+            uiState: cartUiNav?.extra ?? null,
+            backendResponse: cartRes.data ?? cartRes.rawText,
           },
         });
       } else {
-        await emitStep("open_cart", {
-          stepId: "open_cart",
-          status: "success",
-          startedAt,
-          finishedAt: Date.now(),
-          durationMs: cartRes.durationMs,
-          offsetFromStartMs,
-          httpStatus: cartRes.httpStatus,
-          requestId: cartRes.requestId,
-          summary: addToCartSucceeded
-            ? `السلة فتحت (${cartItems.length} عنصر) والمنتج مؤكد ✓`
-            : `السلة فتحت (${cartItems.length} عنصر) — الإضافة كانت مرفوضة مسبقاً`,
-          diagnostics: {
-            cartItemCount: cartItems.length,
-            verifiedAddedProduct: foundAddedItem,
-            matchedCartItemId: matchedCartRow?.id ?? null,
-            addToCartSucceeded,
+        const cartItems: any[] =
+          cartRes.data?.data?.cart ??
+          cartRes.data?.cart ??
+          (Array.isArray(cartRes.data?.data) ? cartRes.data.data : []);
+
+        const matchedCartRow =
+          selectedProduct &&
+          ((cartItemIdToDelete != null
+            ? cartItems.find(
+                (item) => String(item?.id) === String(cartItemIdToDelete),
+              )
+            : undefined) ??
+            cartItems.find((item) => {
+              const sameProduct =
+                String(item?.product_id ?? item?.id) ===
+                String(selectedProduct!.id);
+              if (!sameProduct) return false;
+              if (selectedProduct!.variationId == null) return true;
+              return (
+                String(
+                  item?.product_variation_id ?? item?.variation_id ?? "",
+                ) === String(selectedProduct!.variationId)
+              );
+            }));
+        const foundAddedItem = Boolean(matchedCartRow);
+        if (matchedCartRow?.id != null) {
+          cartItemIdToDelete = matchedCartRow.id;
+        }
+
+        const renderedCount =
+          typeof cartUiNav?.extra?.renderedCartItemsCount === "number"
+            ? cartUiNav.extra.renderedCartItemsCount
+            : null;
+
+        if (addToCartSucceeded && !foundAddedItem) {
+          allStepsPassed = false;
+          await emitStep("open_cart", {
+            stepId: "open_cart",
+            status: "failed",
+            startedAt,
+            finishedAt: Date.now(),
+            durationMs: totalStepMs,
+            offsetFromStartMs,
+            httpStatus: cartRes.httpStatus,
             requestId: cartRes.requestId,
-          },
-        });
+            errorCategory: "CART_VERIFICATION_FAILED",
+            errorMessage: `السلة فتحت (${cartItems.length} عناصر) لكن المنتج المضاف (ID: ${selectedProduct?.id}) غير موجود بعد إعادة الدخول!`,
+            diagnostics: {
+              mode: useFullBrowser ? "full_browser_iframe" : "api_ssr_fetch",
+              expectedProductId: selectedProduct?.id,
+              expectedVariationId: selectedProduct?.variationId,
+              cartItemCount: cartItems.length,
+              renderedCartItemsCount: renderedCount,
+              browserMetrics: cartUiNav?.metrics ?? null,
+              cartItemsPreview: cartItems.slice(0, 10).map((i) => ({
+                id: i?.id,
+                product_id: i?.product_id,
+                product_variation_id: i?.product_variation_id,
+                quantity: i?.quantity,
+                name: i?.name,
+              })),
+              requestId: cartRes.requestId,
+            },
+          });
+        } else {
+          const uiSuffix = cartUiNav
+            ? ` • واجهة السلة (${cartUiNav.durationMs}ms • ${renderedCount ?? cartItems.length} عنصر معروض)`
+            : "";
+          await emitStep("open_cart", {
+            stepId: "open_cart",
+            status: "success",
+            startedAt,
+            finishedAt: Date.now(),
+            durationMs: totalStepMs,
+            offsetFromStartMs,
+            httpStatus: cartRes.httpStatus,
+            requestId: cartRes.requestId,
+            summary: addToCartSucceeded
+              ? `السلة فتحت (${cartItems.length} عنصر) والمنتج مؤكد ✓${uiSuffix}`
+              : `السلة فتحت (${cartItems.length} عنصر) — الإضافة كانت مرفوضة مسبقاً${uiSuffix}`,
+            diagnostics: {
+              mode: useFullBrowser ? "full_browser_iframe" : "api_ssr_fetch",
+              cartItemCount: cartItems.length,
+              renderedCartItemsCount: renderedCount,
+              verifiedAddedProduct: foundAddedItem,
+              matchedCartItemId: matchedCartRow?.id ?? null,
+              addToCartSucceeded,
+              apiVerifyMs: cartRes.durationMs,
+              browserMetrics: cartUiNav?.metrics ?? null,
+              uiState: cartUiNav?.extra ?? null,
+              requestId: cartRes.requestId,
+            },
+          });
+        }
       }
     }
   }
@@ -1347,6 +1653,14 @@ export async function runLoadTestJourney(params: RunJourneyParams): Promise<{
       startedAt,
       offsetFromStartMs,
     });
+
+    if (useFullBrowser && params.iframe) {
+      params.onBrowserStage?.({
+        url: null,
+        label: "8. حذف المنتج من السلة وتنظيف الجلسة...",
+      });
+      await parkIframe(params.iframe, 80);
+    }
 
     if (!addToCartSucceeded || cartItemIdToDelete == null) {
       await emitStep("remove_from_cart", {
@@ -1446,4 +1760,13 @@ export async function runLoadTestJourney(params: RunJourneyParams): Promise<{
     totalDurationMs: Math.round(performance.now() - journeyStart),
     product: selectedProduct,
   };
+  } finally {
+    if (useFullBrowser && params.iframe) {
+      await parkIframe(params.iframe, 0);
+    }
+    params.onBrowserStage?.({
+      url: null,
+      label: "اكتملت الرحلة",
+    });
+  }
 }

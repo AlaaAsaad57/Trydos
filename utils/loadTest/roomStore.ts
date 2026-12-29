@@ -9,6 +9,7 @@ import {
   type SelectedProductSummary,
   type StepId,
   type StepResult,
+  type TestMode,
 } from "./types";
 import {
   captureAfterTelemetry,
@@ -81,6 +82,7 @@ function createInitialRoom(): RoomState {
     runId: null,
     startAt: null,
     startedBy: null,
+    testMode: "full",
     productMode: "auto",
     specificProductSlug: "",
     updatedAt: Date.now(),
@@ -194,6 +196,7 @@ async function ensureRoom(): Promise<RoomState> {
           if (parsed.status === "countdown" || parsed.status === "running") {
             parsed.status = "completed";
           }
+          parsed.testMode = parsed.testMode === "api" ? "api" : "full";
           store.room = parsed;
         }
       }
@@ -248,6 +251,7 @@ async function finalizeRunIfAllDone(room: RoomState): Promise<boolean> {
         runId: room.runId,
         startedAt: room.startAt || Date.now(),
         finishedAt: Date.now(),
+        testMode: room.testMode ?? "full",
         productMode: room.productMode,
         specificProductSlug: room.specificProductSlug,
         totalParticipants: inRun.length,
@@ -454,6 +458,7 @@ export async function removeParticipant(
 }
 
 export async function startRoomRun(input: {
+  testMode?: TestMode;
   productMode: ProductMode;
   specificProductSlug?: string;
   countdownSeconds?: number;
@@ -505,6 +510,7 @@ export async function startRoomRun(input: {
   room.runId = runId;
   room.startAt = startAt;
   room.startedBy = input.startedBy || "المدير";
+  room.testMode = input.testMode === "api" ? "api" : "full";
   room.productMode = input.productMode;
   room.specificProductSlug = cleanSlug;
   room.status = "countdown";
