@@ -162,10 +162,12 @@ import OrderDetailsWrapper from "components/setting/orders/OrderDetailsWrapper";
 import {
   OPEN_DELIVERY_CHAT_EVENT,
   REFRESH_ORDER_DETAILS_EVENT,
+  REFRESH_RETURN_DETAILS_EVENT,
 } from "utils/notificationEvents";
 import { buildOrder, buildOrderLine } from "../../../fixtures/order";
 import { routerSpies } from "../../../mocks/nextNavigation";
 import { renderWithProviders, screen, userEvent, waitFor, fireEvent } from "../../../render";
+import { useAppStore } from "store";
 
 const LOCAL = "gb-en";
 
@@ -913,6 +915,454 @@ describe("the delivery chat", () => {
       );
     },
   );
+
+  it("refreshes return details in place when a delivery-worker message arrives while the return is still pending", async () => {
+    orderService.getOrderDetails.mockResolvedValue([
+      buildOrder({
+        id: 1,
+        return_request_id: 50,
+        order_has_return_request: true,
+        edit_return_request: true,
+      } as any),
+    ]);
+    orderService.GetReturnDetailsForOrderGroup.mockResolvedValueOnce({
+      return_requests_data: [
+        returnEntry({ order_id: 1, return_request_id: 50, status: { name: "pending", value: "pending" } }),
+      ],
+    }).mockResolvedValueOnce({
+      return_requests_data: [
+        returnEntry({ order_id: 1, return_request_id: 50, status: { name: "out_for_return", value: "out_for_return" } }),
+      ],
+    });
+    await renderPage();
+    await screen.findByTestId("order-items-list");
+    await userEvent.setup().click(screen.getByText("expand"));
+
+    expect(
+      screen.getByTestId("should-show-chat").textContent,
+      "chat icon should stay hidden while return is pending",
+    ).toBe("false");
+    expect(screen.getByTestId("return-info").dataset.status).toBe("pending");
+    expect(
+      screen.getByText("Cancel Return Request"),
+      "cancel link should be visible while return is pending and editable",
+    ).toBeInTheDocument();
+
+    await act(async () => {
+      window.dispatchEvent(
+        new CustomEvent(REFRESH_RETURN_DETAILS_EVENT, {
+          detail: { order_group_id: "test-order-group", order_id: 1, chat_id: 50 },
+        }),
+      );
+    });
+
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("should-show-chat").textContent,
+        "return status refresh did not reveal the delivery chat button",
+      ).toBe("50"),
+    );
+    expect(screen.getByTestId("return-info").dataset.status).toBe("out_for_return");
+    expect(
+      screen.queryByText("Cancel Return Request"),
+      "stale edit_return_request left Cancel Return Request visible after moving to out_for_return",
+    ).not.toBeInTheDocument();
+    expect(
+      orderService.getOrderDetails,
+      "refreshing return details should not reload the entire order",
+    ).toHaveBeenCalledTimes(1);
+    expect(orderService.GetReturnDetailsForOrderGroup).toHaveBeenCalledTimes(2);
+
+    // Another message once already `out_for_return` should not refetch again.
+    await act(async () => {
+      window.dispatchEvent(
+        new CustomEvent(REFRESH_RETURN_DETAILS_EVENT, {
+          detail: { order_group_id: "test-order-group", order_id: 1, chat_id: 50 },
+        }),
+      );
+    });
+    expect(
+      orderService.GetReturnDetailsForOrderGroup,
+      "an already out_for_return request triggered a redundant refetch",
+    ).toHaveBeenCalledTimes(2);
+  });
+
+  it("ignores return-refresh events for other order groups, non-return packs, cross-table ID collisions, and terminal statuses, and deduplicates in-flight refreshes", async () => {
+    orderService.getOrderDetails.mockResolvedValue([
+      buildOrder({
+        id: 50,
+        order_status: { value: "out_for_delivery", label: "Out for delivery" },
+      } as any),
+      buildOrder({ id: 51, return_request_id: 50 } as any),
+      buildOrder({ id: 52, return_request_id: 60 } as any),
+    ]);
+    let resolveRefresh!: (val: any) => void;
+    orderService.GetReturnDetailsForOrderGroup.mockResolvedValueOnce({
+      return_requests_data: [
+        returnEntry({ order_id: 51, return_request_id: 50, status: { name: "pending", value: "pending" } }),
+        returnEntry({ order_id: 52, return_request_id: 60, status: { name: "returned_to_location", value: "returned_to_location" } }),
+      ],
+    }).mockImplementationOnce(
+      () => new Promise((resolve) => (resolveRefresh = resolve)),
+    );
+    await renderPage({ order_id: 50 });
+    await screen.findByTestId("order-items-list");
+
+    await act(async () => {
+      // Other group
+      window.dispatchEvent(
+        new CustomEvent(REFRESH_RETURN_DETAILS_EVENT, {
+          detail: { order_group_id: "other-group", order_id: 51, chat_id: 50 },
+        }),
+      );
+      // Cross-table ID collision: Pack 50 (out_for_delivery, no return) has
+      // id === Pack 51's return_request_id (50). Must NOT refresh Pack 51.
+      window.dispatchEvent(
+        new CustomEvent(REFRESH_RETURN_DETAILS_EVENT, {
+          detail: { order_group_id: "test-order-group", order_id: 50, chat_id: 50 },
+        }),
+      );
+      // Terminal return status on Pack 52 must NOT refetch
+      window.dispatchEvent(
+        new CustomEvent(REFRESH_RETURN_DETAILS_EVENT, {
+          detail: { order_group_id: "test-order-group", order_id: 52, chat_id: 60 },
+        }),
+      );
+    });
+    expect(
+      orderService.GetReturnDetailsForOrderGroup,
+      "unrelated, colliding, or terminal return events triggered a refetch",
+    ).toHaveBeenCalledTimes(1);
+
+    // Two messages arriving back-to-back for Pack 51's pending return share one in-flight request.
+    await act(async () => {
+      window.dispatchEvent(
+        new CustomEvent(REFRESH_RETURN_DETAILS_EVENT, {
+          detail: { order_group_id: "test-order-group", order_id: 51, chat_id: 50 },
+        }),
+      );
+      window.dispatchEvent(
+        new CustomEvent(REFRESH_RETURN_DETAILS_EVENT, {
+          detail: { order_group_id: "test-order-group", order_id: 51, chat_id: 50 },
+        }),
+      );
+    });
+    expect(
+      orderService.GetReturnDetailsForOrderGroup,
+      "back-to-back messages did not share one in-flight refresh",
+    ).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      resolveRefresh({
+        return_requests_data: [
+          returnEntry({ order_id: 51, return_request_id: 50, status: { name: "out_for_return", value: "out_for_return" } }),
+          returnEntry({ order_id: 52, return_request_id: 60, status: { name: "returned_to_location", value: "returned_to_location" } }),
+        ],
+      });
+    });
+    await userEvent.setup().click(screen.getByText("51"));
+    await waitFor(() =>
+      expect(screen.getByTestId("should-show-chat").textContent).toBe("50"),
+    );
+  });
+
+  it("does not refetch return details for a normal out_for_delivery order with no return request", async () => {
+    orderService.getOrderDetails.mockResolvedValue([outForDelivery()]);
+    await renderPage();
+    await screen.findByTestId("order-items-list");
+
+    await act(async () => {
+      window.dispatchEvent(
+        new CustomEvent(REFRESH_RETURN_DETAILS_EVENT, {
+          detail: { order_group_id: "test-order-group", order_id: 1, chat_id: 1 },
+        }),
+      );
+      window.dispatchEvent(
+        new CustomEvent(REFRESH_RETURN_DETAILS_EVENT, {
+          detail: { order_group_id: "test-order-group" },
+        }),
+      );
+    });
+    expect(
+      orderService.GetReturnDetailsForOrderGroup,
+      "a normal out_for_delivery order with no return request fetched return details",
+    ).not.toHaveBeenCalled();
+  });
+
+  it("refreshes a second pack's pending return when chat_id is omitted and the first pack is already out_for_return", async () => {
+    orderService.getOrderDetails.mockResolvedValue([
+      buildOrder({ id: 1, return_request_id: 50 } as any),
+      buildOrder({ id: 2, return_request_id: 60 } as any),
+    ]);
+    orderService.GetReturnDetailsForOrderGroup.mockResolvedValueOnce({
+      return_requests_data: [
+        returnEntry({ order_id: 1, return_request_id: 50, status: { name: "out_for_return", value: "out_for_return" } }),
+        returnEntry({ order_id: 2, return_request_id: 60, status: { name: "pending", value: "pending" } }),
+      ],
+    }).mockResolvedValueOnce({
+      return_requests_data: [
+        returnEntry({ order_id: 1, return_request_id: 50, status: { name: "out_for_return", value: "out_for_return" } }),
+        returnEntry({ order_id: 2, return_request_id: 60, status: { name: "out_for_return", value: "out_for_return" } }),
+      ],
+    });
+    await renderPage({ order_id: 2 });
+    await screen.findByTestId("order-items-list");
+    expect(screen.getByTestId("should-show-chat").textContent).toBe("false");
+
+    await act(async () => {
+      window.dispatchEvent(
+        new CustomEvent(REFRESH_RETURN_DETAILS_EVENT, {
+          detail: { order_group_id: "test-order-group" },
+        }),
+      );
+    });
+
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("should-show-chat").textContent,
+        "omitted chat_id stopped at pack 1 instead of refreshing pack 2's pending return",
+      ).toBe("60"),
+    );
+  });
+
+  it("keeps existing return data when refresh returns null/undefined, malformed object, or rejects", async () => {
+    orderService.getOrderDetails.mockResolvedValue([
+      buildOrder({ id: 1, return_request_id: 50 } as any),
+    ]);
+    orderService.GetReturnDetailsForOrderGroup.mockResolvedValueOnce({
+      return_requests_data: [
+        returnEntry({ order_id: 1, return_request_id: 50, status: { name: "pending", value: "pending" } }),
+      ],
+    })
+      .mockResolvedValueOnce(undefined as any)
+      .mockResolvedValueOnce({} as any)
+      .mockRejectedValueOnce(new Error("return api down"));
+    await renderPage();
+    await screen.findByTestId("order-items-list");
+    await userEvent.setup().click(screen.getByText("expand"));
+
+    for (let i = 0; i < 3; i++) {
+      await act(async () => {
+        window.dispatchEvent(
+          new CustomEvent(REFRESH_RETURN_DETAILS_EVENT, {
+            detail: { order_group_id: "test-order-group", order_id: 1, chat_id: 50 },
+          }),
+        );
+      });
+    }
+
+    await waitFor(() =>
+      expect(logError).toHaveBeenCalledWith(
+        expect.objectContaining({
+          scenario: "Error In refreshReturnDetails in OrderDetailsWrapper",
+        }),
+      ),
+    );
+    expect(
+      screen.getByTestId("return-info").dataset.status,
+      "an empty, malformed, or failed refresh wiped existing return data",
+    ).toBe("pending");
+  });
+
+  it("does not let a slower initial getOrderDetails() overwrite a fresher out_for_return refresh", async () => {
+    let resolveRatings!: (val: any) => void;
+    orderService.getOrderDetails.mockResolvedValue([
+      buildOrder({
+        id: 1,
+        order_status: { value: "delivered", label: "Delivered" },
+        return_request_id: 50,
+      } as any),
+    ]);
+    fetchDataMock.mockImplementationOnce(
+      () => new Promise((resolve) => (resolveRatings = resolve)),
+    );
+    orderService.GetReturnDetailsForOrderGroup.mockResolvedValueOnce({
+      return_requests_data: [
+        returnEntry({ order_id: 1, return_request_id: 50, status: { name: "pending", value: "pending" } }),
+      ],
+    }).mockResolvedValueOnce({
+      return_requests_data: [
+        returnEntry({ order_id: 1, return_request_id: 50, status: { name: "out_for_return", value: "out_for_return" } }),
+      ],
+    });
+
+    await renderPage();
+    // Wait until getOrderDetails() has kicked off returnPromise AND React has
+    // committed setOrderData(data) while ratingsPromise is still pending.
+    await waitFor(() =>
+      expect(orderService.GetReturnDetailsForOrderGroup).toHaveBeenCalledTimes(1),
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    // Delivery-worker message arrives while initial ratingsPromise is still in flight.
+    await act(async () => {
+      window.dispatchEvent(
+        new CustomEvent(REFRESH_RETURN_DETAILS_EVENT, {
+          detail: { order_group_id: "test-order-group", order_id: 1, chat_id: 50 },
+        }),
+      );
+    });
+    await waitFor(() =>
+      expect(orderService.GetReturnDetailsForOrderGroup).toHaveBeenCalledTimes(2),
+    );
+
+    // Now the slower initial getOrderDetails() finishes with the older `pending` return response.
+    await act(async () => {
+      resolveRatings({ data: { comments: [] } });
+    });
+    await screen.findByTestId("order-items-list");
+
+    expect(
+      screen.getByTestId("should-show-chat").textContent,
+      "slower getOrderDetails() reverted out_for_return back to pending",
+    ).toBe("50");
+  });
+
+  it("refreshes a stale pending return before opening chat on OPEN_DELIVERY_CHAT_EVENT, shares in-flight refresh, avoids duplicate opens, and preserves live notification dots", async () => {
+    orderService.getOrderDetails.mockResolvedValue([
+      buildOrder({ id: 1, return_request_id: 50 } as any),
+    ]);
+    let resolveRefresh!: (val: any) => void;
+    orderService.GetReturnDetailsForOrderGroup.mockResolvedValueOnce({
+      return_requests_data: [
+        returnEntry({ order_id: 1, return_request_id: 50, status: { name: "pending", value: "pending" } }),
+      ],
+    }).mockImplementationOnce(
+      () => new Promise((resolve) => (resolveRefresh = resolve)),
+    );
+    let resolveChatFetch!: (val: any) => void;
+    fetchDataMock.mockImplementationOnce(
+      () => new Promise((resolve) => (resolveChatFetch = resolve)),
+    );
+    const { spies } = await renderPage();
+    await screen.findByTestId("order-items-list");
+
+    // Foreground message starts a refresh; two rapid OS notification clicks arrive while it is in flight.
+    await act(async () => {
+      window.dispatchEvent(
+        new CustomEvent(REFRESH_RETURN_DETAILS_EVENT, {
+          detail: { order_group_id: "test-order-group", order_id: 1, chat_id: 50 },
+        }),
+      );
+      window.dispatchEvent(
+        new CustomEvent(OPEN_DELIVERY_CHAT_EVENT, {
+          detail: { order_group_id: "test-order-group", order_id: 1, chat_id: 50 },
+        }),
+      );
+      window.dispatchEvent(
+        new CustomEvent(OPEN_DELIVERY_CHAT_EVENT, {
+          detail: { order_group_id: "test-order-group", order_id: 1, chat_id: 50 },
+        }),
+      );
+    });
+    expect(
+      orderService.GetReturnDetailsForOrderGroup,
+      "OPEN_DELIVERY_CHAT_EVENT did not reuse the in-flight return refresh",
+    ).toHaveBeenCalledTimes(2);
+
+    // Another order's notification dot arrives while the refresh is in flight.
+    useAppStore.setState({
+      showNotificaionCircle: [
+        { order_id: 999, chat_id: 999, order_group_id: "other-group" },
+        { order_id: 888, chat_id: 888, order_group_id: "third-group" },
+        { order_id: 50, chat_id: 50, order_group_id: "test-order-group" },
+      ],
+    });
+
+    await act(async () => {
+      resolveRefresh({
+        return_requests_data: [
+          returnEntry({ order_id: 1, return_request_id: 50, status: { name: "out_for_return", value: "out_for_return" } }),
+        ],
+      });
+    });
+
+    await waitFor(() =>
+      expect(
+        fetchDataMock,
+        "rapid OPEN_DELIVERY_CHAT_EVENT clicks should only trigger one chat fetch",
+      ).toHaveBeenCalledTimes(1),
+    );
+    expect(
+      spies.showNotificationIndicator,
+      "clearing this order's dot dropped another order's dot added while refreshing",
+    ).toHaveBeenCalledWith([
+      { order_id: 999, chat_id: 999, order_group_id: "other-group" },
+      { order_id: 888, chat_id: 888, order_group_id: "third-group" },
+    ]);
+
+    await act(async () => {
+      resolveChatFetch({
+        success: true,
+        data: { chat_participant: { id: 1 }, recipient: { id: 8 } },
+      });
+    });
+
+    await waitFor(() =>
+      expect(
+        spies.openChat,
+        "stale pending return did not refresh and open chat on OPEN_DELIVERY_CHAT_EVENT",
+      ).toHaveBeenCalledTimes(1),
+    );
+    expect(screen.getByTestId("should-show-chat").textContent).toBe("50");
+  });
+
+  it("does not open chat on OPEN_DELIVERY_CHAT_EVENT when refreshed status is still pending or after unmount", async () => {
+    orderService.getOrderDetails.mockResolvedValue([
+      buildOrder({ id: 1, return_request_id: 50 } as any),
+    ]);
+    let resolveUnmountedRefresh!: (val: any) => void;
+    orderService.GetReturnDetailsForOrderGroup.mockResolvedValueOnce({
+      return_requests_data: [
+        returnEntry({ order_id: 1, return_request_id: 50, status: { name: "pending", value: "pending" } }),
+      ],
+    })
+      .mockResolvedValueOnce({
+        return_requests_data: [
+          returnEntry({ order_id: 1, return_request_id: 50, status: { name: "pending", value: "pending" } }),
+        ],
+      })
+      .mockImplementationOnce(
+        () => new Promise((resolve) => (resolveUnmountedRefresh = resolve)),
+      );
+    const { spies, unmount } = await renderPage();
+    await screen.findByTestId("order-items-list");
+
+    await act(async () => {
+      window.dispatchEvent(
+        new CustomEvent(OPEN_DELIVERY_CHAT_EVENT, {
+          detail: { order_group_id: "test-order-group", order_id: 1, chat_id: 50 },
+        }),
+      );
+    });
+    expect(
+      fetchDataMock,
+      "chat opened although refreshed return status is still pending",
+    ).not.toHaveBeenCalled();
+
+    // Trigger another refresh and unmount before it resolves.
+    await act(async () => {
+      window.dispatchEvent(
+        new CustomEvent(OPEN_DELIVERY_CHAT_EVENT, {
+          detail: { order_group_id: "test-order-group", order_id: 1, chat_id: 50 },
+        }),
+      );
+    });
+    unmount();
+    await act(async () => {
+      resolveUnmountedRefresh({
+        return_requests_data: [
+          returnEntry({ order_id: 1, return_request_id: 50, status: { name: "out_for_return", value: "out_for_return" } }),
+        ],
+      });
+    });
+    expect(
+      spies.openChat,
+      "chat opened after the order details page unmounted",
+    ).not.toHaveBeenCalled();
+  });
 });
 
 // The service worker sends this when the shopper clicks an order-status

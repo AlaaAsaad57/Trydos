@@ -5,6 +5,8 @@ export const OPEN_DELIVERY_CHAT_EVENT = "open-delivery-chat";
 
 export const REFRESH_ORDER_DETAILS_EVENT = "refresh-order-details";
 
+export const REFRESH_RETURN_DETAILS_EVENT = "refresh-return-details";
+
 // The `market` notice types that open the cart (backend tickets z8n6b61kwh and
 // z8n6b63441). The old cart ("saved items") is inside the cart panel, so
 // "product no longer available" opens the cart too. Keep in step with

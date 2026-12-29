@@ -1141,15 +1141,26 @@ describe("foreground handler — chat message pushes", () => {
   });
 
   it("a private message outside the open chat shows a delivery toast and a red dot", async () => {
+    const { REFRESH_RETURN_DETAILS_EVENT } = await import(
+      "utils/notificationEvents"
+    );
+    const refreshed = vi.fn();
+    const onRefresh = (e: any) => refreshed(e.detail);
+    window.addEventListener(REFRESH_RETURN_DETAILS_EVENT, onRefresh);
+
     const existing = { order_id: 5, chat_id: 5, order_group_id: 9 };
     const other = { order_id: 6, chat_id: 6, order_group_id: 9 };
     const state = seedSpyStore({ showNotificaionCircle: [existing, other] });
-    await handle(
-      message(
-        { message_content: { content: "hi" }, channel: null },
-        { is_private: 1, order_group_id: 9, order_id: 5 },
-      ),
-    );
+    try {
+      await handle(
+        message(
+          { message_content: { content: "hi" }, channel: null },
+          { is_private: 1, order_group_id: 9, order_id: 5 },
+        ),
+      );
+    } finally {
+      window.removeEventListener(REFRESH_RETURN_DETAILS_EVENT, onRefresh);
+    }
     const call = showChatNotification.mock.calls[0];
     expect(call?.[0], "the delivery toast has the wrong title").toBe("Delivery Worker");
     expect(call?.[2], "the toast lost the chat id").toBe(11);
@@ -1160,15 +1171,88 @@ describe("foreground handler — chat message pushes", () => {
       other,
       existing,
     ]);
+    expect(
+      refreshed,
+      "the delivery message did not ask an open order page to refresh return details",
+    ).toHaveBeenCalledWith({ order_group_id: 9, order_id: 5, chat_id: 5 });
+    expect(
+      state.setShouldUpdateOrders,
+      "the delivery message must not bump the global orders refresh counter",
+    ).not.toHaveBeenCalled();
   });
 
   it("a private message in the open chat is marked seen and stored", async () => {
-    const state = seedSpyStore({ activeChat: { id: 11 } });
-    await handle(
-      message({ message_content: { content: "hi" } }, { is_private: true, parent_order_id: 3 }),
+    const { REFRESH_RETURN_DETAILS_EVENT } = await import(
+      "utils/notificationEvents"
     );
+    const refreshed = vi.fn();
+    const onRefresh = (e: any) => refreshed(e.detail);
+    window.addEventListener(REFRESH_RETURN_DETAILS_EVENT, onRefresh);
+
+    const state = seedSpyStore({ activeChat: { id: 11 } });
+    try {
+      await handle(
+        message(
+          { message_content: { content: "hi" } },
+          { is_private: true, order_group_id: 9, parent_order_id: 3, order_id: 50 },
+        ),
+      );
+    } finally {
+      window.removeEventListener(REFRESH_RETURN_DETAILS_EVENT, onRefresh);
+    }
     expect(watchChannelAction, "the open private chat was not marked seen").toHaveBeenCalledWith(11);
     expect(state.sendMessage.mock.calls[0]?.[0]?.isPrivate, "the private message was not stored").toBe(true);
+    expect(
+      refreshed,
+      "a message in the already-open private chat should not trigger a return refresh",
+    ).not.toHaveBeenCalled();
+  });
+
+  it("dispatches return-refresh with parent order and return chat ids, and skips non-private or groupless pushes", async () => {
+    const { REFRESH_RETURN_DETAILS_EVENT } = await import(
+      "utils/notificationEvents"
+    );
+    const refreshed = vi.fn();
+    const onRefresh = (e: any) => refreshed(e.detail);
+    window.addEventListener(REFRESH_RETURN_DETAILS_EVENT, onRefresh);
+
+    seedSpyStore({ data: [knownChat] });
+    try {
+      // Return-chat private push (string "true" matches SW truthiness too)
+      await handle(
+        message(
+          { message_content: { content: "on my way" }, channel: null },
+          { is_private: "true", order_group_id: 9, parent_order_id: 3, order_id: 50 },
+        ),
+      );
+      // Regular non-private push must not trigger return refresh
+      await handle(
+        message(
+          { message_content: { content: "regular chat" } },
+          { is_private: false, order_group_id: 9, order_id: 50 },
+        ),
+      );
+      // Private push with missing or empty order_group_id must not dispatch
+      await handle(
+        message(
+          { message_content: { content: "missing group" }, channel: null },
+          { is_private: true, order_id: 50 },
+        ),
+      );
+      await handle(
+        message(
+          { message_content: { content: "empty group" }, channel: null },
+          { is_private: true, order_group_id: "", order_id: 50 },
+        ),
+      );
+    } finally {
+      window.removeEventListener(REFRESH_RETURN_DETAILS_EVENT, onRefresh);
+    }
+
+    expect(
+      refreshed.mock.calls,
+      "only the private return message with an order_group_id should ask for a return refresh",
+    ).toEqual([[{ order_group_id: 9, order_id: 3, chat_id: 50 }]]);
   });
 
   it("reloads the chat list for a chat the store does not know, and toasts only when no chat is open", async () => {

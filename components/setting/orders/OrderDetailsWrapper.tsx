@@ -48,6 +48,7 @@ import { REQUESTS_DATA } from "utils/Requests";
 import {
   OPEN_DELIVERY_CHAT_EVENT,
   REFRESH_ORDER_DETAILS_EVENT,
+  REFRESH_RETURN_DETAILS_EVENT,
 } from "utils/notificationEvents";
 import auth from "services/auth";
 import OrderOptionsMenu from "./OrderOptionsMenu";
@@ -56,6 +57,17 @@ import OrderRetailsReturnInfo from "components/Orders/OrderRetailsReturnInfo";
 import OrderItemReturnConfirmationWindow from "./confirmations/OrderItemReturnConfirmationWindow";
 import { createPortal } from "react-dom";
 import { getOrderCurrency } from "utils/orderCurrency";
+
+// Return statuses that no longer need a status refresh on incoming delivery
+// messages (`out_for_return` is already chat-ready; terminal statuses cannot
+// transition back to `out_for_return`) and can no longer be edited/cancelled.
+const LOCKED_RETURN_STATUSES = new Set([
+  "out_for_return",
+  "returned_to_location",
+  "resolved",
+  "cancelled",
+  "rejected",
+]);
 
 function OrderDetailsWrapper({
   order_id,
@@ -96,6 +108,24 @@ function OrderDetailsWrapper({
   // Tracks the pack selected by the shopper (or initial URL `order_id`) so
   // background refreshes keep the active pack instead of snapping back to data[0].
   const activePackIdRef = useRef<number | string | null>(order_id ?? null);
+  const isMountedRef = useRef(true);
+  const activeOrderGroupIdRef = useRef(order_group_id);
+  activeOrderGroupIdRef.current = order_group_id;
+  const returnDataRef = useRef<returnDetails | null>(returnData);
+  returnDataRef.current = returnData;
+  const returnRequestSeqRef = useRef(0);
+  const returnRefreshPromiseRef = useRef<{
+    orderGroupId: string | number;
+    promise: Promise<returnDetails | null>;
+  } | null>(null);
+  const isGettingChatRef = useRef(false);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const selectActivePack = (pack: OrderInterface | null) => {
     activePackIdRef.current = pack?.id ?? null;
@@ -169,7 +199,13 @@ function OrderDetailsWrapper({
             reqTitle: REQUESTS_DATA.GET_ORDER_RATING,
           })
         : null;
-      const returnPromise = data.filter((s) => s.return_request_id)?.length
+      const hasReturnRequest = Boolean(
+        data.filter((s) => s.return_request_id)?.length,
+      );
+      const returnSeq = hasReturnRequest
+        ? ++returnRequestSeqRef.current
+        : returnRequestSeqRef.current;
+      const returnPromise = hasReturnRequest
         ? Order.GetReturnDetailsForOrderGroup({
             order_group_id: order_group_id,
           })
@@ -217,13 +253,29 @@ function OrderDetailsWrapper({
         setRatingDetails(order_rating_data);
       }
 
-      if (returnRequests) {
-        setReturnData(returnRequests);
+      const validReturnRequests = Array.isArray(
+        returnRequests?.return_requests_data,
+      )
+        ? returnRequests
+        : null;
+      const isLatestReturnResponse =
+        hasReturnRequest && returnSeq === returnRequestSeqRef.current;
+
+      if (
+        isMountedRef.current &&
+        isLatestReturnResponse &&
+        validReturnRequests
+      ) {
+        returnDataRef.current = validReturnRequests;
+        setReturnData(validReturnRequests);
       }
 
       openShippingChatForChatId(order_chat_id, {
         orderData: data,
-        returnData: returnRequests,
+        returnData: isLatestReturnResponse
+          ? validReturnRequests
+          : returnDataRef.current,
+        orderId: order_id,
       });
       setShouldUpdateOrders(0);
     } catch (error) {
@@ -319,11 +371,16 @@ function OrderDetailsWrapper({
     parent_order_id,
     is_return,
   }) => {
+    if (isGettingChatRef.current) return;
+    isGettingChatRef.current = true;
     setIsGettingChat(true);
+    const currentNotificationCircle =
+      useAppStore.getState().showNotificaionCircle ?? showNotificaionCircle;
+    const targetChatOrderId = order_id ?? shouldShowChatIcon(ActivePack);
     showNotificationIndicator([
-      ...showNotificaionCircle?.filter(
+      ...currentNotificationCircle?.filter(
         (s) =>
-          s?.order_id !== shouldShowChatIcon(ActivePack) &&
+          s?.order_id !== targetChatOrderId &&
           s?.order_group_id !== order_group_id,
       ),
     ]);
@@ -403,11 +460,14 @@ function OrderDetailsWrapper({
         setIsNavigating(false);
       }
       setIsChatOpen(true);
+      isGettingChatRef.current = false;
       setIsGettingChat(false);
       handleClear();
     } catch (error) {
+      isGettingChatRef.current = false;
       // Don't handle error if it's an abort error
       if (error.name === "AbortError") {
+        setIsGettingChat(false);
         return;
       }
       showErrorNotification(translateFunction("Could not open the chat"));
@@ -440,12 +500,21 @@ function OrderDetailsWrapper({
   const openShippingChatForChatId = (chatId, source?) => {
     if (!chatId) return;
     const data = source?.orderData ?? orderData;
-    const returns = source?.returnData ?? returnData;
-    const order_item = data?.find(
-      (order) =>
-        String(order.id) === String(chatId) ||
-        String(order.return_request_id) === String(chatId),
-    );
+    const returns = source?.returnData ?? returnDataRef.current;
+    const order_item =
+      (source?.orderId != null
+        ? data?.find(
+            (order) =>
+              String(order.id) === String(source.orderId) &&
+              (String(order.id) === String(chatId) ||
+                String(order.return_request_id) === String(chatId)),
+          )
+        : null) ??
+      data?.find(
+        (order) =>
+          String(order.id) === String(chatId) ||
+          String(order.return_request_id) === String(chatId),
+      );
     if (!order_item) return;
     const isOutForDelivery =
       order_item?.order_status?.value === "out_for_delivery";
@@ -463,13 +532,177 @@ function OrderDetailsWrapper({
     }
   };
 
-  // When the service worker focuses this already-open tab for a delivery-worker
-  // message, open the chat in place (no reload).
+  const syncLockedReturnFlags = (returns: returnDetails) => {
+    const lockedOrderIds = new Set(
+      returns.return_requests_data
+        .filter((item) =>
+          LOCKED_RETURN_STATUSES.has(
+            String(item?.status?.value ?? "").toLowerCase(),
+          ),
+        )
+        .map((item) => String(item.order_id)),
+    );
+    if (lockedOrderIds.size === 0) return;
+
+    setOrderData((prev) => {
+      let changed = false;
+      const next = prev.map((order) => {
+        if (
+          order?.edit_return_request &&
+          lockedOrderIds.has(String(order.id))
+        ) {
+          changed = true;
+          return { ...order, edit_return_request: false };
+        }
+        return order;
+      });
+      return changed ? next : prev;
+    });
+
+    setActivePack((prev) => {
+      if (prev?.edit_return_request && lockedOrderIds.has(String(prev.id))) {
+        return { ...prev, edit_return_request: false };
+      }
+      return prev;
+    });
+  };
+
+  const refreshReturnDetails = async (): Promise<returnDetails | null> => {
+    const capturedGroupId = order_group_id;
+    if (
+      returnRefreshPromiseRef.current &&
+      String(returnRefreshPromiseRef.current.orderGroupId) ===
+        String(capturedGroupId)
+    ) {
+      return returnRefreshPromiseRef.current.promise;
+    }
+    const seq = ++returnRequestSeqRef.current;
+    let entry: {
+      orderGroupId: string | number;
+      promise: Promise<returnDetails | null>;
+    };
+    const promise = (async () => {
+      try {
+        const returnRequests = await Order.GetReturnDetailsForOrderGroup({
+          order_group_id: capturedGroupId,
+        });
+        const validReturnRequests = Array.isArray(
+          returnRequests?.return_requests_data,
+        )
+          ? returnRequests
+          : null;
+        if (
+          isMountedRef.current &&
+          String(activeOrderGroupIdRef.current) === String(capturedGroupId) &&
+          seq === returnRequestSeqRef.current &&
+          validReturnRequests
+        ) {
+          returnDataRef.current = validReturnRequests;
+          setReturnData(validReturnRequests);
+          syncLockedReturnFlags(validReturnRequests);
+        }
+        return validReturnRequests;
+      } catch (error) {
+        LogError({
+          error: error,
+          scenario: "Error In refreshReturnDetails in OrderDetailsWrapper",
+        });
+        return null;
+      } finally {
+        if (returnRefreshPromiseRef.current === entry) {
+          returnRefreshPromiseRef.current = null;
+        }
+      }
+    })();
+    entry = { orderGroupId: capturedGroupId, promise };
+    returnRefreshPromiseRef.current = entry;
+    return promise;
+  };
+
+  const findReturnOrderForEvent = (chatId, orderId?) =>
+    orderData?.find(
+      (order) =>
+        order?.return_request_id != null &&
+        String(order.return_request_id) === String(chatId) &&
+        (orderId == null || String(order.id) === String(orderId)),
+    );
+
+  const getReturnStatusForOrder = (order, returns = returnData) =>
+    returns?.return_requests_data?.find(
+      (return_item) => String(return_item.order_id) === String(order?.id),
+    )?.status?.value;
+
+  const isReturnStatusRefreshable = (order, returns = returnData) => {
+    const status = getReturnStatusForOrder(order, returns);
+    return !LOCKED_RETURN_STATUSES.has(String(status ?? "").toLowerCase());
+  };
+
+  // When a delivery-worker message arrives while this order page is open,
+  // refresh the return details in place if a matching return request is not
+  // yet marked `out_for_return` (admin status changes to `out_for_return` do
+  // not push a status notification).
   useEffect(() => {
     const handler = (e) => {
       const detail = e?.detail || {};
+      if (detail.order_group_id == null || order_group_id == null) return;
       if (String(detail.order_group_id) !== String(order_group_id)) return;
-      openShippingChatForChatId(detail.chat_id);
+      if (detail.chat_id != null) {
+        const returnOrder = findReturnOrderForEvent(
+          detail.chat_id,
+          detail.order_id,
+        );
+        if (!returnOrder) return;
+        if (!isReturnStatusRefreshable(returnOrder)) return;
+        refreshReturnDetails();
+        return;
+      }
+      const hasRefreshableReturn = orderData?.some(
+        (order) =>
+          order?.return_request_id != null &&
+          (detail.order_id == null ||
+            String(order.id) === String(detail.order_id)) &&
+          isReturnStatusRefreshable(order),
+      );
+      if (hasRefreshableReturn) {
+        refreshReturnDetails();
+      }
+    };
+    window.addEventListener(REFRESH_RETURN_DETAILS_EVENT, handler);
+    return () =>
+      window.removeEventListener(REFRESH_RETURN_DETAILS_EVENT, handler);
+  }, [orderData, returnData, order_group_id]);
+
+  // When the service worker focuses this already-open tab for a delivery-worker
+  // message, open the chat in place (no reload). If a matching return request
+  // still holds a stale status, refresh return details first so the chat can
+  // open once the server reports `out_for_return`.
+  useEffect(() => {
+    const handler = async (e) => {
+      const detail = e?.detail || {};
+      if (detail.order_group_id == null || order_group_id == null) return;
+      if (String(detail.order_group_id) !== String(order_group_id)) return;
+      const chatId = detail.chat_id;
+      const capturedGroupId = order_group_id;
+      const returnOrder =
+        chatId != null
+          ? findReturnOrderForEvent(chatId, detail.order_id)
+          : null;
+      if (returnOrder && isReturnStatusRefreshable(returnOrder)) {
+        const freshReturns = await refreshReturnDetails();
+        if (
+          !isMountedRef.current ||
+          String(activeOrderGroupIdRef.current) !== String(capturedGroupId)
+        ) {
+          return;
+        }
+        openShippingChatForChatId(chatId, {
+          orderData,
+          returnData: freshReturns ?? returnDataRef.current,
+          orderId: detail.order_id,
+        });
+        return;
+      }
+      openShippingChatForChatId(chatId, { orderId: detail.order_id });
     };
     window.addEventListener(OPEN_DELIVERY_CHAT_EVENT, handler);
     return () => window.removeEventListener(OPEN_DELIVERY_CHAT_EVENT, handler);

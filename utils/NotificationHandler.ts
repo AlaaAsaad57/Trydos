@@ -33,6 +33,7 @@ import {
   MARKET_NOTIFICATION_RECEIVED_EVENT,
   OPEN_DELIVERY_CHAT_EVENT,
   REFRESH_ORDER_DETAILS_EVENT,
+  REFRESH_RETURN_DETAILS_EVENT,
 } from "./notificationEvents";
 
 // --- Interfaces ---
@@ -851,7 +852,11 @@ class ForegroundNotificationHandler {
     const displayPreview = state.shouldAuthinticated ? "" : messagePreview;
 
     // --- Private/Delivery Logic ---
-    const isPrivate = data?.is_private === true || data?.is_private === 1;
+    const isPrivate =
+      data?.is_private === true ||
+      data?.is_private === 1 ||
+      data?.is_private === "1" ||
+      data?.is_private === "true";
 
     if (isPrivate) {
       // If not in the active chat, show notification
@@ -891,6 +896,21 @@ class ForegroundNotificationHandler {
             ),
         );
         state.showNotificationIndicator([...existingItems, newItem]);
+        if (
+          typeof window !== "undefined" &&
+          orderGroupId != null &&
+          orderGroupId !== ""
+        ) {
+          window.dispatchEvent(
+            new CustomEvent(REFRESH_RETURN_DETAILS_EVENT, {
+              detail: {
+                order_group_id: orderGroupId,
+                order_id: orderId,
+                chat_id: chatId,
+              },
+            }),
+          );
+        }
         return; // Exit for private msg not in view
       } else {
         // User is looking at the chat

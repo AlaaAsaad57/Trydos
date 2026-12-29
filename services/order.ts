@@ -915,7 +915,8 @@ class OrderService {
       noMessage: true,
     });
 
-    return resp.data;
+    if (resp?.success === false) return null;
+    return resp?.data ?? null;
   }
 }
 export default new OrderService();

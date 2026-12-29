@@ -1041,6 +1041,22 @@ describe("OrderService (services/order.ts)", () => {
       );
       expect(res).toEqual({ group_id: "grp-10", status: "pending" });
     });
+
+    it("GetReturnDetailsForOrderGroup returns null when fetchData reports failure", async () => {
+      vi.mocked(fetchData).mockResolvedValueOnce({
+        success: false,
+        data: {},
+      });
+
+      const res = await orderService.GetReturnDetailsForOrderGroup({
+        order_group_id: "grp-10",
+      });
+
+      expect(
+        res,
+        "a failed return-details fetch must return null instead of a truthy error payload",
+      ).toBeNull();
+    });
   });
   describe("when a call is refused or fails", () => {
     const refused = { success: false, message: "refused by the core backend" };
