@@ -36,7 +36,7 @@ import {
   exportRoomJson,
   percentile,
 } from "./DiagnosticModal";
-import { GrafanaTelemetryPanel } from "./GrafanaTelemetryPanel";
+// import { GrafanaTelemetryPanel } from "./GrafanaTelemetryPanel";
 
 type UserRole = "choose" | "employee" | "manager";
 
@@ -1612,7 +1612,7 @@ export default function LoadTestClient() {
             </section>
 
             {/* Live Grafana / Prometheus Server Telemetry (Before / Peak / After) */}
-            <GrafanaTelemetryPanel room={room} />
+            {/* <GrafanaTelemetryPanel room={room} /> */}
 
             {/* Add-to-Cart Race Condition & Failure Diagnostics Summary */}
             {(analytics.addWinners.length > 0 ||
